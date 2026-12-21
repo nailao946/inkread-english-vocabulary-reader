@@ -159,7 +159,7 @@ node tests/test-web.mjs         # 66/66：web 端完整性（资源可达与 MIM
 
 ## 推送到 GitHub
 
-仓库：**https://github.com/nailao946/InkRead**（私有）。`origin` 已配置、`main` 已跟踪，日常改动直接：
+仓库：**https://github.com/nailao946/inkread-english-vocabulary-reader**（私有）。`origin` 已配置、`main` 已跟踪，日常改动直接：
 
 ```bash
 git add -A

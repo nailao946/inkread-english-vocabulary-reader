@@ -1,4 +1,6 @@
-# InkRead (墨读)
+<div align="center">
+
+# 📖 InkRead (墨读)
 
 [中文](./README.md) | **English**
 
@@ -9,7 +11,30 @@ pronunciation and one-click Cambridge Dictionary lookup.
 
 Everything runs on your machine: no account, no cloud, no telemetry.
 
-## Repository layout (two front-ends, one codebase)
+[![Web](https://img.shields.io/badge/Web-PWA-F7DF1E?style=flat-square&logo=pwa&logoColor=black)](web/)
+![Desktop](https://img.shields.io/badge/Desktop-WPF%20%2B%20WebView2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
+![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+
+**▶️ [Open the web version](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF desktop app](wpf/) &nbsp;·&nbsp; 🎨 [Theme spec](THEMES.md)
+
+</div>
+
+---
+
+## ✨ Highlights
+
+- 🎨 **5 themes**, one-click switching (spec: [THEMES.md](./THEMES.md))
+- 📚 **Local-first** — vocabulary, shelf, settings and API keys stay on your machine; one `vocab.json` is shared by the desktop app, the web version and the browser extension
+- 📖 **EPUB / MOBI / TXT / PDF** with inline images, three-colour highlighting, lemmatisation and a tap-a-word popup
+- 🔤 **Offline dictionary** — bundled ECDICT (~400k words), works even when opened via `file://`
+- 🌐 **Inline translation** — 8 official APIs + LibreTranslate + 3 free built-ins, auto mode falls back in order
+- 🏷️ **Graded reading** — counts unknown / learning / known words and coverage, rates difficulty and lists the top 12 unknown words
+
+---
+
+## 📁 Repository layout (two front-ends, one codebase)
 
 ```
 READ/
@@ -26,12 +51,14 @@ READ/
 └── README.en.md  This file
 ```
 
-## Highlights (v0.5)
+---
 
-- **5 themes**, one-click switching (spec: [THEMES.md](./THEMES.md))
-- **Vocabulary**: import TXT / CSV / Excel (.xls/.xlsx) / clipboard; export to .xlsx; three-state
+## 🧩 Features (v0.5)
+
+- 🎨 **5 themes**, one-click switching (spec: [THEMES.md](./THEMES.md))
+- 📚 **Vocabulary**: import TXT / CSV / Excel (.xls/.xlsx) / clipboard; export to .xlsx; three-state
   marking (unknown / learning / known); batch operations; search & filter; backup
-- **Shelf**: **group chips + group frames + cover grid** (WeChat-Reading style)
+- 📖 **Shelf**: **group chips + group frames + cover grid** (WeChat-Reading style)
   - **Chip bar**: `All / Ungrouped / each group / + New group` — tap any chip to enter it
   - **Group frames**: in the *All* view every group gets its own row — a frame header with
     **icon + name + book count** and a horizontally scrolling row of covers; tap the header to open it
@@ -50,21 +77,21 @@ READ/
   - **🔍 Find a book**: type a title/author and it opens that site's own search results
     (Project Gutenberg, Standard Ebooks, Open Library, Douban Books); a “custom source” field accepts any
     URL template with `{q}` as the keyword placeholder
-- **Reader**: EPUB / MOBI / TXT / PDF (including inline images); three-colour highlighting plus
+- 📖 **Reader**: EPUB / MOBI / TXT / PDF (including inline images); three-colour highlighting plus
   lemmatisation; tap-a-word popup with pronunciation, dictionary meaning and online translation
-- **MOBI parsing (deep fixes in v0.5)**: PalmDOC *distance* back-referencing, backward-encoded
+- 🧩 **MOBI parsing (deep fixes in v0.5)**: PalmDOC *distance* back-referencing, backward-encoded
   trailing entries and multi-byte overlap — three spec-level bugs fixed. Real Kindle books (e.g.
   *Boundless*) import completely: title / author / cover / 89-chapter TOC / inline images / 680k chars
-- **Offline dictionary**: bundled ECDICT (~400k words, 25.7 MB shards). Instant phonetics, part of
+- 🔤 **Offline dictionary**: bundled ECDICT (~400k words, 25.7 MB shards). Instant phonetics, part of
   speech and Chinese definitions. Works even when `index.html` is opened via `file://` — shards are
   loaded with `<script>` tags, so no fetch/HTTP is required
-- **Reading modes**: continuous scroll or page-flip (WeChat-Reading style vertical pagination with
+- 📄 **Reading modes**: continuous scroll or page-flip (WeChat-Reading style vertical pagination with
   click / keyboard / swipe navigation); floating TOC that can be pinned to a sidebar
-- **Typography**: font size / line height / family adjustable live; reading progress bar that
+- 🔠 **Typography**: font size / line height / family adjustable live; reading progress bar that
   remembers position per mode
-- **Read-aloud**: sentence-level queue with the current paragraph highlighted; optional auto-pronounce
+- 🔊 **Read-aloud**: sentence-level queue with the current paragraph highlighted; optional auto-pronounce
   when tapping a word
-- **Translation** (works on both front-ends):
+- 🌐 **Translation** (works on both front-ends):
   - 8 official APIs: **Youdao** (three fields + signature), **Tencent Cloud TMT** (SecretId/SecretKey),
     **Alibaba Bailian** (**API Key only**, defaults to qwen-plus),
     **Alibaba Machine Translation** (AccessKeyId/AccessKeySecret, enable the service first),
@@ -85,11 +112,13 @@ READ/
     (`tools/serve.py`). The front-end probes `/__proxy` and routes through it automatically, so the
     **web version can use official APIs too**
   - Proxy support (desktop): `http://` and `socks5://` for Google/Bing
-- **Per-article word list** and three-colour statistics
-- **PWA**: `manifest.json` + service worker (network-first), installable on desktop/mobile home screen
-- **Demo article**: `index.html?demo=1`
+- 📝 **Per-article word list** and three-colour statistics
+- 📲 **PWA**: `manifest.json` + service worker (network-first), installable on desktop/mobile home screen
+- 🎬 **Demo article**: `index.html?demo=1`
 
-## Running the web version
+---
+
+## 🚀 Running the web version
 
 - **Simplest**: double-click `web/index.html`. TXT / EPUB / MOBI import and offline dictionary lookups
   all work.
@@ -98,7 +127,9 @@ READ/
 - **PDF import** also needs this HTTP server (the PDF parsing worker requires it).
 - **Quick tour**: open `web/index.html?demo=1`.
 
-## Running the desktop app (WPF)
+---
+
+## 🖥️ Running the desktop app (WPF)
 
 - **No Visual Studio needed**: double-click `wpf/bin/Release/net8.0-windows/InkRead.exe`.
 - **Self-contained**: all front-end assets (including the 51 MB dictionary shards) are embedded into
@@ -114,7 +145,9 @@ READ/
 - **Startup log** (for blank-window issues): `InkRead.log` next to the exe, falling back to
   `%LOCALAPPDATA%\InkRead\inkread-desktop.log`.
 
-## Supported formats and limitations
+---
+
+## 📚 Supported formats and limitations
 
 | Format | Status |
 |---|---|
@@ -123,11 +156,13 @@ READ/
 | MOBI | ✅ Uncompressed / PalmDOC LZ77 (including backward trailing entries and multi-byte overlap). ❌ DRM and HUFF/CDIC (AZW3/KF8) are reported with a clear message (convert with Calibre) |
 | PDF | ✅ PDFs with a text layer. ❌ Scanned image-only PDFs are reported clearly (OCR not supported yet) |
 
-## Data and privacy
+---
+
+## 🔒 Data and privacy
 
 All data (vocabulary, shelf, settings, API keys) stays **on your machine**. Nothing is uploaded.
 
-### Automatic on-disk archive
+### 💾 Automatic on-disk archive
 
 The desktop app and the web version launched via `start-server.bat` write your progress to real files
 (default: `Documents\InkRead`, configurable under *Settings → Storage & Archive*):
@@ -143,7 +178,9 @@ Writes happen when you mark a word, run batch operations, import a book or chang
 (debounced 0.7 s), plus a final flush on exit. On startup, if local storage is empty, the archive is
 restored automatically.
 
-## Tests
+---
+
+## 🧪 Tests
 
 ```
 node tests/test-importers.mjs   # 20/20 TXT encodings, EPUB, MOBI, word lists, lemmatisation, signatures
@@ -156,3 +193,20 @@ node tests/test-web.mjs         # 18/18 web completeness (assets + MIME, key scr
 ```
 
 See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data model and handover notes.
+
+---
+
+## 🛠️ Tech Stack
+
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-Service%20Worker-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
+![.NET 8](https://img.shields.io/badge/.NET%208-WPF-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
+![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+
+---
+
+⭐️ From [nailao946](https://github.com/nailao946)

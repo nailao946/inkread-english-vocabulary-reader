@@ -1,11 +1,36 @@
-# 墨读 InkRead
+<div align="center">
+
+# 📖 墨读 InkRead
 
 **中文** | [English](./README.en.md)
 
 一款**本地优先**的电脑/手机英语精读工具：以你自己的词汇量为基准，给文章里的每个词着色——
 **生词红色、在学蓝色、已学黑色**（三色可自定义），点词即查，配合本地 TTS 发音与剑桥词典跳转。
 
-## 目录结构（双端并行）
+[![Web](https://img.shields.io/badge/Web-PWA-F7DF1E?style=flat-square&logo=pwa&logoColor=black)](web/)
+![Desktop](https://img.shields.io/badge/Desktop-WPF%20%2B%20WebView2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
+![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+
+**▶️ [打开 Web 版](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF 桌面版](wpf/) &nbsp;·&nbsp; 🎨 [主题规范](THEMES.md)
+
+</div>
+
+---
+
+## ✨ 亮点
+
+- 🎨 **5 套主题**，一键切换（规范见 [THEMES.md](./THEMES.md)）
+- 📚 **本地优先**：词库 / 书架 / 设置 / API key 全部留在本机，一个 `vocab.json` 桌面版、网页版、浏览器扩展三端共用
+- 📖 **EPUB / MOBI / TXT / PDF 全部支持**（含书内图片），三色着色 + 词形还原 + 点词弹窗
+- 🔤 **离线词典**：内置 ECDICT（40 万词），`file://` 直接打开也能查
+- 🌐 **划词翻译**：8 家官方接口 + LibreTranslate + 3 家免费内置，自动模式按顺序兜底
+- 🏷️ **阶梯阅读**：统计全书生词/在学/已学与词次覆盖率，自动给出难度档与高频生词 Top 12
+
+---
+
+## 📁 目录结构（双端并行）
 
 ```
 READ/
@@ -20,11 +45,13 @@ READ/
 └── README.md     本文件
 ```
 
-## 当前版本 v0.5（M1–M4 全量 + 五批用户反馈）
+---
 
-- **5 套主题**，一键切换（规范见 [THEMES.md](./THEMES.md)）
-- **词库**：TXT / CSV / Excel(.xls/.xlsx) / 剪贴板导入；导出词表(.xlsx)；三态标记；批量操作；搜索筛选；备份
-- **书架**：**分组条 + 分组框 + 封面宫格**（微信读书式）+ 封面（EPUB/MOBI 自动提取）+ 作者 + 词数
+## 🧩 当前版本 v0.5（M1–M4 全量 + 五批用户反馈）
+
+- 🎨 **5 套主题**，一键切换（规范见 [THEMES.md](./THEMES.md)）
+- 📚 **词库**：TXT / CSV / Excel(.xls/.xlsx) / 剪贴板导入；导出词表(.xlsx)；三态标记；批量操作；搜索筛选；备份
+- 📖 **书架**：**分组条 + 分组框 + 封面宫格**（微信读书式）+ 封面（EPUB/MOBI 自动提取）+ 作者 + 词数
   - **分组条**：`全部 / 未分组 / 各分组 / ＋新建分组`，点任意一项进入该分组
   - **分组框**：「全部」视图里每个分组单开一行——框内横排该书封面，框头显示**图标 + 名称 + 本数**；
     点框头即进入该组
@@ -40,15 +67,15 @@ READ/
     并列出**高频生词 Top 12**（一键加入生词本，先攻高频词收益最大）
   - **🔍 找书**：输入书名/作者，直接打开站点自己的搜索结果（Project Gutenberg、Standard Ebooks、
     Open Library、豆瓣读书），也可在「自定义搜索源」里填任意站点 URL 模板（`{q}` 代表关键词）
-- **阅读器**：EPUB / MOBI / TXT / PDF（含书内图片）；三色着色 + 词形还原 + 点词弹窗
-- **MOBI 解析（v0.5 深度修复）**：PalmDOC distance 回溯、backward-encoded 尾随条目、多字节字符重叠
+- 📖 **阅读器**：EPUB / MOBI / TXT / PDF（含书内图片）；三色着色 + 词形还原 + 点词弹窗
+- 🧩 **MOBI 解析（v0.5 深度修复）**：PalmDOC distance 回溯、backward-encoded 尾随条目、多字节字符重叠
   三处规范级 bug 修复——真实 Kindle 书（如 Boundless）**完整导入**：标题/作者/封面/89 章目录/书内图片/68 万字正文
-- **离线词典（M3）**：内置 ECDICT（40 万词，25.7MB 分片），点词秒出**音标/词性/中文释义**
+- 🔤 **离线词典（M3）**：内置 ECDICT（40 万词，25.7MB 分片），点词秒出**音标/词性/中文释义**
   **双击 index.html（file://）也能用**——分片用 `<script>` 标签加载，不依赖 fetch/HTTP
-- **阅读模式**：滚动 / 翻页（微信读书式竖向分页 + 点击/键盘/滑动翻页）；**目录**（悬浮三条杠 + 可固定左侧栏）
-- **字体排版**：字号 / 行距 / 字体（衬线·无衬线·楷体）实时调整；**阅读进度条**（底部百分比，双模式记忆）
-- **全文朗读**：句级队列 + 当前段高亮；**点词自动发音**（可设置开关）
-- **划词翻译**（双端可用）：
+- 📄 **阅读模式**：滚动 / 翻页（微信读书式竖向分页 + 点击/键盘/滑动翻页）；**目录**（悬浮三条杠 + 可固定左侧栏）
+- 🔠 **字体排版**：字号 / 行距 / 字体（衬线·无衬线·楷体）实时调整；**阅读进度条**（底部百分比，双模式记忆）
+- 🔊 **全文朗读**：句级队列 + 当前段高亮；**点词自动发音**（可设置开关）
+- 🌐 **划词翻译**（双端可用）：
   - 官方接口 8 家：**有道智云**（三字段 + 签名）、**腾讯云 TMT**（SecretId/SecretKey）、
     **阿里云百炼**（**只要一个 API Key**，默认 qwen-plus）、
     **阿里云机器翻译**（AccessKeyId/AccessKeySecret，需先开通通用版服务）、
@@ -69,12 +96,14 @@ READ/
   - 代理访问：桌面版可填本地代理（`http://` 或 `socks5://`）让谷歌/必应走加速线路
   - **桌面版内置 API 转发桥**（js/desktop-bridge.js + 宿主 HttpClient）：官方接口在桌面版不会被浏览器 CORS 拦截；网页版才有 CORS 限制
   - 保存 / 测试按钮 + 连接状态显示（官方接口 + 免费引擎各带独立测试）
-- **本篇生词清单**、统计三色（生词红/在学蓝/已学灰）
-- **桌面版（M4）**：WPF + WebView2 壳（`wpf/`，内置本地服务加载前端，免 VS 直接双击 exe）
-- **PWA（M4）**：`manifest.json` + Service Worker（network-first，改动即时生效），可安装到桌面/手机主屏
-- **示例文章**：`index.html?demo=1`
+- 📝 **本篇生词清单**、统计三色（生词红/在学蓝/已学灰）
+- 🖥️ **桌面版（M4）**：WPF + WebView2 壳（`wpf/`，内置本地服务加载前端，免 VS 直接双击 exe）
+- 📲 **PWA（M4）**：`manifest.json` + Service Worker（network-first，改动即时生效），可安装到桌面/手机主屏
+- 🎬 **示例文章**：`index.html?demo=1`
 
-## 如何运行（Web 版）
+---
+
+## 🚀 如何运行（Web 版）
 
 - **最简单**：双击 `web/index.html`。TXT / EPUB / MOBI / 词库导入 + **离线词典查词** 全部可用。
 - **要用官方翻译接口**：双击 `web/start-server.bat`（内置本地转发服务，绕开浏览器 CORS）。
@@ -83,7 +112,9 @@ READ/
 - **PDF 导入建议**：同样用 `web/start-server.bat`，PDF 解析 worker 需要 HTTP 环境。
 - **快速体验**：打开 `web/index.html?demo=1` 自动载入示例文章。
 
-## 如何运行（WPF 桌面版）
+---
+
+## 🖥️ 如何运行（WPF 桌面版）
 
 - **免 VS**：直接双击 `wpf/bin/Release/net8.0-windows/InkRead.exe`。
 - **自包含**：前端资源（含 51MB 词典分片）在编译时全部内嵌进 `InkRead.dll`，
@@ -98,7 +129,9 @@ READ/
 - **启动日志**（排查白屏等问题）：exe 同级 `InkRead.log`（不可写时退回 `%LOCALAPPDATA%\InkRead\inkread-desktop.log`），
   日志含 WebView2 运行时版本、本地服务端口、内嵌资源数、导航结果与前端启动自检。
 
-## 支持的电子书格式与限制
+---
+
+## 📚 支持的电子书格式与限制
 
 | 格式 | 支持情况 |
 |---|---|
@@ -107,11 +140,13 @@ READ/
 | MOBI | ✅ 无压缩 / PalmDOC LZ77（含 backward 尾随条目、多字节重叠，实测真实 Kindle 书全对）；❌ DRM、HUFF/CDIC（AZW3/KF8）明确提示（建议转 EPUB） |
 | PDF | ✅ 有文本层的 PDF；❌ 扫描图片版（无文本层）会明确提示，需 OCR（暂不支持） |
 
-## 数据与隐私
+---
+
+## 🔒 数据与隐私
 
 所有数据（词库 / 书架 / 设置 / API key）只保存在**本机**，不联网、不上传。
 
-### 磁盘存档（自动，重开即还原）
+### 💾 磁盘存档（自动，重开即还原）
 
 桌面版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（默认 `我的文档\InkRead`，
 可在「设置 → 存储与存档」改成任意目录）：
@@ -129,7 +164,7 @@ READ/
 
 换设备也可用「设置 → 导出配置 / 导入配置」（仅配置）或「导出全量备份 / 恢复全量备份」（含词库）。
 
-### 一个 `vocab.json`，三端共用（桌面版 / 网页版 / 浏览器扩展）
+### 🔗 一个 `vocab.json`，三端共用（桌面版 / 网页版 / 浏览器扩展）
 
 `<存档目录>\vocab.json` 是**唯一的词库真相**：桌面版（WPF）、网页版（`start-server`）、以及
 `plugin/` 里的浏览器扩展都读写同一个文件，不需要任何同步服务。
@@ -142,7 +177,9 @@ READ/
   扩展里标记的词会立刻写回 `vocab.json`（可用开关关掉）。
 - 合并只针对 `vocab.json`（程序无损读回的那份）；`vocab.csv` 是给人看的表格，手改不会自动回流。
 
-## 测试
+---
+
+## 🧪 测试
 
 ```
 node tests/test-importers.mjs   # 19/19：TXT 编码、EPUB、MOBI（PalmDOC 回溯+尾随裁剪+多字节重叠）、词表、词形还原、翻译签名
@@ -157,9 +194,24 @@ node tests/test-web.mjs         # 66/66：web 端完整性（资源可达与 MIM
 
 > 项目整体架构、模块职责、数据模型与接手须知见 [HANDOVER.md](./HANDOVER.md)（供后续开发者 / AI 快速接续）。
 
-## 推送到 GitHub
+---
 
-仓库：**https://github.com/nailao946/inkread-english-vocabulary-reader**（私有）。`origin` 已配置、`main` 已跟踪，日常改动直接：
+## 🛠️ 技术栈
+
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-Service%20Worker-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
+![.NET 8](https://img.shields.io/badge/.NET%208-WPF-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
+![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+
+---
+
+## 📤 推送到 GitHub
+
+仓库：**https://github.com/nailao946/inkread-english-vocabulary-reader**。`origin` 已配置、`main` 已跟踪，日常改动直接：
 
 ```bash
 git add -A
@@ -167,19 +219,9 @@ git commit -m "feat(plugin): ..."
 git push
 ```
 
-<details>
-<summary>首次从零建仓的完整步骤（备忘）</summary>
-
-```bash
-cd READ
-git init -b main
-git add .
-git commit -m "feat: 墨读 InkRead — Web 版 + WPF 桌面版"
-git remote add origin <你的仓库地址>
-git push -u origin main
-```
-
-</details>
-
 `.gitignore` 已排除构建产物（`wpf/bin`、`wpf/obj`）、运行日志、测试临时文件与真实电子书样本
 （`web/tests/samples/` 下的小样本为测试所需，已保留）。
+
+---
+
+⭐️ From [nailao946](https://github.com/nailao946)

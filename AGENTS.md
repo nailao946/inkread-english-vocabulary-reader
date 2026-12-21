@@ -1,0 +1,55 @@
+# AGENTS.md — 给后续 AI / 维护者的必读说明
+
+> ⚠️ **改完必须上传 GitHub。** 任何对代码、样式、资源或文档的修改，最后一步都要 `git commit` 并 `git push` 到下面的仓库，否则线上不会更新。
+
+## 仓库信息
+
+| 项 | 值 |
+|---|---|
+| GitHub 仓库 | https://github.com/nailao946/inkread-english-vocabulary-reader （原名 `InkRead`，已改名，旧链接会自动跳转） |
+| 默认分支 | `main` |
+| 本机目录 | `C:\Users\admin\Desktop\READ`（就是本目录，已初始化 git） |
+| remote | `origin` → `https://github.com/nailao946/inkread-english-vocabulary-reader.git` |
+| 认证 | 本机 Git Credential Manager 已保存 `nailao946` 的 GitHub 凭据；**不要改用 SSH**（本机 SSH key 只对 ME 仓库有权限） |
+
+## 改完后必须执行（上传 GitHub）
+
+```powershell
+cd C:\Users\admin\Desktop\READ
+git add -A
+git commit -m "feat/fix/docs: 简述本次改动"
+git push origin main
+```
+
+- 若 push 被拒（non-fast-forward）：先 `git pull --rebase origin main` 再 push；**禁止 force push**。
+- 若凭据没自动带上：`git -c credential.helper=manager push origin main`。
+- 提交前用 `git status --short` 确认只包含预期改动；推送后确认 `git status` 干净、`git log origin/main -1` 是本次提交。
+- Git 提交身份：`nailao946`（仓库本地已配置）。
+
+## 项目速览
+
+墨读 InkRead —— 本地优先的英语精读 / 生词量分析工具：按自己的词汇量给文章每个词着色（生词红 / 在学蓝 / 已学黑），点词查词、本地 TTS、词库/书架/阅读器（EPUB / MOBI / TXT / PDF）。
+
+- `web/`：Web 版（纯 HTML/CSS/JS，浏览器直接用，手机电脑通用；`web/tests/` 有测试，`web/tools/` 有词典/词频等工具脚本）
+- `wpf/`：WPF 桌面版（WPF + WebView2 壳；`wpf/bin`、`wpf/obj` 不入库，见下）
+- `plugin/`：Chrome / Edge / Firefox 浏览器扩展（`node plugin/build.mjs` 生成 `plugin/dist/`，不入库）
+- `tools/`：辅助工具
+- `THEMES.md`：5 套主题规范 + 维护契约（所有端共用，改主题要三端同步）
+- `HANDOVER.md`：架构 / 交接说明（开发者和 AI 先读这个）
+- `README.md`（中文主文档）/ `README.en.md`（英文）
+
+## 不要提交（已写在 `.gitignore`）
+
+- 构建产物：`wpf/bin/`、`wpf/obj/`、`plugin/dist/`、`*.dll`、`*.pdb`、`**/__pycache__/`
+- 真实电子书：`*.mobi`、`*.epub`、`*.pdf` 等（仅保留 `web/tests/samples/` 下的小样本）
+- 缓存与临时文件：`web/tools/cache/`、`plugin/tools/_cache/`、`web/tests/edge-prof-*/`、`*.log`、`.workbuddy/`
+- 完整清单以仓库根目录 `.gitignore` 为准
+
+## 文档规则（必须保持）
+
+- `README.md` 是**中文主文档**，开头标签 `**中文** | [English](./README.en.md)`；`README.en.md` 是英文版，开头标签 `[中文](./README.md) | **English**`。
+- 任何功能、用法、目录结构变化，**两份 README 同步更新**；涉及主题规范改 `THEMES.md`，涉及架构改 `HANDOVER.md`。
+
+## 许可
+
+- 仓库目前**没有** `LICENSE` 文件；在用户明确决定许可证之前，不要擅自添加或更改许可条款。

@@ -1,13 +1,13 @@
-/* InkRead — 网页文章内容脚本
+/* InkLadder — 网页文章内容脚本
  *
  * 两件事：
  *   ① 轻量抽取正文 → 交给后台用「和视频同一套内核」分析 → 在页面角落挂一个评级胶囊。
- *   ② 阅读模式：把正文搬进一个覆盖层，按你的墨读词库逐词着色（已学 / 在学 / 生词本 / 未收录），
- *      点任意词即可查离线释义（走墨读本地服务的 /dict/<字母>.json，无需联网、无需额外依赖）。
+ *   ② 阅读模式：把正文搬进一个覆盖层，按你的墨阶词库逐词着色（已学 / 在学 / 生词本 / 未收录），
+ *      点任意词即可查离线释义（走墨阶本地服务的 /dict/<字母>.json，无需联网、无需额外依赖）。
  *
  * 为什么是经典脚本：MV3 内容脚本不支持 ESM，所以这里自带 api 垫片、自带正则与工具函数。
  * 与视频脚本的分工：本文件在 youtube / bilibili 域名下直接退出（那边由 content.js 负责），
- * 也不在 localhost / 127.0.0.1 上运行（避免把墨读网页版自己当成文章）。
+ * 也不在 localhost / 127.0.0.1 上运行（避免把墨阶网页版自己当成文章）。
  */
 (function () {
   'use strict';
@@ -32,9 +32,54 @@
     rating: { system: 'step' },
     /* 在线翻译 / 词组库：段落「译」按钮与词组划线都看这两个开关 */
     translate: { enabled: true, paraTrans: true },
-    phrases: { enabled: true, underline: true }
+    phrases: { enabled: true, underline: true },
+    blockedSites: []           /* 用户手动停用的网站（弹窗里的「此网站不启用」） */
   };
+  /* 站点排除（与 shared/sites.js 同口径；内容脚本是经典脚本，不能 import，只能内联一份）：
+     ① 搜索引擎整站不启用 —— 结果页上色会把结果链接里的词包成可点词，点了就变成查词、打不开链接；
+     ② 搜索结果的中转/跳转页（google.com/url、bing.com/ck/a、baidu.com/link…）不启用；
+     ③ 用户手动停用（settings.blockedSites，弹窗里的「此网站不启用」）。 */
+  const SEARCH_DOMAIN_RE = /(^|\.)(google(\.[a-z]{2,3}){1,3}|bing\.[a-z]{2,3}(\.[a-z]{2})?|baidu\.com|duckduckgo\.com|yahoo(\.[a-z]{2,3}){1,3}|yandex\.[a-z]{2,3}|ya\.ru|sogou\.com|so\.com|haosou\.com|ecosia\.org|startpage\.com|qwant\.com|mojeek\.com|search\.brave\.com|search\.marginalia\.nu|kagi\.com|search\.naver\.com|searx\.[a-z.]+)$/i;
+  const REDIRECT_RULES = [
+    [/(^|\.)google\./i, /^\/url\/?$/i],
+    [/(^|\.)bing\./i, /^\/ck\/a\/?$/i],
+    [/(^|\.)baidu\.com$/i, /^\/link\/?$/i],
+    [/(^|\.)duckduckgo\.com$/i, /^\/l\/?$/i],
+    [/(^|\.)sogou\.com$/i, /^\/link\b/i],
+    [/(^|\.)so\.com$/i, /^\/link\b/i],
+    [/(^|\.)yandex\./i, /^\/clck\b/i],
+    [/(^|\.)t\.co$/i, /^\/[A-Za-z0-9]+$/],
+    [/(^|\.)(l|lm)\.facebook\.com$/i, /^\/l\.php$/i],
+    [/(^|\.)out\.reddit\.com$/i, /^\//i],
+    [/(^|\.)link\.zhihu\.com$/i, /^\//i],
+    [/(^|\.)link\.juejin\.cn$/i, /^\//i],
+    [/(^|\.)href\.li$/i, /^\//i]
+  ];
+  function isSearchOrRedirectLoc() {
+    const h = String(location.hostname || '').toLowerCase();
+    if (!h) return false;
+    if (SEARCH_DOMAIN_RE.test(h)) return true;
+    const p = String(location.pathname || '/');
+    for (const [hre, pre] of REDIRECT_RULES) {
+      if (hre.test(h) && pre.test(p)) return true;
+    }
+    return false;
+  }
+  function isBlockedSiteLoc() {
+    const h = siteHost();
+    const list = (settings && settings.blockedSites) || [];
+    for (const raw of list) {
+      const b = String(raw || '').trim().toLowerCase().replace(/^www\./, '');
+      if (b && (h === b || h.endsWith('.' + b))) return true;
+    }
+    return false;
+  }
+  function siteBlocked() {
+    try { return isSearchOrRedirectLoc() || isBlockedSiteLoc(); } catch (e) { return false; }
+  }
+
   let currentHref = '';
+  let siteStopped = false;    /* 当前站点被排除（搜索引擎 / 手动停用）*/
   let payload = null;         /* { ok, report, statuses, text, marks, highlights } */
   let probing = false;
   let open = false;
@@ -78,8 +123,10 @@
   }
 
   function bail() {
-    try { return SKIP_HOSTS.test(location.hostname) || VIDEO_HOSTS.test(location.hostname) || !/^https?:$/.test(location.protocol); }
-    catch (e) { return true; }
+    try {
+      return SKIP_HOSTS.test(location.hostname) || VIDEO_HOSTS.test(location.hostname)
+        || !/^https?:$/.test(location.protocol) || isSearchOrRedirectLoc();
+    } catch (e) { return true; }
   }
   if (bail()) return;
 
@@ -451,7 +498,7 @@
         <span class="sep"></span>
         <span class="mini">分析中</span>
       </button>
-      <section class="panel" role="dialog" aria-label="InkRead 文章生词分析">
+      <section class="panel" role="dialog" aria-label="InkLadder 文章生词分析">
         <div class="ph">
           <div class="ph-logo">读</div>
           <div class="ph-main">
@@ -608,6 +655,20 @@
 
   function hidePill() { if (refs) refs.wrap.setAttribute('hidden', ''); }
 
+  /* 当前站点被排除（搜索引擎 / 链接中转页 / 用户手动停用）：撤掉全部 UI 与上色，不再探测 */
+  function stopForSite() {
+    siteStopped = true;
+    currentHref = '';
+    try { clearTimeout(retryTimer); } catch (e) { /* 忽略 */ }
+    retryTimer = 0;
+    try { if (mo) { mo.disconnect(); mo = null; } } catch (e) { /* 忽略 */ }
+    clearInline();
+    hidePageCard();
+    hideSelbar();
+    try { if (readerRefs && readerRefs.wrap.getAttribute('data-on') === '1') closeReader(); } catch (e) { /* 忽略 */ }
+    hidePill();
+  }
+
   function renderPill() {
     if (!refs || !payload || !payload.ok) return;
     const r = payload.report;
@@ -743,7 +804,7 @@
   function vocabText(r) {
     const v = r.vocab || {};
     if (v.mode === 'off') return '未联动（空词库）';
-    if (v.ok && v.count) return `${v.label || '墨读'} · ${v.count} 词`;
+    if (v.ok && v.count) return `${v.label || '墨阶'} · ${v.count} 词`;
     if (v.count) return `${v.label || '导入文件'} · ${v.count} 词（离线缓存）`;
     return v.error || '未联动';
   }
@@ -818,6 +879,7 @@
   async function probe(force, opts) {
     if (probing || dead) return;
     if (!ctxAlive()) { selfDestruct(); return; }
+    if (siteBlocked()) { stopForSite(); return; }
     const explicit = !!(opts && opts.explicit);       /* 用户主动点开阅读模式时，忽略「自动胶囊」开关 */
     if (!explicit && !settings.article.enabled) { clearInline(); hidePill(); return; }
     if (!isEnglishPath()) { clearInline(); hidePill(); return; }
@@ -1063,7 +1125,7 @@
       const el = document.createElement('p');
       el.dataset.src = p;                       /* 供「译」按钮取原文 */
       colorize(p, mapStatus, el, spans[i]);
-      /* 段落末尾的「译」：一键翻译本段（与墨读 PC 端同一个交互） */
+      /* 段落末尾的「译」：一键翻译本段（与墨阶 PC 端同一个交互） */
       if (settings.translate && settings.translate.enabled !== false && settings.translate.paraTrans !== false) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1295,7 +1357,7 @@
     return `<div class="hd"><span class="wd">${esc(surface)}</span>${badge}</div>${baseLine}
       <div class="mn${(tr && !tr.ok && !off) ? ' empty' : ''}">${meaning}</div>
       <div class="mk"><button data-op="split">分开看各词</button></div>
-      <div class="ft"><span>${esc(src || '墨读词组库')}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+      <div class="ft"><span>${esc(src || '墨阶词组库')}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
   function bindPhraseCard(card) {
@@ -1337,7 +1399,7 @@
         <span class="st" data-s="${esc(st)}">${esc(STATUS_TXT[st] || st)}</span>
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
-      <div class="ft"><span>墨读离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+      <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
   function place(card, rect) {
@@ -1367,7 +1429,8 @@
   const INLINE_CAP_NODES = 4000;
   const SKIP_TAGS = {
     SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, INPUT: 1, SELECT: 1, OPTION: 1, BUTTON: 1,
-    CODE: 1, PRE: 1, KBD: 1, SAMP: 1, SVG: 1, CANVAS: 1, IFRAME: 1, MATH: 1, TEMPLATE: 1, HEAD: 1, TITLE: 1
+    CODE: 1, PRE: 1, KBD: 1, SAMP: 1, SVG: 1, CANVAS: 1, IFRAME: 1, MATH: 1, TEMPLATE: 1, HEAD: 1, TITLE: 1,
+    A: 1   /* 超链接里的词不上色、不拦截点击 —— 否则点链接会变成「查词」而不是打开链接 */
   };
 
   const inline = { obs: null, idle: 0, timer: 0, applied: 0 };
@@ -1755,6 +1818,8 @@
     const t = e.target;
     const span = (t && t.closest) ? t.closest('[data-irw="1"]') : null;
     if (!span) { if (!(t && t.closest && t.closest('.selbar'))) hidePageCard(); return; }
+    /* 链接里的词（旧页面残留的包裹）一律放行：正常打开链接，不抢点击 */
+    if (span.closest('a[href]')) { hidePageCard(); return; }
     e.preventDefault();
     e.stopPropagation();
     showPageCard(span);
@@ -1806,7 +1871,7 @@
       <div class="mk">
         ${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}
       </div>
-      <div class="ft"><span>墨读离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+      <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
   function bindCard(card, word) {
@@ -1915,6 +1980,8 @@
      ============================================================ */
   function onNav() {
     if (dead) return;
+    if (siteBlocked()) { if (!siteStopped) stopForSite(); return; }
+    siteStopped = false;
     if (location.href === currentHref) return;
     currentHref = location.href;
     payload = null;
@@ -1946,19 +2013,21 @@
     if (msg.type === 'articleSummary') {
       /* 弹出面板要一份摘要：现场抽一次正文再答（异步，必须 return true 保持通道） */
       (async () => {
+        if (siteBlocked()) { reply({ ok: false, reason: '此网站已停用墨阶插件（可在扩展弹窗里恢复启用）' }); return; }
         if (!payload || !payload.ok || msg.force) await probe(!!msg.force, { explicit: true });
         if (payload && payload.ok) reply({ ok: true, report: payload.report });
         else reply({ ok: false, reason: (payload && payload.reason) || '没能在这个页面上找到正文' });
       })();
       return true;
     }
-    if (msg.type === 'openReader') { openReader(!!msg.force); reply({ ok: true }); return; }
-    if (msg.type === 'articleProbe') { probe(!!msg.force); reply({ ok: true }); return; }
+    if (msg.type === 'openReader') { if (siteBlocked()) { reply({ ok: false }); return; } openReader(!!msg.force); reply({ ok: true }); return; }
+    if (msg.type === 'articleProbe') { if (!siteBlocked()) probe(!!msg.force); reply({ ok: true }); return; }
     if (msg.type === 'ratingChanged') { settings.rating = { system: msg.system || 'step' }; renderPill(); if (open) renderPanel(); if (readerRoot) renderReaderChrome(); reply({ ok: true }); return; }
     if (msg.type === 'settings') {
       const a = (msg.settings && msg.settings.article) || null;
       if (a) settings.article = Object.assign(settings.article, a);
       if (msg.settings && msg.settings.rating) settings.rating = msg.settings.rating;
+      if (msg.settings && Array.isArray(msg.settings.blockedSites)) settings.blockedSites = msg.settings.blockedSites;
       const tSet = (msg.settings && msg.settings.translate) || null;
       if (tSet) settings.translate = Object.assign(settings.translate, tSet);
       const pSet = (msg.settings && msg.settings.phrases) || null;
@@ -1968,6 +2037,9 @@
         /* 词组开关变了 → 阅读模式重渲染（词组是渲染期就决定的），内联模式暂不支持词组 */
         if (changed && readerRoot && payload && payload.ok) renderReader();
       }
+      /* 站点停用 / 恢复（设置页「全部恢复」会不刷新页面直接广播） */
+      if (siteBlocked()) { stopForSite(); reply({ ok: true }); return; }
+      if (siteStopped) { siteStopped = false; currentHref = ''; onNav(); reply({ ok: true }); return; }
       if (!settings.article.enabled) { clearInline(); hidePill(); }
       else {
         /* 上色开关 / 样式变了 → 重新上色（样式变化只需重刷已包裹的词） */
@@ -1983,6 +2055,7 @@
   function boot() {
     if (dead) return;
     if (!ctxAlive()) { selfDestruct(); return; }
+    if (siteBlocked()) { stopForSite(); return; }
     watchForContent();                 /* 先挂上 DOM 观察，抢在慢渲染站点 hydrate 之前 */
     onNav();
   }
@@ -1995,6 +2068,7 @@
         if (s.rating) settings.rating = Object.assign(settings.rating, s.rating);
         if (s.translate) settings.translate = Object.assign(settings.translate, s.translate);
         if (s.phrases) settings.phrases = Object.assign(settings.phrases, s.phrases);
+        if (Array.isArray(s.blockedSites)) settings.blockedSites = s.blockedSites;
       }
       if (document.readyState === 'complete') boot();
       else {

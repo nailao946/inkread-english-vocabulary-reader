@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* InkRead Video — 核心单测（Node 直接跑，不需要浏览器）
+/* InkLadder Video — 核心单测（Node 直接跑，不需要浏览器）
  *   node plugin/tests/test-core.mjs
  */
 import { readFileSync } from 'node:fs';
@@ -49,7 +49,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FREQ_JSON = readFileSync(resolve(HERE, '..', 'data', 'freq-bands.json'), 'utf8');
 
-/* ================= 1. 分词 / 词形还原（与墨读阅读端同口径） ================= */
+/* ================= 1. 分词 / 词形还原（与墨阶阅读端同口径） ================= */
 check('分词：抽英文词并忽略标点', eq(tokens("Hello, world! It's a test-run."), ['Hello', 'world', "It's", 'a', 'test-run']));
 check('分词：空文本 → []', eq(tokens(''), []));
 check('分词：数字不算词', eq(tokens('3 apples and 2 pears'), ['apples', 'and', 'pears']));
@@ -230,7 +230,7 @@ check('toEntryPairs：跳过空词', eq(toEntryPairs([{ word: '' }, null, { disp
 {
   const backup = JSON.stringify({ app: 'inkread', version: 2, kind: 'full', vocab: [{ word: 'apple', status: 'known' }, { word: 'pear', status: 'new' }] });
   const r = parseVocabFile('inkread-backup-2026.json', backup);
-  check('parseVocabFile：墨读备份 JSON', r.entries.length === 2 && r.kind === 'backup' && r.entries[0][1] === 'known');
+  check('parseVocabFile：墨阶备份 JSON', r.entries.length === 2 && r.kind === 'backup' && r.entries[0][1] === 'known');
 }
 {
   const vj = JSON.stringify([{ word: 'alpha', display: 'alpha', meaning: '', status: 'learning', source: 'reader' }]);
@@ -259,7 +259,7 @@ check('toEntryPairs：跳过空词', eq(toEntryPairs([{ word: '' }, null, { disp
   let threw = '';
   try { parseVocabFile('x.json', JSON.stringify({ app: 'other', foo: 1 })); }
   catch (e) { threw = e.message; }
-  check('parseVocabFile：找不到词表的 JSON 抛错', /不是墨读文件|没有找到词表/.test(threw), threw);
+  check('parseVocabFile：找不到词表的 JSON 抛错', /不是墨阶文件|没有找到词表/.test(threw), threw);
 }
 
 /* ================= 9. analyze 组合与状态映射 ================= */
@@ -495,8 +495,8 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
 /* ================= 三端共享词库：vocab.json 合并 / 写回 ================= */
 {
   const V = [
-    { word: 'Apple', display: 'Apple', meaning: '苹果', status: 'known', source: '墨读', addedAt: 100, updatedAt: 100 },
-    { word: 'pear', display: 'pear', meaning: '梨', status: 'learning', source: '墨读', addedAt: 200, updatedAt: 200 }
+    { word: 'Apple', display: 'Apple', meaning: '苹果', status: 'known', source: '墨阶', addedAt: 100, updatedAt: 100 },
+    { word: 'pear', display: 'pear', meaning: '梨', status: 'learning', source: '墨阶', addedAt: 200, updatedAt: 200 }
   ];
 
   check('sync：entryWord 取原形并小写', entryWord({ word: 'Apple' }) === 'apple' && entryWord({ display: 'Pear' }) === 'pear');
@@ -543,15 +543,15 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   check('sync：parseVocabText 解数组', parseVocabText('[{"word":"a","status":"known"}]').length === 1);
   check('sync：parseVocabText 解备份对象', parseVocabText('{"app":"inkread","vocab":[{"word":"b"}]}')[0].word === 'b');
   check('sync：parseVocabText 去 BOM 且空文本 → []', parseVocabText('\uFEFF   ').length === 0);
-  check('sync：stringifyVocab 为合法 JSON（1 空格缩进，与墨读一致）',
+  check('sync：stringifyVocab 为合法 JSON（1 空格缩进，与墨阶一致）',
     stringifyVocab([{ word: 'a' }]) === JSON.stringify([{ word: 'a' }], null, 1));
   const round = parseVocabText(stringifyVocab(V));
   check('sync：序列化 → 解析 往返一致', eq(round, V));
 
-  /* 端到端：插件标一个词 → 写回 → 用墨读那套解析器读出来 */
+  /* 端到端：插件标一个词 → 写回 → 用墨阶那套解析器读出来 */
   const after = upsertEntries(V, { apple: 'known', zebra: 'new' }, 42).entries;
   const pairs = toEntryPairs(after);
-  check('sync：写回后墨读侧能解析出新状态', new Map(pairs).get('apple') === 'known' && new Map(pairs).get('zebra') === 'new');
+  check('sync：写回后墨阶侧能解析出新状态', new Map(pairs).get('apple') === 'known' && new Map(pairs).get('zebra') === 'new');
 
   /* 大词表下的性能与正确性（vocab.json 上万条很常见） */
   const big = Array.from({ length: 12000 }, (_, i) => ({ word: 'w' + i, status: 'known' }));
@@ -646,7 +646,7 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   check('翻译：run 返回 {engine,text}', !!(r && r.text === '你好' && /mymemory/i.test(r.engine || '')));
   check('翻译：run 确实发了请求', calls.length >= 1 && /mymemory/i.test(calls[0]));
 
-  /* 代理路由：给了 proxyBase 就必须改写成「墨读本地服务 /__proxy」 */
+  /* 代理路由：给了 proxyBase 就必须改写成「墨阶本地服务 /__proxy」 */
   const calls2 = [];
   const fakeFetch2 = async (u) => {
     calls2.push(String(u));
@@ -654,7 +654,7 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   };
   await trRun('hi', {
     api: { engine: 'mymemory' }, fetchImpl: fakeFetch2,
-    proxyBase: 'http://127.0.0.1:17890/', root: 'C:\\Users\\x\\InkRead'
+    proxyBase: 'http://127.0.0.1:17890/', root: 'C:\\Users\\x\\InkLadder'
   });
   check('翻译：走本地服务转发（/__proxy 且带 root）',
     /^http:\/\/127\.0\.0\.1:17890\/__proxy\?url=/.test(calls2[0]) && /root=/.test(calls2[0]));

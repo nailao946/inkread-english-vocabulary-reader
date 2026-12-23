@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 主题系统
+/* 墨阶 InkLadder — 主题系统
    5 套主题定义与切换。规范见 THEMES.md：
    任何新 UI 必须使用 CSS 变量，禁止硬编码色值，保证 5 套主题同步适配 */
 window.IR = window.IR || {};

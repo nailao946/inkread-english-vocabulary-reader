@@ -1,6 +1,7 @@
-/* InkRead 墨读 — 扩展弹出面板 */
+/* InkLadder 墨阶 — 扩展弹出面板 */
 import { api } from '../shared/api.js';
 import { getSettings, saveSettings } from '../shared/store.js';
+import { normalizeHost, matchBlockedSite, isSearchHost, isRedirectLinkUrl } from '../shared/sites.js';
 
 const $ = s => document.querySelector(s);
 const TONE = { 1: '#2e9e6b', 2: '#3b82f6', 3: '#d98a19', 4: '#d64545' };
@@ -23,9 +24,78 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('#btnReload').addEventListener('click', () => run(true));
   $('#btnPanel').addEventListener('click', openPagePanel);
   $('#btnReader').addEventListener('click', openReader);
+  $('#btnSiteOff').addEventListener('click', toggleSiteOff);
   await syncVocab();
   await run(false);
 });
+
+/* ---------- 站点开关：此网站不启用 ---------- */
+function tabSiteInfo(tab) {
+  const url = (tab && tab.url) || '';
+  let u = null;
+  try { u = new URL(url); } catch (e) { u = null; }
+  if (!u || !/^https?:$/.test(u.protocol)) return { ok: false, host: '', builtin: '', blocked: false, excluded: true };
+  const host = normalizeHost(u.hostname);
+  const builtin = isSearchHost(u.hostname) ? '搜索引擎' : (isRedirectLinkUrl(u.href) ? '链接跳转页' : '');
+  const blocked = !!matchBlockedSite(u.hostname, (settings && settings.blockedSites) || []);
+  return { ok: true, host, builtin, blocked, excluded: !!builtin || blocked };
+}
+
+function renderSiteBar(info) {
+  const bar = $('#siteBar'), hostEl = $('#siteHost'), btn = $('#btnSiteOff');
+  if (!bar) return;
+  if (!info || !info.ok) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.dataset.blocked = info.blocked ? '1' : '0';
+  if (info.builtin) {
+    hostEl.textContent = `${info.host} · ${info.builtin}默认不启用`;
+    btn.hidden = true;
+  } else {
+    hostEl.textContent = info.host;
+    btn.hidden = false;
+    btn.textContent = info.blocked ? '恢复启用' : '此网站不启用';
+  }
+}
+
+function siteExcludedState(info) {
+  const isBuiltin = !!info.builtin;
+  const title = isBuiltin ? `${info.builtin}默认不启用墨阶` : '已在此网站停用墨阶';
+  const text = isBuiltin
+    ? '搜索结果页 / 链接跳转页不启用插件，避免把结果链接里的词当成查词、导致链接点不开。点到真正的文章页后会自动启用。'
+    : '你已把当前网站加入停用名单：不分析、不上色、不翻译。想恢复请点上方「恢复启用」。';
+  return `<div class="empty">
+    <div class="ic">⏸</div>
+    <h3>${esc(title)}</h3>
+    <p>${esc(text)}</p>
+    <ul class="tips">
+      <li>停用名单可在「设置 → 上色与标记」里查看 / 全部恢复</li>
+      <li>其它网站照常使用，不用关闭扩展</li>
+    </ul>
+  </div>`;
+}
+
+async function toggleSiteOff() {
+  let tabs = [];
+  try { tabs = await api.tabs.query({ active: true, currentWindow: true }); } catch (e) { /* 忽略 */ }
+  const t = tabs && tabs[0];
+  const info = tabSiteInfo(t);
+  if (!info.ok || info.builtin) return;
+  const cur = (settings && settings.blockedSites) || [];
+  const hit = matchBlockedSite(info.host, cur);
+  const next = hit ? cur.filter(x => x !== hit) : cur.concat(info.host);
+  settings = await saveSettings({ blockedSites: next });
+  try { await api.runtime.sendMessage({ type: 'settingsChanged' }); } catch (e) { /* 忽略 */ }
+  /* 先刷新界面，再重载当前页让内容脚本按新状态重新运行 / 退出 */
+  const info2 = tabSiteInfo(t);
+  renderSiteBar(info2);
+  if (info2.excluded) {
+    $('#main').innerHTML = siteExcludedState(info2);
+    $('#btnReader').hidden = true;
+    $('#btnPanel').disabled = true;
+    $('#btnReload').disabled = false;
+  }
+  try { if (t && t.id != null) await api.tabs.reload(t.id); } catch (e) { /* 忽略 */ }
+}
 
 /* 当前评级体系下的那套结果 */
 function ratingOf(r) {
@@ -103,7 +173,7 @@ function renderLink(v) {
   let txt;
   if (!v) txt = '无法获取词库状态';
   else if (v.mode === 'off') txt = '联动已关闭（按空词库分析）';
-  else if (ok) txt = `${v.label || '墨读词库'} · ${v.count} 词`;
+  else if (ok) txt = `${v.label || '墨阶词库'} · ${v.count} 词`;
   else if (v.count) txt = `${v.label || '导入词表'} · ${v.count} 词（离线）`;
   else txt = v.error || '未联动词库';
   $('#linkText').textContent = txt;
@@ -124,6 +194,19 @@ async function run(force) {
   try { tabs = await api.tabs.query({ active: true, currentWindow: true }); } catch (e) { /* 忽略 */ }
   const tab = tabs && tabs[0];
   const url = (tab && tab.url) || '';
+
+  /* 搜索引擎 / 链接跳转页 / 用户停用的网站：整页不启用（也不去打扰内容脚本） */
+  const site = tabSiteInfo(tab);
+  renderSiteBar(site);
+  if (site.ok && site.excluded) {
+    last = null;
+    isArticle = false;
+    $('#btnReload').disabled = false;
+    $('#btnReader').hidden = true;
+    $('#btnPanel').disabled = true;
+    $('#main').innerHTML = siteExcludedState(site);
+    return;
+  }
 
   let r;
   if (VIDEO_RE.test(url)) {

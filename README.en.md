@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📖 InkRead (墨读)
+# 📖 InkLadder (墨阶)
 
 [中文](./README.md) | **English**
 
@@ -31,6 +31,7 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 - 🔤 **Offline dictionary** — bundled ECDICT (~400k words), works even when opened via `file://`
 - 🌐 **Inline translation** — 8 official APIs + LibreTranslate + 3 free built-ins, auto mode falls back in order
 - 🏷️ **Graded reading** — counts unknown / learning / known words and coverage, rates difficulty and lists the top 12 unknown words
+- 🤖 **Bring your own LLM (BYOK)** — import your own model under Settings (13 provider presets incl. OpenAI / DeepSeek / Claude / Gemini / Ollama + custom) for **AI paragraph translation**, vocab-aware **AI book recommendations**, and **AI book generation** from a genre, theme and outline
 
 ---
 
@@ -43,8 +44,8 @@ READ/
 │   ├── css/ js/ lib/ dict/ tests/ tools/
 │   └── start-server.bat
 ├── wpf/          WPF desktop app (WPF + WebView2 shell — see wpf/构建说明.md)
-│   ├── InkRead.slnx / InkRead.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
-│   └── bin/Release/net8.0-windows/InkRead.exe  (pre-built, double-click to run)
+│   ├── InkLadder.slnx / InkLadder.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
+│   └── bin/Release/net8.0-windows/InkLadder.exe  (pre-built, double-click to run)
 ├── THEMES.md     Theme spec + maintenance contract (shared by all front-ends)
 ├── HANDOVER.md   Architecture / handover notes (for developers and AI agents)
 ├── README.md     Chinese README
@@ -113,6 +114,12 @@ READ/
     **web version can use official APIs too**
   - Proxy support (desktop): `http://` and `socks5://` for Google/Bing
 - 📝 **Per-article word list** and three-colour statistics
+- 🤖 **LLM import (BYOK)**: *Settings → Large Models → ＋ Import model* — display name, provider, API protocol (OpenAI-compatible / Anthropic / Gemini), Base URL and API Key; the **⟳** button beside the model field fetches the model list; context window (8K / 16K / 32K / 64K / 128K / 200K / 1M) and creation strategy (engaging / graded / literary / concise / balanced) come preset
+  - **AI paragraph translation**: every paragraph in the reader gets an **“AI”** button of the same size next to “译”; it translates via your model with its own cache
+  - **✨ AI find-a-book**: the Find a Book dialog gains “Site search / ✨ AI find-a-book” tabs. A built-in prompt reads your vocabulary profile (unknown / learning / known + i+1 level) and recommends the next book that will push you forward, with a reason. Public-domain lookup (Gutendex + Open Library + Project Gutenberg) is built in — **no MCP setup needed** — and a recommendation can be imported straight to your shelf
+  - **✨ AI generate a book**: left of *Import ebook* on the shelf. Fill in genre, theme, an optional outline, target word count, chapter count and difficulty (default: auto-match your vocabulary i+1); it writes the book chapter by chapter with progress and cancel support, then adds it to the shelf and opens it
+  - Model settings travel with your exported settings archive; custom hosts go in `<archive dir>/proxy-allow.txt` (desktop local forwarder)
+- 🎨 **New brand — InkLadder (墨阶)**: new icon (deep paper tile + amber frame + three rising stair-pages + top light) across exe, window, shortcut and PWA; existing `%LOCALAPPDATA%\InkRead` and `Documents\InkRead` data are migrated automatically on first launch
 - 📲 **PWA**: `manifest.json` + service worker (network-first), installable on desktop/mobile home screen
 - 🎬 **Demo article**: `index.html?demo=1`
 
@@ -131,19 +138,18 @@ READ/
 
 ## 🖥️ Running the desktop app (WPF)
 
-- **No Visual Studio needed**: double-click `wpf/bin/Release/net8.0-windows/InkRead.exe`.
+- **No Visual Studio needed**: double-click `wpf/bin/Release/net8.0-windows/InkLadder.exe`.
 - **Self-contained**: all front-end assets (including the 51 MB dictionary shards) are embedded into
-  `InkRead.dll` at build time, so no `web/` folder or external server is required at runtime. An
+  `InkLadder.dll` at build time, so no `web/` folder or external server is required at runtime. An
   embedded HTTP server on `127.0.0.1` serves them to WebView2 (giving standard behaviour for service
   workers, IndexedDB, the PDF worker and TTS) and also exposes `/__proxy` for translation APIs.
-- **Building**: open `wpf/InkRead.slnx` in VS 2022 (17.10+) or run
-  `dotnet build wpf/InkRead.slnx -c Release`; publish a single file with
-  `dotnet publish wpf/InkRead.slnx -c Release -p:PublishSingleFile=true`.
-- **Live front-end editing**: set the `INKREAD_WEB_DIR` environment variable to the `web` folder and
-  the shell will prefer the files on disk.
-- Vocabulary/book data lives in `%LOCALAPPDATA%\InkRead\WebView2` and survives upgrades.
-- **Startup log** (for blank-window issues): `InkRead.log` next to the exe, falling back to
-  `%LOCALAPPDATA%\InkRead\inkread-desktop.log`.
+- **Building**: open `wpf/InkLadder.slnx` in VS 2022 (17.10+) or run
+  `dotnet build wpf/InkLadder.slnx -c Release`; publish a single file with
+  `dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true`.
+- **Live front-end editing**: set the `INKLADDER_WEB_DIR` environment variable to the `web` folder (the legacy `INKREAD_WEB_DIR` still works) and the shell will prefer the files on disk.
+- Vocabulary/book data lives in `%LOCALAPPDATA%\InkLadder\WebView2` (auto-migrated from the old `InkRead` folder) and survives upgrades.
+- **Startup log** (for blank-window issues): `InkLadder.log` next to the exe, falling back to
+  `%LOCALAPPDATA%\InkLadder\inkladder-desktop.log`.
 
 ---
 
@@ -161,11 +167,12 @@ READ/
 ## 🔒 Data and privacy
 
 All data (vocabulary, shelf, settings, API keys) stays **on your machine**. Nothing is uploaded.
+The only outbound requests are the online translation and **LLM features (AI translation / AI find-a-book / AI generate a book)** you explicitly trigger: they send requests with your own API key directly to the provider you chose (or local Ollama / LM Studio), and book verification queries the public Gutendex / Open Library catalogs. Everything else is fully offline.
 
 ### 💾 Automatic on-disk archive
 
 The desktop app and the web version launched via `start-server.bat` write your progress to real files
-(default: `Documents\InkRead`, configurable under *Settings → Storage & Archive*):
+(default: `Documents\InkLadder`, configurable under *Settings → Storage & Archive*):
 
 | File | Contents |
 |---|---|

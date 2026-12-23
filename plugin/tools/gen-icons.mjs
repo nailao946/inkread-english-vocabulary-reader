@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /* gen-icons.mjs —— 生成扩展图标 PNG（零依赖：手写 PNG 编码 + 4× 超采样抗锯齿）
  *
- * 设计：金色渐变圆角方块（品牌色）+ 深墨色播放三角 + 底部「字幕条」。
+ * 设计：深墨圆角方块 + 金色翻开的书页 + 朱红「生词」+ 墨滴（绘图见 icon-art.mjs）。
  *   node plugin/tools/gen-icons.mjs
  */
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { iconShade } from './icon-art.mjs';
 
 const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'icons');
 const SIZES = [16, 32, 48, 128];
@@ -52,49 +53,8 @@ function encodePng(w, h, rgba) {
   ]);
 }
 
-/* ---------- 几何工具（坐标归一化 0..1） ---------- */
-const inRoundRect = (x, y, x0, y0, x1, y1, r) => {
-  if (x < x0 || x > x1 || y < y0 || y > y1) return false;
-  const cx = Math.min(Math.max(x, x0 + r), x1 - r);
-  const cy = Math.min(Math.max(y, y0 + r), y1 - r);
-  const dx = x - cx, dy = y - cy;
-  return dx * dx + dy * dy <= r * r;
-};
-const inTriangle = (px, py, ax, ay, bx, by, cx, cy) => {
-  const s = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
-  const d1 = s(ax, ay, bx, by, px, py), d2 = s(bx, by, cx, cy, px, py), d3 = s(cx, cy, ax, ay, px, py);
-  const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
-  return !(neg && pos);
-};
-const lerp = (a, b, t) => a + (b - a) * t;
-const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
-
 /* ---------- 图标绘制（返回该点的 [r,g,b,a]） ---------- */
-const GOLD_A = [247, 201, 72];    // #f7c948
-const GOLD_B = [194, 65, 12];     // #c2410c
-const INK = [26, 20, 7];          // #1a1407
-
-function shade(x, y) {
-  /* 圆角方块底 */
-  if (!inRoundRect(x, y, 0.045, 0.045, 0.955, 0.955, 0.22)) return [0, 0, 0, 0];
-  /* 斜向渐变 */
-  const t = Math.min(1, Math.max(0, (x * 0.55 + y * 0.75)));
-  let col = mix(GOLD_A, GOLD_B, t);
-  /* 左上高光 */
-  const hl = Math.max(0, 1 - Math.hypot(x - 0.2, y - 0.16) / 0.55);
-  col = mix(col, [255, 236, 170], hl * 0.35);
-
-  const A = 242;   /* PNG 的 alpha 是 0–255，别写成 0–1 */
-  /* 播放三角（略偏左，视觉居中） */
-  if (inTriangle(x, y, 0.40, 0.30, 0.40, 0.66, 0.71, 0.48)) {
-    return [...mix(INK, col, 0.04), A];
-  }
-  /* 底部「字幕条」 */
-  if (inRoundRect(x, y, 0.27, 0.745, 0.73, 0.825, 0.04)) {
-    return [...mix(INK, col, 0.04), A];
-  }
-  return [...col, A];
-}
+const shade = iconShade;
 
 function render(size) {
   const N = size * SS;

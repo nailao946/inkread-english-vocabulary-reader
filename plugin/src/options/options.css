@@ -197,7 +197,7 @@ select { background: rgba(255,255,255,.06); border: 1px solid var(--line2); colo
   font: inherit; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; outline: none; max-width: 300px; }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
-/* ---------- 翻译：墨读 PC 端状态条 ---------- */
+/* ---------- 翻译：墨阶 PC 端状态条 ---------- */
 .tr-pc { display: flex; align-items: center; gap: 12px; padding: 11px 13px; margin: 10px 0 2px;
   border: 1px solid var(--line2); border-radius: 12px; background: rgba(255,255,255,.03); flex-wrap: wrap; }
 .tr-pc-b { flex: 1; min-width: 230px; font-size: 12.5px; line-height: 1.65; color: var(--dim); }

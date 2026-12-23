@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace InkRead
+namespace InkLadder
 {
     /// <summary>
     /// 应用程序入口（标准 WPF 启动，无特殊逻辑）。

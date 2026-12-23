@@ -1,4 +1,4 @@
-/* InkRead Video — IndexedDB 小工具
+/* InkLadder Video — IndexedDB 小工具
  *
  * 为什么单独抽出来：扩展页面（设置页 / 弹窗）和离屏文档（offscreen）同属扩展源，
  * 共用同一份 IndexedDB。目录句柄（FileSystemDirectoryHandle）是可结构化克隆的，

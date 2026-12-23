@@ -14,25 +14,25 @@ using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
-namespace InkRead
+namespace InkLadder
 {
     /// <summary>
-    /// 墨读 InkRead 桌面壳。
+    /// 墨阶 InkLadder 桌面壳。
     ///
     /// 设计要点（自包含，编译即可用）：
     ///  1) 前端资源（web/**）在编译时全部内嵌进 exe，运行时无需 web 文件夹、无需外部依赖；
     ///  2) 内置本地服务（LocalServer）把内嵌资源以 http://127.0.0.1:端口 提供，
     ///     于是 Service Worker / IndexedDB / Web Worker(pdf.js) / TTS 都按标准行为工作；
     ///  3) 同一服务提供 /__proxy 转发端点，前端可借此调用官方翻译接口（绕开 CORS）；
-    ///  4) 初始化全程写日志（exe 同级 InkRead.log + %LOCALAPPDATA%\InkRead\），
+    ///  4) 初始化全程写日志（exe 同级 InkLadder.log + %LOCALAPPDATA%\InkLadder\），
     ///     失败时弹窗给出具体原因，并在页面内注入诊断信息，避免“纯白窗口、无从下手”。
     ///
     /// 开发时若想直接用磁盘上的 web 目录（改完刷新即生效），
-    /// 设置环境变量 INKREAD_WEB_DIR 指向该目录即可。
+    /// 设置环境变量 INKLADDER_WEB_DIR 指向该目录即可。
     /// </summary>
     public partial class MainWindow : Window
     {
-        private const string APP_NAME = "InkRead";
+        private const string APP_NAME = "InkLadder";              /* 显示/数据目录名（旧数据会自动从 InkRead 迁移） */
 
         private LocalServer _server;
         private int _navRetried;
@@ -169,7 +169,9 @@ namespace InkRead
             string url;
             try
             {
-                string diskRoot = Environment.GetEnvironmentVariable("INKREAD_WEB_DIR");
+                string diskRoot = Environment.GetEnvironmentVariable("INKLADDER_WEB_DIR");
+                if (string.IsNullOrWhiteSpace(diskRoot))
+                    diskRoot = Environment.GetEnvironmentVariable("INKREAD_WEB_DIR");   /* 兼容旧环境变量 */
                 _server = string.IsNullOrWhiteSpace(diskRoot)
                     ? new LocalServer(typeof(LocalServer).Assembly)
                     : new LocalServer(diskRoot, typeof(LocalServer).Assembly);
@@ -432,7 +434,18 @@ namespace InkRead
         private static string GetUserDataFolder()
         {
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(localApp, APP_NAME, "WebView2");
+            string newDir = Path.Combine(localApp, APP_NAME);
+            string oldDir = Path.Combine(localApp, "InkRead");
+            /* 旧版「墨读」的 WebView2 数据（localStorage / IndexedDB）自动迁移，避免丢设置和书架 */
+            if (!Directory.Exists(newDir) && Directory.Exists(oldDir))
+            {
+                try { Directory.Move(oldDir, newDir); }
+                catch
+                {
+                    try { return Path.Combine(oldDir, "WebView2"); } catch { }
+                }
+            }
+            return Path.Combine(newDir, "WebView2");
         }
 
         /* ---------- 日志：同时写 exe 同级（便于排查）与 %LOCALAPPDATA% ---------- */
@@ -440,14 +453,14 @@ namespace InkRead
         {
             try
             {
-                string beside = Path.Combine(AppContext.BaseDirectory, "InkRead.log");
+                string beside = Path.Combine(AppContext.BaseDirectory, "InkLadder.log");
                 File.AppendAllText(beside, "", Encoding.UTF8);   /* 试写，失败则退回用户目录 */
                 return beside;
             }
             catch
             {
                 string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                return Path.Combine(localApp, APP_NAME, "inkread-desktop.log");
+                return Path.Combine(localApp, APP_NAME, "inkladder-desktop.log");
             }
         }
 
@@ -463,13 +476,13 @@ namespace InkRead
                 try
                 {
                     string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    string p = Path.Combine(localApp, APP_NAME, "inkread-desktop.log");
+                    string p = Path.Combine(localApp, APP_NAME, "inkladder-desktop.log");
                     Directory.CreateDirectory(Path.GetDirectoryName(p));
                     File.AppendAllText(p, text, Encoding.UTF8);
                 }
                 catch { }
             }
-            Debug.WriteLine("[InkRead] " + line);
+            Debug.WriteLine("[InkLadder] " + line);
         }
 
         protected override void OnClosed(EventArgs e)

@@ -1,15 +1,15 @@
-/* InkRead Video — 词表来源：本地服务（墨读自带）与文件导入
+/* InkLadder Video — 词表来源：本地服务（墨阶自带）与文件导入
  *
- * 联动原理：墨读桌面版/网页版都内置本地服务，提供 /__store 端点（带 CORS `*`），
+ * 联动原理：墨阶桌面版/网页版都内置本地服务，提供 /__store 端点（带 CORS `*`），
  *   记事本目录 = 存档目录，vocab.json = [{word,display,meaning,status,...}]。
  *   扩展探测端口 → 读 settings.json 拿到用户自定义 storageDir → 读 vocab.json。
- * 兜底：墨读没开时，用户可导入「导出备份 JSON / vocab.json / vocab.csv / 纯词表 txt」。
+ * 兜底：墨阶没开时，用户可导入「导出备份 JSON / vocab.json / vocab.csv / 纯词表 txt」。
  */
 import { fetchWithTimeout } from './api.js';
 
 /* ---------- 本地服务探测 ---------- */
-/* source 取值：dir=直连存档目录（免启动桌面版）| local=墨读本地服务 | file=导入文件 | none=未联动 */
-export const LINK_SOURCE = { dir: '存档目录直连', local: '墨读本地服务', file: '导入文件', none: '未联动' };
+/* source 取值：dir=直连存档目录（免启动桌面版）| local=墨阶本地服务 | file=导入文件 | none=未联动 */
+export const LINK_SOURCE = { dir: '存档目录直连', local: '墨阶本地服务', file: '导入文件', none: '未联动' };
 
 function bases(custom, ports) {
   if (custom) return [String(custom).replace(/\/+$/, '')];
@@ -22,7 +22,7 @@ function bases(custom, ports) {
   return out;
 }
 
-/** 探测单个 base 是否为墨读本地服务 */
+/** 探测单个 base 是否为墨阶本地服务 */
 export async function probeBase(base, timeoutMs) {
   try {
     const r = await fetchWithTimeout(base + '/__store/ping', { cache: 'no-store' }, timeoutMs || 1500);
@@ -63,7 +63,7 @@ export async function readVocabFromServer(base, timeoutMs) {
   const txt = await r.text();
   const arr = JSON.parse(txt);
   const entries = toEntryPairs(Array.isArray(arr) ? arr : []);
-  return { entries, count: entries.length, root, label: root ? `墨读 · ${root}` : '墨读 · 默认存档目录' };
+  return { entries, count: entries.length, root, label: root ? `墨阶 · ${root}` : '墨阶 · 默认存档目录' };
 }
 
 /* ---------- 状态归一化 ---------- */
@@ -91,7 +91,7 @@ export function statusStrict(s) {
   return STATUS_ALIAS[k] || STATUS_ALIAS[k.toLowerCase()] || null;
 }
 
-/** 墨读词条数组 → [[word, status], …]（去重，后者覆盖前者） */
+/** 墨阶词条数组 → [[word, status], …]（去重，后者覆盖前者） */
 export function toEntryPairs(list) {
   const m = new Map();
   for (const e of list || []) {
@@ -118,7 +118,7 @@ export function parseVocabLines(text, defaultStatus) {
   return Array.from(out.entries());
 }
 
-/** 墨读词表 CSV（filestore.csvVocab 产物，UTF-8 BOM，列：单词,原形,释义,状态,来源,加入时间,更新时间） */
+/** 墨阶词表 CSV（filestore.csvVocab 产物，UTF-8 BOM，列：单词,原形,释义,状态,来源,加入时间,更新时间） */
 export function parseVocabCsv(text) {
   let s = String(text || '');
   if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1);
@@ -144,7 +144,7 @@ export function parseVocabCsv(text) {
   const iWord = ci('原形') >= 0 ? ci('原形') : ci('单词');
   const iDisplay = ci('单词');
   const iStatus = ci('状态');
-  if (iWord < 0 && iDisplay < 0) return [];       /* 不是墨读 CSV */
+  if (iWord < 0 && iDisplay < 0) return [];       /* 不是墨阶 CSV */
   const m = new Map();
   for (let i = 1; i < lines.length; i++) {
     const c = splitRow(lines[i]);
@@ -156,7 +156,7 @@ export function parseVocabCsv(text) {
 }
 
 /**
- * 解析任意墨读词表文件。
+ * 解析任意墨阶词表文件。
  * @param {string} name 文件名
  * @param {string} text 内容
  * @param {object} opts { defaultStatus }
@@ -167,14 +167,14 @@ export function parseVocabFile(name, text, opts) {
   const ext = (String(name).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
   let entries = [], kind = 'txt';
 
-  /* 先试 JSON：墨读备份 / vocab.json 数组 */
+  /* 先试 JSON：墨阶备份 / vocab.json 数组 */
   if (ext === 'json' || /^\s*[[{]/.test(String(text))) {
     try {
       const data = JSON.parse(text);
       if (Array.isArray(data)) { entries = toEntryPairs(data); kind = 'vocab-json'; }
       else if (data && Array.isArray(data.vocab)) { entries = toEntryPairs(data.vocab); kind = data.kind === 'full' ? 'backup' : 'backup'; }
-      else if (data && data.app && data.app !== 'inkread') throw new Error('不是墨读文件（app=' + data.app + '）');
-      else if (data) throw new Error('JSON 里没有找到词表（需要 vocab 数组或墨读备份）');
+      else if (data && data.app && data.app !== 'inkread') throw new Error('不是墨阶文件（app=' + data.app + '）');
+      else if (data) throw new Error('JSON 里没有找到词表（需要 vocab 数组或墨阶备份）');
     } catch (e) {
       if (kind !== 'txt' || /^[[{]/.test(String(text).trim())) throw e;
     }
@@ -187,6 +187,6 @@ export function parseVocabFile(name, text, opts) {
 
   if (!entries.length) { entries = parseVocabLines(text, defaultStatus); kind = 'txt'; }
 
-  const labels = { backup: '墨读备份', 'vocab-json': 'vocab.json', 'vocab-csv': 'vocab.csv', txt: '纯词表' };
+  const labels = { backup: '墨阶备份', 'vocab-json': 'vocab.json', 'vocab-csv': 'vocab.csv', txt: '纯词表' };
   return { entries, label: labels[kind] || kind, kind };
 }

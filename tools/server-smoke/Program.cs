@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
-using InkRead;
+using InkLadder;
 
 namespace ServerSmoke
 {

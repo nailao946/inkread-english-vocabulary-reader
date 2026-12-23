@@ -1,4 +1,4 @@
-/* InkRead Video — 词频分层（客观难度参照）
+/* InkLadder Video — 词频分层（客观难度参照）
  *
  * 数据文件：data/freq-bands.json —— 按频次降序的高频英语词表（两套语料交集清洗，见 tools/make-freq.mjs）。
  *   words  : 空格分隔，按频次降序（rank = 下标 + 1）

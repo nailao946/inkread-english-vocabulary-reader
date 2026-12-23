@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 工具函数（DOM / 文本处理 / 提示） */
+/* 墨阶 InkLadder — 工具函数（DOM / 文本处理 / 提示） */
 window.IR = window.IR || {};
 
 /* ---------- DOM 快捷方式 ---------- */

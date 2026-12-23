@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-/* gen-ico.mjs —— 生成 Windows 桌面版图标 wpf/Assets/InkRead.ico
+/* gen-ico.mjs —— 生成 Windows 桌面版图标 wpf/Assets/InkLadder.ico
  *
- * 品牌取自 web/icons/make_icons.py（深琥珀主题）：深色圆盘 + 琥珀描边奖章 + 打开的书本。
- * 与网页/PWA 图标同一套配色，保证「任务栏 / 标题栏 / 网页」看起来是一家人。
+ * 新品牌「墨阶 InkLadder」：深纸色圆角方块 + 琥珀描边，内部是三级上升的阶梯书页
+ * （代表分级阅读 i+1 / 一步步进阶）与一颗小光点。与网页/PWA 图标同一套配色（由
+ * web/icons/make_icons.py 用相同几何生成 192/512 PNG）。
  *
  * 完全零依赖：
  *   · PNG 编码自己写（zlib 来自 node 标准库），用于 128 / 256 两档（体积小）
@@ -16,66 +17,55 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'Assets', 'InkRead.ico');
+const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'Assets', 'InkLadder.ico');
 
 /* ---------- 品牌配色（与 web/icons/make_icons.py、THEMES.md 一致） ---------- */
-const PANEL = [0x3A, 0x3A, 0x37];    // 奖章内盘
-const ACCENT = [0xFA, 0xC7, 0x75];   // 琥珀（描边 + 书本）
-const INK = [0x2C, 0x2C, 0x2A];      // 书页文字线条 / 中缝
+const PANEL = [0x2C, 0x2C, 0x2A];    // 深纸底
+const PANEL2 = [0x3A, 0x36, 0x2E];   // 阶梯暗部 / 渐变
+const ACCENT = [0xFA, 0xC7, 0x75];   // 琥珀（描边 + 阶梯书页）
+const LIGHT = [0xF6, 0xE9, 0xCE];    // 暖白（书页文字线 / 光点）
+const INK = [0x2C, 0x2C, 0x2A];      // 页内文字线条
 
 /* ---------- 几何（坐标归一化 0..1） ---------- */
+function inRoundRect(x, y, x0, y0, x1, y1, r) {
+  if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+  const cx = Math.max(x0 + r, Math.min(x1 - r, x));
+  const cy = Math.max(y0 + r, Math.min(y1 - r, y));
+  const dx = x - cx, dy = y - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 const inCircle = (x, y, cx, cy, r) => {
   const dx = x - cx, dy = y - cy;
   return dx * dx + dy * dy <= r * r;
 };
-/* 凸四边形内部判定：所有边同号 */
-function inConvex(pts, x, y) {
-  let pos = 0, neg = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
-    const d = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-    if (d > 0) pos++; else if (d < 0) neg++;
-  }
-  return !(pos && neg);
-}
-const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
 /* ---------- 单像素着色 ---------- */
-const R_OUT = 0.455;       // 奖章外圈半径（留一点边距，任务栏里不糊）
-const RING = 0.038;        // 描边厚度
-
-const CX = 0.5, CY = 0.5;
-const G = 0.013;           // 书脊半宽
-const BW = 0.255;          // 半宽
-const TY = CY - 0.135;     // 书顶
-const BY = CY + 0.135;     // 书底
-const DIP = 0.020;         // 外页上扬
-
 function shade(x, y, detail) {
-  const d = Math.hypot(x - CX, y - CY);
-  if (d > R_OUT) return [0, 0, 0, 0];                       // 圆外全透明
-  if (d > R_OUT - RING) return [...ACCENT, 255];            // 琥珀描边
+  if (!inRoundRect(x, y, 0.035, 0.035, 0.965, 0.965, 0.235)) return [0, 0, 0, 0];   // 圆角方块外透明
+  if (!inRoundRect(x, y, 0.075, 0.075, 0.925, 0.925, 0.195)) return [...ACCENT, 255]; // 琥珀描边
 
-  let col = PANEL;
+  let col = y > 0.55 ? PANEL2 : PANEL;
 
-  /* 左右两页（梯形） */
-  const left = [[CX - G, TY], [CX - BW, TY + DIP], [CX - BW, BY + DIP], [CX - G, BY]];
-  const right = [[CX + G, TY], [CX + BW, TY + DIP], [CX + BW, BY + DIP], [CX + G, BY]];
-  if (inConvex(left, x, y) || inConvex(right, x, y)) col = ACCENT;
+  /* 三级上升的阶梯书页：左低右高，象征分级阅读一步步往上走 */
+  const s1 = inRect(x, y, 0.205, 0.615, 0.415, 0.785);
+  const s2 = inRect(x, y, 0.405, 0.475, 0.615, 0.785);
+  const s3 = inRect(x, y, 0.605, 0.335, 0.805, 0.785);
+  if (s1 || s2 || s3) col = ACCENT;
 
-  /* 书页上的文字线条：小尺寸画不下（会糊成一团），只在 size ≥ 48 时画 */
-  if (detail && col[0] === ACCENT[0]) {
-    const lineW = BW * 0.58;
-    const lines = detail === 2 ? 3 : 2;
-    for (let k = 0; k < lines; k++) {
-      const ly = TY + DIP + (BY - TY) * (lines === 3 ? (0.28 + k * 0.24) : (0.34 + k * 0.26));
-      if (inRect(x, y, CX - BW * 0.90, ly, CX - BW * 0.90 + lineW, ly + 0.012)) col = INK;
-      if (inRect(x, y, CX + BW * 0.90 - lineW, ly, CX + BW * 0.90, ly + 0.012)) col = INK;
+  /* 阶梯里的「文字线」：小尺寸省略，避免糊成一团 */
+  if (detail && col === ACCENT) {
+    const segs = [
+      [0.245, 0.665, 0.375], [0.445, 0.525, 0.575], [0.645, 0.385, 0.765]
+    ];
+    for (const [xa, ya, xb] of segs) {
+      if (inRect(x, y, xa, ya, xb, ya + 0.018)) col = INK;
+      if (detail === 2 && inRect(x, y, xa, ya + 0.062, xb, ya + 0.080)) col = INK;
     }
   }
 
-  /* 中缝（最后画，压住书脊） */
-  if (x >= CX - G && x <= CX + G && y >= TY && y <= BY + DIP) col = PANEL;
+  /* 最高一级上方的小光点：像翻到下一本书的灵感 / 进度星 */
+  if (inCircle(x, y, 0.705, 0.225, 0.044)) col = LIGHT;
 
   return [...col, 255];
 }

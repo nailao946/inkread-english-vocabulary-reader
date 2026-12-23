@@ -1,4 +1,4 @@
-/* InkRead Video — File System Access 封装（「拿到句柄之后」的读写）
+/* InkLadder Video — File System Access 封装（「拿到句柄之后」的读写）
  *
  * 分工：
  *   · 选择目录（showDirectoryPicker）必须由用户在扩展页面上点击触发 → 放在 options.js。
@@ -6,11 +6,11 @@
  *   · 本模块只做「用句柄读 / 写 / 列 / 查文件」，不含任何 UI，也不弹选择器，
  *     因此可以原样跑在离屏文档（offscreen）里 —— 那也是 Chrome 里唯一稳妥能跑 FSA 的后台上下文。
  *
- * 存档约定（与墨读桌面版 / 网页版 serve.py 完全一致）：
+ * 存档约定（与墨阶桌面版 / 网页版 serve.py 完全一致）：
  *   <存档目录>/vocab.json      词表数组 [{word,display,meaning,status,source,addedAt,updatedAt}]
- *   <存档目录>/settings.json   墨读设置（含 storageDir）
+ *   <存档目录>/settings.json   墨阶设置（含 storageDir）
  *   <存档目录>/books/          导入的书籍
- *   默认目录：我的文档\InkRead
+ *   默认目录：我的文档\InkLadder
  */
 import { idbGet, idbPut, idbDel, DIR_KEY } from './idb.js';
 
@@ -28,7 +28,7 @@ export function canPickDir() {
 export async function pickDir(mode, startIn) {
   const opts = { id: 'inkread-store', mode: mode || 'readwrite' };
   /* startIn 只接受 'desktop' | 'documents' | 'downloads' | … 这类 WellKnownDirectory，
-     或一个 FileSystemHandle —— 浏览器不允许按绝对路径跳转，所以「默认对齐墨读目录」
+     或一个 FileSystemHandle —— 浏览器不允许按绝对路径跳转，所以「默认对齐墨阶目录」
      只能尽量落在其父目录（通常是「文档」）。 */
   try { opts.startIn = startIn || 'documents'; } catch (e) { /* 旧版本不认 */ }
   try {

@@ -1,4 +1,4 @@
-/* InkRead Video — 跨浏览器扩展 API 垫片
+/* InkLadder Video — 跨浏览器扩展 API 垫片
  *
  * Chrome/Edge 用 chrome.*（MV3 已 Promise 化）；Firefox 暴露 browser.*（同样是 Promise）。
  * 统一取「带 Promise 的那个」，就能一套代码三端跑，不必引入 webextension-polyfill。

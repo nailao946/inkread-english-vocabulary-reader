@@ -1,4 +1,4 @@
-/* InkRead Video — 站点识别与字幕解析（纯函数，可在 Node 下单测） */
+/* InkLadder Video — 站点识别与字幕解析（纯函数，可在 Node 下单测） */
 
 /* ---------- 站点识别 ---------- */
 export function detectSite(href) {

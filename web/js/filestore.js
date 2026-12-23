@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 磁盘存档（走本地服务的 /__store 端点）
+/* 墨阶 InkLadder — 磁盘存档（走本地服务的 /__store 端点）
    目的：把生词/已学状态、导入的书籍、设置与接口配置真正存到磁盘文件，
    重开程序自动还原；换端只需替换 settings.json。
    可用场景：桌面版（内置服务）、网页版（start-server.bat / tools/serve.py）。

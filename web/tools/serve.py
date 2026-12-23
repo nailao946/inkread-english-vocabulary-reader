@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-墨读 InkRead — 本地服务（静态文件 + 翻译 API 转发）
+墨阶 InkLadder — 本地服务（静态文件 + 翻译 API 转发）
 
 为什么需要它：
   浏览器直连翻译官方接口（有道/腾讯/阿里/火山/DeepL/微软等）会被 CORS 拦截（浏览器安全策略，无法从网页内部绕过）。
@@ -61,6 +61,26 @@ ALLOW_HOSTS = {
     'translate.terraprint.co',
     'lt.vern.cc',
     'translate.fedilab.app',
+    # 大模型服务（设置 → 大模型 内置服务商）
+    'api.openai.com',
+    'api.deepseek.com',
+    'api.moonshot.cn',
+    'open.bigmodel.cn',
+    'api.siliconflow.cn',
+    'openrouter.ai',
+    'api.anthropic.com',
+    'generativelanguage.googleapis.com',
+    'api.groq.com',
+    'api.mistral.ai',
+    'api.x.ai',
+    'api.perplexity.ai',
+    'localhost',
+    '127.0.0.1',
+    # AI 找书内置公版书检索 / 下载
+    'gutendex.com',
+    'www.gutenberg.org',
+    'gutenberg.org',
+    'openlibrary.org',
 }
 
 # 地域化域名的后缀白名单（如 dashscope-intl.aliyuncs.com、LibreTranslate 公开实例）
@@ -267,12 +287,19 @@ def prepare_embedded_page(html, host):
 
 
 def default_store_root():
-    """默认存档目录：我的文档\\InkRead（与桌面版一致）。"""
+    """默认存档目录：我的文档\\InkLadder（旧版 InkRead 目录首次启动时自动迁移）。"""
     home = os.path.expanduser('~')
     docs = os.path.join(home, 'Documents')
     if not os.path.isdir(docs):
         docs = home
-    return os.path.join(docs, 'InkRead')
+    new_dir = os.path.join(docs, 'InkLadder')
+    old_dir = os.path.join(docs, 'InkRead')
+    if not os.path.exists(new_dir) and os.path.isdir(old_dir):
+        try:
+            os.rename(old_dir, new_dir)
+        except OSError:
+            return old_dir
+    return new_dir
 
 
 def system_proxy():
@@ -540,7 +567,7 @@ def main():
         return
 
     url = 'http://127.0.0.1:%d/index.html' % port
-    print('墨读 InkRead 本地服务已启动：' + url)
+    print('墨阶 InkLadder 本地服务已启动：' + url)
     print('（已内置翻译转发，网页版可直接使用官方翻译接口）')
     print('关闭本窗口即停止服务。')
 

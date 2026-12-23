@@ -1,4 +1,4 @@
-/* InkRead Video — 存档目录读写客户端（带离屏文档兜底）
+/* InkLadder Video — 存档目录读写客户端（带离屏文档兜底）
  *
  * 问题：MV3 的 service worker 没有 DOM，File System Access 在它里面不保证可用；
  *       而「标记一个词就写回 vocab.json」这件事必须由后台完成。
@@ -50,7 +50,7 @@ async function ensureOffscreen() {
       await api.offscreen.createDocument({
         url: api.runtime.getURL(OFFSCREEN_PATH),
         reasons: ['BLOBS'],
-        justification: '读写墨读存档目录里的 vocab.json（File System Access 只能在文档上下文里使用）'
+        justification: '读写墨阶存档目录里的 vocab.json（File System Access 只能在文档上下文里使用）'
       });
     } catch (e) {
       /* 「Only a single offscreen document may be created」＝已经有了，视作成功 */

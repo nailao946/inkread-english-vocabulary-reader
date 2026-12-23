@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 词库 / 生词本页面
+/* 墨阶 InkLadder — 词库 / 生词本页面
    mount() 同时服务于「词库」和「生词本」两个入口（fixed 参数区分） */
 window.IR = window.IR || {};
 
@@ -341,7 +341,7 @@ IR.exportBackup = () => {
     app: 'inkread', version: 2, kind: 'full', exportedAt: new Date().toISOString(),
     settings: IR.settings.data, vocab: IR.vocab.cache
   };
-  IR.downloadJson(data, 'inkread-backup-' + IR.fmtDate(Date.now()) + '.json');
+  IR.downloadJson(data, 'inkladder-backup-' + IR.fmtDate(Date.now()) + '.json');
   IR.toast('备份已导出（含设置与接口配置）', 'ok');
 };
 
@@ -351,7 +351,7 @@ IR.exportConfig = () => {
     app: 'inkread', version: 2, kind: 'config', exportedAt: new Date().toISOString(),
     settings: IR.settings.data
   };
-  IR.downloadJson(data, 'inkread-config-' + IR.fmtDate(Date.now()) + '.json');
+  IR.downloadJson(data, 'inkladder-config-' + IR.fmtDate(Date.now()) + '.json');
   IR.toast('配置已导出（含 API Key 与所有设置）', 'ok');
 };
 
@@ -393,7 +393,7 @@ IR.importConfig = file => new Promise((resolve, reject) => {
   fr.onload = () => {
     try {
       const data = JSON.parse(fr.result);
-      if (data.app !== 'inkread' || !data.settings) throw new Error('不是墨读的配置文件');
+      if (data.app !== 'inkread' || !data.settings) throw new Error('不是墨阶的配置文件');
       IR.mergeSettings(data.settings);
       IR.reloadAfterRestore('配置已恢复');
       resolve();
@@ -414,7 +414,7 @@ IR.exportVocabExcel = () => {
   ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 14 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '词库');
-  XLSX.writeFile(wb, 'inkread-词库-' + IR.fmtDate(Date.now()) + '.xlsx');
+  XLSX.writeFile(wb, 'inkladder-词库-' + IR.fmtDate(Date.now()) + '.xlsx');
   IR.toast('已导出 ' + IR.vocab.cache.length + ' 个单词', 'ok');
 };
 
@@ -423,7 +423,7 @@ IR.importBackup = file => new Promise((resolve, reject) => {
   fr.onload = async () => {
     try {
       const data = JSON.parse(fr.result);
-      if (data.app !== 'inkread') throw new Error('不是墨读的备份文件');
+      if (data.app !== 'inkread') throw new Error('不是墨阶的备份文件');
       if (Array.isArray(data.vocab)) {
         await IR.vocabStore.clear();
         await IR.vocabStore.bulkPut(data.vocab);

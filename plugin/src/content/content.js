@@ -1,4 +1,4 @@
-/* InkRead Video — 内容脚本
+/* InkLadder Video — 内容脚本
  *
  * 在哔哩哔哩 / YouTube 页面上挂一个悬浮徽标（可展开为面板），展示「这个视频对你的生词量/等级」。
  * 全部 UI 放在 Shadow DOM 里 —— 这些站点自身样式极重，必须彻底隔离，否则必然被改坏。
@@ -210,13 +210,15 @@
   let settings = {
     ui: { badge: true, badgeSide: 'right' },
     subs: { autoAnalyze: true, mark: true, markStyle: 'line' },
-    rating: { system: 'step' }
+    rating: { system: 'step' },
+    blockedSites: []             /* 用户手动停用的网站（弹窗里的「此网站不启用」） */
   };
   const POS_PAD = 14;            /* 胶囊与视口边缘的最小间距 */
   let dragging = null;           /* 拖动会话 */
   let suppressClick = false;     /* 拖动结束后抑制紧随的 click，避免误触展开 */
   let dead = false;              /* 扩展上下文已失效（见 ctxAlive） */
   let navTimer = 0;              /* 轮询定时器句柄，自毁时要清掉 */
+  let siteStopped = false;       /* 当前站点被「此网站不启用」排除 */
 
   /* 扩展被「重新加载 / 更新 / 停用」后，已注入的旧内容脚本会被孤立：
      `chrome.runtime` 变成 undefined，此后任何 api.runtime.sendMessage 都会抛
@@ -272,6 +274,27 @@
 
   function isVideoPage() { return VIDEO_PATH_RE.test(location.pathname); }
 
+  /* 用户手动停用的网站（与 article.js / shared/sites.js 同口径） */
+  function siteBlocked() {
+    const h = String(location.hostname || '').toLowerCase().replace(/^www\./, '');
+    const list = (settings && settings.blockedSites) || [];
+    for (const raw of list) {
+      const b = String(raw || '').trim().toLowerCase().replace(/^www\./, '');
+      if (b && (h === b || h.endsWith('.' + b))) return true;
+    }
+    return false;
+  }
+
+  /* 当前站点被停用：撤掉胶囊与字幕上色，不再分析 */
+  function stopForSite() {
+    if (siteStopped) return;
+    siteStopped = true;
+    currentHref = '';
+    hide();
+    _sm.on = false;
+    subsMarkStop();
+  }
+
   function mount() {
     if (host) return;
     /* 幂等：旧的孤立脚本可能已经挂过一个根节点，先摘掉再挂新的，避免出现两个胶囊 */
@@ -299,7 +322,7 @@
         <span class="sep"></span>
         <span class="mini">分析中</span>
       </button>
-      <section class="panel" role="dialog" aria-label="InkRead 视频生词分析">
+      <section class="panel" role="dialog" aria-label="InkLadder 视频生词分析">
         <div class="ph">
           <div class="ph-logo">读</div>
           <div class="ph-main">
@@ -617,7 +640,7 @@
   function vocabText(r) {
     const v = r.vocab || {};
     if (v.mode === 'off') return '未联动（空词库）';
-    if (v.ok && v.count) return `${v.label || '墨读'} · ${v.count} 词`;
+    if (v.ok && v.count) return `${v.label || '墨阶'} · ${v.count} 词`;
     if (v.count) return `${v.label || '导入文件'} · ${v.count} 词（离线缓存）`;
     return v.error || '未联动';
   }
@@ -650,6 +673,7 @@
     /* 上下文已失效（扩展刚更新/重载）→ 自毁，等后台重新注入新脚本。
        不能在这里硬发消息：只会抛 “Cannot read properties of undefined”。 */
     if (!ctxAlive()) { selfDestruct(); return; }
+    if (siteBlocked()) { stopForSite(); return; }
     mount(); applyPrefs();
     if (!isVideoPage()) { hide(); return; }
     subsSync();                     /* 字幕标记：只要在视频页就生效，与报告是否算得出来无关 */
@@ -973,6 +997,7 @@
 
   /* 设置里改了「字幕标记 / 样式」后对账 */
   function subsSync() {
+    if (siteBlocked()) { if (_sm.on) { _sm.on = false; subsMarkStop(); } return; }
     const on = !!settings.subs.mark;
     const style = settings.subs.markStyle === 'mark' ? 'mark' : 'line';
     const styleChanged = style !== _sm.style;
@@ -1009,7 +1034,7 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${meaning}</div>
       <div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>
-      <div class="ft"><span>墨读离线词典</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
+      <div class="ft"><span>墨阶离线词典</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
   }
 
   function paintCard(word, st, entry) {
@@ -1091,6 +1116,8 @@
   /* ---------- 导航监听（SPA + 传统） ---------- */
   function onNav() {
     if (dead) return;
+    if (siteBlocked()) { stopForSite(); return; }
+    siteStopped = false;
     if (location.href === currentHref) return;
     currentHref = location.href;
     lastReport = null;
@@ -1142,20 +1169,24 @@
       })();
       return true;   // 异步回复，保持消息通道
     }
-    if (msg.type === 'showPanel') { mount(); applyPrefs(); if (msg.report) { lastReport = msg.report; renderPill(msg.report); show('ok', msg.report.levelText); } toggle(msg.open !== false); reply({ ok: true }); return; }
-    if (msg.type === 'refresh') { analyze(true); reply({ ok: true }); return; }
+    if (msg.type === 'showPanel') { if (siteBlocked()) { reply({ ok: false }); return; } mount(); applyPrefs(); if (msg.report) { lastReport = msg.report; renderPill(msg.report); show('ok', msg.report.levelText); } toggle(msg.open !== false); reply({ ok: true }); return; }
+    if (msg.type === 'refresh') { if (!siteBlocked()) analyze(true); reply({ ok: true }); return; }
     if (msg.type === 'settings') {
       settings = msg.settings || settings;
+      if (siteBlocked()) { stopForSite(); reply({ ok: true }); return; }
+      const wasStopped = siteStopped;
+      siteStopped = false;
       applyPrefs();
       subsSync();
-      if (host) show('ok');
+      if (wasStopped) { currentHref = ''; onNav(); }
+      else if (host) show('ok');
       reply({ ok: true });
       return;
     }
   });
 
   if (ctxAlive()) api.runtime.sendMessage({ type: 'ping' })
-    .then(() => { mount(); applyPrefs(); onNav(); })
+    .then(() => { if (siteBlocked()) { stopForSite(); return; } mount(); applyPrefs(); onNav(); })
     .catch(() => { /* 后台未就绪 */ });
 
   /* 首次加载：取一次设置 */
@@ -1165,10 +1196,12 @@
       settings = {
         ui: { ...settings.ui, ...(s.ui || {}) },
         subs: { ...settings.subs, ...(s.subs || {}) },
-        rating: { ...settings.rating, ...(s.rating || {}) }
+        rating: { ...settings.rating, ...(s.rating || {}) },
+        blockedSites: Array.isArray(s.blockedSites) ? s.blockedSites : settings.blockedSites
       };
       applyPrefs();
-      subsSync();
+      if (!siteBlocked()) subsSync();
+      else stopForSite();
     }
   }).catch(() => { });
 })();

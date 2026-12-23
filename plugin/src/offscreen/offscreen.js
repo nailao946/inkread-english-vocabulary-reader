@@ -1,4 +1,4 @@
-/* InkRead Video — 离屏文档：替 service worker 跑 File System Access
+/* InkLadder Video — 离屏文档：替 service worker 跑 File System Access
  *
  * 只做一件事：收到 { type:'ir:fs', op, payload } → 用 IndexedDB 里存的目录句柄执行 → 回结果。
  * 不碰 chrome.storage（离屏文档只有 runtime 相关 API 可用），也不做业务判断，

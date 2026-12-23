@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 常用词组索引（数据驱动的词组识别 + 词组离线翻译）
+/* 墨阶 InkLadder — 常用词组索引（数据驱动的词组识别 + 词组离线翻译）
    数据源：与离线词典同源的 ECDICT「多词条目」，由 tools/build_phrases.py 两级过滤后
    产出 web/dict/phrases.js → window.IR_PHRASES = { "tear down": "扯下, 拆卸", ... }
      ① 剔除领域术语（译文以 [医]/[化]/[机]/[计]… 领起）；

@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 应用入口 / 路由 */
+/* 墨阶 InkLadder — 应用入口 / 路由 */
 window.IR = window.IR || {};
 
 (async function init() {
@@ -82,6 +82,6 @@ window.IR = window.IR || {};
     /* 阅读中的着色通过 statusMap 实时生效，这里只刷新列表页 */
   });
 
-  console.log('%c墨读 InkRead 就绪', 'color:#FAC775;font-weight:bold');
+  console.log('%c墨阶 InkLadder 就绪', 'color:#FAC775;font-weight:bold');
   document.documentElement.dataset.boot = '1';  /* 启动完成标记（供无头调试检测） */
 })();

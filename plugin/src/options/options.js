@@ -1,4 +1,4 @@
-/* InkRead Video — 设置页 */
+/* InkLadder Video — 设置页 */
 import { api, get, url } from '../shared/api.js';
 import { getSettings, saveSettings, getVocab, clearReports, clearVocab, getMarks } from '../shared/store.js';
 import { detectServer, readVocabFromServer, parseVocabFile, LINK_SOURCE } from '../shared/vocab-source.js';
@@ -41,31 +41,31 @@ async function init() {
   await renderPcDir();
 }
 
-/* ---------- 墨读存档目录（绑定目录的默认位置） ----------
-   插件不需要用户手动去「找文件夹」：只要墨读本地服务在，读的就是 PC 端同一个
+/* ---------- 墨阶存档目录（绑定目录的默认位置） ----------
+   插件不需要用户手动去「找文件夹」：只要墨阶本地服务在，读的就是 PC 端同一个
    <存档目录>/vocab.json。这里把该路径显出来，并提供「打开目录」。
    注意：浏览器的目录选择器不允许直接跳到任意绝对路径（只能在用户手势里由用户选），
-   所以走 FSA 手动绑定时默认落在「文档」——也就是「文档\InkRead」的父目录。 */
+   所以走 FSA 手动绑定时默认落在「文档」——也就是「文档\InkLadder」的父目录。 */
 async function renderPcDir() {
   const out = $('#pcDirOut');
   const btn = $('#btnOpenPcDir');
   let r = _pcInfo;
   if (!r) { try { r = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { r = null; } _pcInfo = r; }
   if (!r || !r.ok) {
-    out.innerHTML = '没连上墨读本地服务。手动绑定时请选 <code>文档\\InkRead</code>'
+    out.innerHTML = '没连上墨阶本地服务。手动绑定时请选 <code>文档\\InkLadder</code>'
       + '（与 PC 端同一个目录），三端就共用一份 <code>vocab.json</code>。';
     btn.disabled = true;
     return;
   }
-  const dir = r.storageDir || r.root || '（墨读默认目录）';
-  out.innerHTML = `墨读正在用：<code>${esc(dir)}</code><br>`
+  const dir = r.storageDir || r.root || '（墨阶默认目录）';
+  out.innerHTML = `墨阶正在用：<code>${esc(dir)}</code><br>`
     + '插件读的就是<b>这个目录</b>下的 <code>vocab.json</code>，三端共用一份，无需另外指定。';
   btn.disabled = false;
 }
 
 async function openPcDir() {
   const base = (_pcInfo && _pcInfo.base) || '';
-  if (!base) { toast('没连上墨读本地服务', 'err'); return; }
+  if (!base) { toast('没连上墨阶本地服务', 'err'); return; }
   const root = (_pcInfo && _pcInfo.storageDir) || (_pcInfo && _pcInfo.root) || '';
   try {
     const r = await fetch(base + '/__store/open' + (root ? '?root=' + encodeURIComponent(root) : ''), { cache: 'no-store' });
@@ -100,6 +100,7 @@ async function hydrate() {
   if ($('#artInlineStyle')) $('#artInlineStyle').value = s.article.inlineStyle || 'line';
   if ($('#artHlStyle')) $('#artHlStyle').value = s.article.hlStyle || 'mark';
   renderSiteOff();
+  renderBlocked();
 
   syncSubVisibility();
 }
@@ -187,6 +188,13 @@ function bindArticle() {
     await renderMarksInfo();
     toast('已清空词标记与划线', 'ok');
   });
+  const cb = $('#btnClearBlocked');
+  if (cb) cb.addEventListener('click', async () => {
+    settings = await saveSettings({ blockedSites: [] });
+    renderBlocked();
+    await broadcast();
+    toast('已恢复所有网站的插件功能', 'ok');
+  });
 }
 
 /* ---- 已关闭上色的站点 ---- */
@@ -195,6 +203,14 @@ function renderSiteOff() {
   if (!box) return;
   const off = (settings.article.siteOff || []);
   box.textContent = off.length ? off.join('、') : '（暂无，所有站点都上色）';
+}
+
+/* ---- 已停用（此网站不启用）的网站 ---- */
+function renderBlocked() {
+  const box = $('#blockedInfo');
+  if (!box) return;
+  const list = (settings && settings.blockedSites) || [];
+  box.textContent = list.length ? list.join('、') : '（暂无；在扩展弹窗点「此网站不启用」可停用当前网站）';
 }
 
 /* ---- 标记总览 ---- */
@@ -290,7 +306,7 @@ function bindRows() {
 
 async function broadcast() {
   settings = await getSettings();
-  const msg = { type: 'settings', settings: { ui: settings.ui, subs: settings.subs, rating: settings.rating, article: settings.article, translate: settings.translate, phrases: settings.phrases } };
+  const msg = { type: 'settings', settings: { ui: settings.ui, subs: settings.subs, rating: settings.rating, article: settings.article, translate: settings.translate, phrases: settings.phrases, blockedSites: settings.blockedSites || [] } };
   /* 不按 url 过滤：内容脚本覆盖视频站与普通网页两类，
      而 tabs.query({url}) 的过滤依赖 host 权限（普通网页我们没有）。
      直接广播给所有标签页，没有内容脚本的会抛错，忽略即可。 */
@@ -316,7 +332,7 @@ async function testConnection() {
     const hit = await detectServer({ custom, ports: ports.length ? ports : [17890, 8642], timeoutMs: 2000 });
     if (!hit) {
       out.dataset.ok = '0';
-      out.innerHTML = `未检测到墨读本地服务。<br>请确认：① 墨读桌面版正在运行，或网页版已用 <code>start-server.bat</code> 启动；② 地址/端口正确。`;
+      out.innerHTML = `未检测到墨阶本地服务。<br>请确认：① 墨阶桌面版正在运行，或网页版已用 <code>start-server.bat</code> 启动；② 地址/端口正确。`;
       return;
     }
     const got = await readVocabFromServer(hit.base, 4000);
@@ -340,8 +356,8 @@ async function refreshVocabInfo(force, reSync) {
   else if (v.mode === 'off') { $('#bannerTitle').textContent = '联动已关闭'; $('#bannerDesc').textContent = '所有词都会按「生词」计算，只看客观难度'; }
   else if (ok && v.source === 'dir') { $('#bannerTitle').textContent = `已直连存档目录 · ${v.count} 词`; $('#bannerDesc').textContent = (v.label || '') + '（无需启动桌面版）'; }
   else if (ok) { $('#bannerTitle').textContent = `已联动词库 · ${v.count} 词`; $('#bannerDesc').textContent = v.label || LINK_SOURCE.local; }
-  else if (v.count) { $('#bannerTitle').textContent = `离线词表 · ${v.count} 词`; $('#bannerDesc').textContent = (v.label || '导入文件') + '（未连接墨读服务，使用缓存）'; }
-  else { $('#bannerTitle').textContent = '未联动词库'; $('#bannerDesc').textContent = v.error || '请启动墨读、绑定存档目录，或导入词表'; }
+  else if (v.count) { $('#bannerTitle').textContent = `离线词表 · ${v.count} 词`; $('#bannerDesc').textContent = (v.label || '导入文件') + '（未连接墨阶服务，使用缓存）'; }
+  else { $('#bannerTitle').textContent = '未联动词库'; $('#bannerDesc').textContent = v.error || '请启动墨阶、绑定存档目录，或导入词表'; }
 
   const rec = await getVocab();
   const kv = $('#vocabInfo');
@@ -379,7 +395,7 @@ async function importFile(f) {
     const r = await api.runtime.sendMessage({ type: 'setVocab', source: 'file', label: parsed.label + ' · ' + f.name, entries: parsed.entries });
     out.dataset.ok = '1';
     out.innerHTML = `✓ 已导入 <b>${r.count}</b> 个词（${parsed.label}）。` +
-      (currentMode() === 'auto' ? `<br>⚠ 当前是「自动联动本地服务」模式，下次同步会被墨读词库覆盖。若要固定用这个文件，请选择上面的「只用导入的词表」。` : '');
+      (currentMode() === 'auto' ? `<br>⚠ 当前是「自动联动本地服务」模式，下次同步会被墨阶词库覆盖。若要固定用这个文件，请选择上面的「只用导入的词表」。` : '');
     await refreshVocabInfo(false);
     await renderDataInfo();
   } catch (e) {
@@ -393,7 +409,7 @@ async function importFile(f) {
    这样插件不再依赖「桌面版 / start-server 是否在运行」，且和桌面 / 网页读写同一个文件。 */
 
 function bindFs() {
-  /* 「用墨读的目录」只依赖本地服务，与 FSA 支持无关 —— 所以在能力判断之前绑定 */
+  /* 「用墨阶的目录」只依赖本地服务，与 FSA 支持无关 —— 所以在能力判断之前绑定 */
   const usePc = $('#btnUsePcDir');
   if (usePc) usePc.addEventListener('click', usePcDir);
   if (!dirSupported() || !canPickDir()) {
@@ -414,13 +430,13 @@ function bindFs() {
   });
 }
 
-/** 「用墨读的目录（推荐）」：直接读 PC 端**同一个**存档目录 —— 不用选文件夹、也无需 FSA 绑定。
- *  本质是切到「自动联动」，由后台经墨读本地服务读 <存档目录>/vocab.json，
+/** 「用墨阶的目录（推荐）」：直接读 PC 端**同一个**存档目录 —— 不用选文件夹、也无需 FSA 绑定。
+ *  本质是切到「自动联动」，由后台经墨阶本地服务读 <存档目录>/vocab.json，
  *  这样插件与 PC 端永远共用同一份词库，天然就是「默认绑定目录 = PC 存储目录」。 */
 async function usePcDir() {
   let r = _pcInfo;
   if (!r) { try { r = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { r = null; } _pcInfo = r; }
-  if (!r || !r.ok) { toast('没探测到「墨读」本地服务：请先启动墨读，或手动绑定存档目录', 'err'); return; }
+  if (!r || !r.ok) { toast('没探测到「墨阶」本地服务：请先启动墨阶，或手动绑定存档目录', 'err'); return; }
   await forgetDir();
   dirHandle = null;
   settings = await saveSettings({ link: { mode: 'auto', dirName: '' } });
@@ -430,11 +446,13 @@ async function usePcDir() {
   await api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => { });
   await refreshVocabInfo(true);
   await renderDataInfo();
-  const dir = r.storageDir || r.root || '（墨读默认目录）';
+  await renderTranslatePc(true);
+  const dir = r.storageDir || r.root || '（墨阶默认目录）';
   const out = $('#impOut');
   out.hidden = false; out.dataset.ok = '1';
-  out.innerHTML = `✓ 已切到墨读的存档目录：<code>${esc(dir)}</code>，插件读的就是 PC 端同一份 <code>vocab.json</code>。`;
-  toast('已使用墨读的目录', 'ok');
+  out.innerHTML = `✓ 已连上墨阶的存档目录：<code>${esc(dir)}</code>，词库与翻译接口配置都会缓存在插件里，`
+    + '之后<b>不用一直开着桌面版</b>。';
+  toast('已使用墨阶的目录', 'ok');
 }
 
 /** 读 IndexedDB 里的句柄，刷新按钮显隐与状态行 */
@@ -455,8 +473,8 @@ async function renderDirState() {
   const bridge = !probe ? '未知' : probe.offscreen ? (probe.ok ? '可用（离屏文档）' : '不可用') : '浏览器不支持';
 
   if (!bound) {
-    $('#dirHint').innerHTML = 'Chrome / Edge 支持。绑定「文档\\InkRead」后，插件直接读该目录里的 '
-      + '<code>vocab.json</code>——<b>不必启动桌面版</b>。';
+    $('#dirHint').innerHTML = 'Chrome / Edge 支持。绑定「文档\\InkLadder」后，插件直接读该目录里的 '
+      + '<code>vocab.json</code> 与 <code>settings.json</code>（翻译接口配置）——<b>不必启动桌面版</b>。';
     if (box) {
       box.innerHTML = `
         <div class="k"><span>存档目录</span><b class="small">未绑定（走本地服务 / 导入词表）</b></div>
@@ -478,9 +496,9 @@ async function renderDirState() {
   if (box) {
     box.innerHTML = `
       <div class="k"><span>存档目录</span><b class="small">${esc(h.name)}</b></div>
-      <div class="k"><span>与墨读是否同一目录</span><b class="small">${sameDir
+      <div class="k"><span>与墨阶是否同一目录</span><b class="small">${sameDir
         ? '是 ✓（三端共用一份 vocab.json）'
-        : (pcDir ? '否 —— 墨读用的是「' + esc(pcLeaf || pcDir) + '」，建议改用「用墨读的目录」' : '无法判断（没连上墨读）')}</b></div>
+        : (pcDir ? '否 —— 墨阶用的是「' + esc(pcLeaf || pcDir) + '」，建议改用「用墨阶的目录」' : '无法判断（没连上墨阶）')}</b></div>
       <div class="k"><span>读写权限</span><b class="small">${perm === 'granted' ? '已授予（可写回）' : esc(perm || '未知')}</b></div>
       <div class="k"><span>后台读写通道</span><b class="small">${esc(bridge)}</b></div>
       <div class="k"><span>本地词标记</span><b>${markCount}</b></div>
@@ -492,8 +510,8 @@ async function renderDirState() {
 async function bindDirNow() {
   const out = $('#impOut');
   try {
-    /* 「默认对齐墨读目录」：选择器的起始位置跟着墨读的存档目录走 ——
-       在「文档」下（最常见的 文档\InkRead）就用 documents，在桌面/下载则对应跟进。
+    /* 「默认对齐墨阶目录」：选择器的起始位置跟着墨阶的存档目录走 ——
+       在「文档」下（最常见的 文档\InkLadder）就用 documents，在桌面/下载则对应跟进。
        浏览器不允许按绝对路径跳转，这是能做到的最大程度的「默认落到同一个目录」。 */
     let startIn = 'documents';
     if (!_pcInfo) { try { _pcInfo = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { _pcInfo = null; } }
@@ -541,16 +559,20 @@ async function doDirSync(showToast, keepOut) {
   let r = null;
   try { r = await api.runtime.sendMessage({ type: 'dirSync' }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
   if (r && r.ok) {
-    if (!keepOut) { out.dataset.ok = '1'; out.innerHTML = `✓ 已从「${esc(r.name || '存档目录')}」读取 <b>${r.count}</b> 个词。`; }
+    const cfg = r.config && r.config.ok
+      ? '<br>已读取 <code>settings.json</code> 里的翻译接口配置' + (r.config.configured ? '（已有可用引擎）' : '（尚未填写 Key）')
+      : '';
+    if (!keepOut) { out.dataset.ok = '1'; out.innerHTML = `✓ 已从「${esc(r.name || '存档目录')}」读取 <b>${r.count}</b> 个词。${cfg}`; }
     await refreshVocabInfo(false);
     await renderDataInfo();
+    await renderTranslatePc(true);
     if (showToast) toast(`已同步 ${r.count} 个词`, 'ok');
     return true;
   }
   out.hidden = false;
   out.dataset.ok = '0';
   out.innerHTML = `读取存档目录失败：${esc((r && r.error) || '未知错误')}<br>`
-    + `提示：请选择墨读的<b>存档目录</b>（默认 <code>文档\\InkRead</code>，桌面版与网页版共用），其中应有 <code>vocab.json</code>。`;
+    + `提示：请选择墨阶的<b>存档目录</b>（默认 <code>文档\\InkLadder</code>，桌面版与网页版共用），其中应有 <code>vocab.json</code>。`;
   if (showToast) toast('读取失败', 'err');
   return false;
 }
@@ -660,7 +682,7 @@ function renderAbout() {
 }
 
 /* ================= 翻译接口 ================= */
-/* 每个引擎要填哪些字段（id → [[字段, 中文标签], …]）；形状与墨读网页版 IR.settings.data.api 完全一致 */
+/* 每个引擎要填哪些字段（id → [[字段, 中文标签], …]）；形状与墨阶网页版 IR.settings.data.api 完全一致 */
 const API_FIELDS = [
   ['youdao', [['key', '应用 ID'], ['apiKeys', 'API Keys'], ['secret', '应用密钥']]],
   ['tencent', [['secretId', 'SecretId'], ['secretKey', 'SecretKey'], ['region', '地域（默认 ap-guangzhou）']]],
@@ -684,13 +706,14 @@ function bindTranslate() {
     if (msgText) toast(msgText, 'ok');
   };
   $('#trEnabled').addEventListener('change', e => save({ translate: { enabled: e.target.checked } }, '在线翻译已' + (e.target.checked ? '开启' : '关闭')));
-  $('#trViaLocal').addEventListener('change', e => save({ translate: { viaLocal: e.target.checked } }));
   $('#trPara').addEventListener('change', e => save({ translate: { paraTrans: e.target.checked } }, '段落翻译已' + (e.target.checked ? '开启' : '关闭')));
   $('#trPhrase').addEventListener('change', e => save({ translate: { phraseAuto: e.target.checked } }));
   $('#phEnabled').addEventListener('change', e => save({ phrases: { enabled: e.target.checked } }, '词组库已' + (e.target.checked ? '开启' : '关闭')));
   $('#phUnderline').addEventListener('change', e => save({ phrases: { underline: e.target.checked } }));
   $('#trEngine').addEventListener('change', e => save({ api: { engine: e.target.value } }, '翻译引擎已切换'));
   $('#btnImportApi').addEventListener('click', importApiFromPc);
+  const dirBtn = $('#btnImportDirApi');
+  if (dirBtn) dirBtn.addEventListener('click', importApiFromDir);
   $('#btnTrTest').addEventListener('click', testTranslate);
   $('#btnOpenPcDir').addEventListener('click', openPcDir);
 }
@@ -698,7 +721,6 @@ function bindTranslate() {
 function renderTranslate() {
   const s = settings;
   $('#trEnabled').checked = s.translate.enabled !== false;
-  $('#trViaLocal').checked = s.translate.viaLocal !== false;
   $('#trPara').checked = s.translate.paraTrans !== false;
   $('#trPhrase').checked = s.translate.phraseAuto !== false;
   $('#phEnabled').checked = s.phrases.enabled !== false;
@@ -732,34 +754,64 @@ function renderTrEngineHint() {
   const conf = engineConfigured(api);
   const configured = ENGINES.filter(id => conf[id]);
   const cur = api.engine || 'auto';
-  const proxy = !!(_pcInfo && _pcInfo.ok);
   $('#trEngineHint').innerHTML =
     `已配置：<b>${configured.map(engineName).join(' / ') || '（无，只能用免费引擎）'}</b>`
-    + `　·　转发通道：<b>${proxy ? '墨读本地服务' : '未连接（付费引擎可能被 CORS 拦）'}</b>`
+    + `　·　请求方式：<b>后台直连（无需桌面版）</b>`
     + (cur === 'auto' ? '' : `　·　当前锁定：<b>${engineName(cur)}</b>`);
 }
 
-async function renderTranslatePc() {
-  const box = $('#trPc'), body = $('#trPcBody'), btn = $('#btnImportApi');
-  body.textContent = '正在检测墨读本地服务…';
+/* 翻译接口配置来源：优先读已绑定的存档目录 settings.json；也可在桌面版运行时从本地服务导入 */
+async function renderTranslatePc(forceSettings) {
+  const box = $('#trPc'), body = $('#trPcBody'), btnPc = $('#btnImportApi'), btnDir = $('#btnImportDirApi');
+  if (forceSettings) settings = await getSettings();
+  if (!settings) settings = await getSettings();
+  const apiConf = settings.api || {};
+  const conf = engineConfigured(apiConf);
+  const configured = ENGINES.filter(id => conf[id]);
+  const imported = !!apiConf.importedAt;
+
+  let dirBound = false;
+  try { const st = await api.runtime.sendMessage({ type: 'dirStatus' }); dirBound = !!(st && st.ok); } catch (e) { /* 忽略 */ }
+  if (btnDir) {
+    btnDir.disabled = !dirBound;
+    btnDir.title = dirBound ? '读取 <存档目录>/settings.json 里的翻译接口配置' : '先在上方「词库联动」绑定存档目录';
+  }
+
   let r = null;
   try { r = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { r = null; }
   _pcInfo = r || null;
-  if (!r || !r.ok) {
-    box.dataset.ok = '0';
-    body.innerHTML = '没探测到「墨读」本地服务。免费引擎（Google / MyMemory / 必应）仍可用，'
-      + '但付费引擎的 Key 需要先在墨读里配好才能导入。<br><span class="hint">'
-      + esc((r && r.message) || '后台未响应') + '</span>';
-    btn.disabled = true;
-  } else {
-    box.dataset.ok = '1';
-    body.innerHTML = `✓ 已连接墨读：<code>${esc(r.base)}</code><br>`
-      + `存档目录：<code>${esc(r.storageDir || r.root || '（墨读默认目录）')}</code><br>`
-      + (r.hasApi ? '检测到翻译接口配置，可直接导入。' : '墨读里还没配翻译接口（先去墨读设置页填 Key 再回来导入）。')
-      + (r.err ? `<br><span class="hint">${esc(r.err)}</span>` : '');
-    btn.disabled = !r.hasApi;
-  }
+  const pcOk = !!(r && r.ok);
+  if (btnPc) btnPc.disabled = !pcOk || !r.hasApi;
+  box.dataset.ok = configured.length ? '1' : '0';
+
+  const cfgLine = configured.length
+    ? `✓ 已配置引擎：<b>${configured.map(engineName).join(' / ')}</b>`
+    : '尚未配置任何付费引擎（免费引擎 Google / MyMemory / 必应仍可直接用）';
+  const impLine = imported
+    ? `上次读取桌面端配置：${esc(fmt(apiConf.importedAt))}`
+    : (dirBound ? '还没从存档目录读取过配置——点右侧「从存档目录读取配置」即可。' : '绑定存档目录后会自动读取桌面端 <code>settings.json</code> 的接口配置。');
+  const pcLine = pcOk
+    ? `墨阶本地服务在线：<code>${esc(r.base)}</code>，存档目录 <code>${esc(r.storageDir || r.root || '（默认）')}</code>`
+    : '墨阶桌面版未运行（不影响翻译：配置已保存在插件里，请求由后台直连）。';
+  body.innerHTML = `${cfgLine}<br>${impLine}<br><span class="hint">${pcLine}</span>`;
   renderTrEngineHint();
+}
+
+async function importApiFromDir() {
+  const btn = $('#btnImportDirApi');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api.runtime.sendMessage({ type: 'dirImportConfig' });
+    if (!r || !r.ok) { toast((r && (r.message || r.error)) || '读取失败', 'err'); return; }
+    settings = await getSettings();
+    renderTranslate();
+    await renderTranslatePc();
+    toast(r.configured ? '已从存档目录读取翻译接口配置' : '已读取配置，但里面还没有填写翻译 Key', 'ok');
+  } catch (e) {
+    toast('读取失败：' + String(e && e.message || e), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function importApiFromPc() {
@@ -770,7 +822,8 @@ async function importApiFromPc() {
     if (!r || !r.ok) { toast((r && (r.message || r.error)) || '导入失败', 'err'); return; }
     settings = await getSettings();
     renderTranslate();
-    toast('已导入墨读的翻译接口配置', 'ok');
+    await renderTranslatePc();
+    toast('已导入墨阶的翻译接口配置', 'ok');
   } catch (e) {
     toast('导入失败：' + String(e && e.message || e), 'err');
   } finally {
@@ -778,11 +831,31 @@ async function importApiFromPc() {
   }
 }
 
+/* 自定义 LibreTranslate 实例不在 manifest 的 host_permissions 里：测试前按需申请该域名权限
+   （必须在用户点击的手势里调用；默认实例已内置，不需要申请） */
+async function ensureTranslateOriginPermission() {
+  try {
+    if (!api.permissions || !api.permissions.request) return true;
+    const s = settings || await getSettings();
+    const eng = s.api.engine || 'auto';
+    const base = String((s.api.libre || {}).url || '').trim();
+    if (!base || (eng !== 'libre' && eng !== 'auto')) return true;
+    const u = new URL(/^https?:\/\//i.test(base) ? base : 'https://' + base);
+    if (!/^https?:$/.test(u.protocol)) return true;
+    const origin = u.origin + '/*';
+    const has = await api.permissions.contains({ origins: [origin] }).catch(() => false);
+    if (has) return true;
+    return !!(await api.permissions.request({ origins: [origin] }).catch(() => false));
+  } catch (e) { return true; }
+}
+
 async function testTranslate() {
   const out = $('#trTestOut'), btn = $('#btnTrTest');
   btn.disabled = true;
   out.textContent = '翻译中…';
   try {
+    const perm = await ensureTranslateOriginPermission();
+    if (!perm) { out.textContent = '✗ 未授权自定义翻译实例域名'; return; }
     const r = await api.runtime.sendMessage({ type: 'translate', q: 'hello' });
     if (r && r.ok) out.innerHTML = `✓ <b>${esc(r.engine)}</b> → ${esc(r.text)}`;
     else out.textContent = '✗ ' + ((r && (r.message || r.error)) || '后台未响应');

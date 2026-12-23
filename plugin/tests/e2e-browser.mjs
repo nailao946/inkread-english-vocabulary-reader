@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/* InkRead Video — 真机端到端测试（Edge/Chromium + CDP）
+/* InkLadder Video — 真机端到端测试（Edge/Chromium + CDP）
  *
- * 验证链路：内容脚本注入 → 读页面播放器数据 → 抓字幕 → 与「墨读本地服务」词库比对 → 渲染面板。
+ * 验证链路：内容脚本注入 → 读页面播放器数据 → 抓字幕 → 与「墨阶本地服务」词库比对 → 渲染面板。
  *
  * 做法（不依赖外网）：
- *   · 本机起一个假「墨读本地服务」：实现 /__store/ping|read 与 /sub.json
+ *   · 本机起一个假「墨阶本地服务」：实现 /__store/ping|read 与 /sub.json
  *   · CDP Fetch 拦截 https://www.bilibili.com/video/… 返回自造视频页（带 __INITIAL_STATE__）
  *   · 视频页里的字幕地址指向本机服务 → 扩展后台真去抓（走 host_permissions，不需要拦截）
  *
@@ -128,14 +128,26 @@ const ART_PARAS = [
 ];
 const ART_WORDS = (ART_PARAS.join(' ').match(/[A-Za-z][A-Za-z'’\-]*/g) || []).length;
 
+const ART_LINK_TEXT = 'See the original notes page for extra practice.';
 const ART_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>FIXTURE · 英文文章</title></head><body>
 <nav><a href="/">Home</a><a href="/about">About</a></nav>
 <article>
   <h1>${ART_TITLE}</h1>
   ${ART_PARAS.map(p => `<p>${p}</p>`).join('\n  ')}
+  <p>See <a href="https://example.com/notes">the original notes page</a> for extra practice.</p>
 </article>
 <footer>© fixture</footer>
+</body></html>`;
+
+/* 搜索引擎结果页夹具：结果标题就是超链接（插件若不排除搜索页，会把链接里的词包成可点词，点不开链接） */
+const SEARCH_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>DuckDuckGo</title></head><body>
+<h1>Search results</h1>
+<div id="search">
+  <a href="https://example.com/article/1"><h3>Learning a language with comprehensible input</h3></a>
+  <a href="https://example.com/article/2"><h3>Reading practice for English learners</h3></a>
+</div>
 </body></html>`;
 
 /* ---- 晚渲染文章夹具：首屏 HTML **没有**正文 <p>，正文由 JS 在 ~1.2s 后才插入。
@@ -161,7 +173,7 @@ const ART_LATE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 </script>
 </body></html>`;
 
-/* 阅读模式要查的离线释义（假墨读服务的 /dict/<字母>.json）
+/* 阅读模式要查的离线释义（假墨阶服务的 /dict/<字母>.json）
    注意：ECDICT 里多义项是用「字面量 \n」（反斜杠+n）分隔的，这里刻意照抄，
    用来验证内容脚本的换行渲染（escLines）确实把它变成了 <br>，而不是原样显示。 */
 const DICT = {
@@ -171,7 +183,7 @@ const DICT = {
   m: { memorisation: { t: 'n. 记忆，背诵', p: 'ˌmeməraɪˈzeɪʃn' } }
 };
 
-/* ================= 2. 假墨读本地服务 ================= */
+/* ================= 2. 假墨阶本地服务 ================= */
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -197,7 +209,7 @@ const server = http.createServer((req, res) => {
     /* YouTube json3 字幕体：events[].segs[].utf8 */
     return json({ wireMagic: 'pb3', events: YT_TEXT.split('\n').map(l => ({ segs: [{ utf8: l }] })) });
   }
-  /* 离线词典分片（与墨读桌面版 /dict/<字母>.json 同形状） */
+  /* 离线词典分片（与墨阶桌面版 /dict/<字母>.json 同形状） */
   let mDict = u.pathname.match(/^\/dict\/([a-z]+)\.json$/);
   if (mDict) return json(DICT[mDict[1]] || {});
   res.statusCode = 404; res.end('not found');
@@ -251,7 +263,7 @@ try {
   if (!existsSync(EDGE)) throw new Error('找不到 Edge：' + EDGE);
 
   await new Promise(res => server.listen(PORT, '127.0.0.1', res));
-  console.log(`假墨读服务已起：http://127.0.0.1:${PORT}`);
+  console.log(`假墨阶服务已起：http://127.0.0.1:${PORT}`);
 
   /* EXT_DIR 可指向打包产物（plugin/dist/chrome），用来验证「发出去的包」本身可用 */
   const EXT = process.env.EXT_DIR ? resolve(process.env.EXT_DIR) : ROOT;
@@ -302,7 +314,9 @@ try {
   page.on(m => {
     if (m.method === 'Runtime.exceptionThrown') {
       const d = m.params && m.params.exceptionDetails;
-      pageErrors.push((d && ((d.exception && d.exception.description) || d.text)) || 'unknown');
+      const frame = d && d.stackTrace && d.stackTrace.callFrames && d.stackTrace.callFrames[0];
+      const where = (d && d.url) || (frame && (frame.url || frame.scriptId)) || '';
+      pageErrors.push(((d && ((d.exception && d.exception.description) || d.text)) || 'unknown') + (where ? ' @ ' + where : ''));
     }
   });
 
@@ -312,7 +326,8 @@ try {
       { urlPattern: 'https://www.youtube.com/watch*', requestStage: 'Request' },
       { urlPattern: 'https://www.youtube.com/api/timedtext*', requestStage: 'Request' },
       { urlPattern: 'https://example.com/article*', requestStage: 'Request' },
-      { urlPattern: 'https://example.com/late-article*', requestStage: 'Request' }
+      { urlPattern: 'https://example.com/late-article*', requestStage: 'Request' },
+      { urlPattern: 'https://duckduckgo.com/*', requestStage: 'Request' }
     ]
   });
 
@@ -336,7 +351,8 @@ try {
     const html = /^https:\/\/www\.bilibili\.com\/video\//.test(request.url) ? PAGE_HTML
       : /^https:\/\/www\.youtube\.com\/watch/.test(request.url) ? YT_PAGE_HTML
         : /^https:\/\/example\.com\/late-article/.test(request.url) ? ART_LATE_HTML
-          : /^https:\/\/example\.com\/article/.test(request.url) ? ART_HTML : null;
+          : /^https:\/\/duckduckgo\.com\//.test(request.url) ? SEARCH_HTML
+            : /^https:\/\/example\.com\/article/.test(request.url) ? ART_HTML : null;
     try {
       if (html) {
         await page.send('Fetch.fulfillRequest', {
@@ -373,9 +389,12 @@ try {
     }
     if (ok) {
       const seeded = await page.eval(`(async () => {
+        /* 清掉设置页初始化时可能记下的旧词库/词标记；serverUrl 固定指向假服务，
+           避免本机真在跑的墨阶桌面版（17890）干扰测试 */
+        await chrome.storage.local.remove(['iv.vocab', 'iv.marks']);
         await chrome.storage.local.set({ 'iv.settings': {
           v: 2,
-          link: { mode: 'auto', serverUrl: '', ports: [17890, 8642] },
+          link: { mode: 'auto', serverUrl: 'http://127.0.0.1:${PORT}', ports: [${PORT}, 8642] },
           ui: { badge: true, badgeSide: 'right' },
           subs: { preferEn: true, autoAnalyze: true, minTokens: ${MARK_MIN_TOKENS} },
           rating: { system: 'step' },
@@ -383,6 +402,7 @@ try {
                      inlineColor: true, inlineStyle: 'line', hlStyle: 'mark', siteOff: [] },
           cache: { ttlHours: 6, maxReports: 60 }
         } });
+        await chrome.runtime.sendMessage({ type: 'settingsChanged' });
         const r = await chrome.storage.local.get('iv.settings');
         return JSON.stringify(r['iv.settings']);
       })()`);
@@ -450,9 +470,9 @@ try {
   check('面板显示客观难度分层', /客观难度/.test(body));
   check('面板显示字数分层图例（核心/常用/进阶）', /核心|常用|进阶/.test(body));
 
-  console.log('\n[3] 墨读词库联动');
+  console.log('\n[3] 墨阶词库联动');
   check('面板显示词库来源段', /词库：/.test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
-  check('词库来源为墨读本地服务', /墨读/.test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
+  check('词库来源为墨阶本地服务', /墨阶/.test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
   check(`词库词条数与假服务一致（去重后 ${EXPECT_VOCAB}）`, new RegExp('\\b' + EXPECT_VOCAB + '\\b').test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
   check('头部标注字幕来源为英语轨', /英语/.test(panel), (panel.match(/[^\n]*英语[^\n]*/) || [''])[0]);
   check('头部标注字幕语言代码 en-US', /en-US/.test(panel), (panel.match(/[^\n]*en-US[^\n]*/) || [''])[0]);
@@ -495,7 +515,7 @@ try {
      「去 PoToken 标记 → 页面上下文重抓」这条路，而不是退化成只读标题/简介。 */
   check('YouTube：头部标出字幕来源（播放器响应 + 页面通道，证明真读到了视频内字幕）',
     /播放器响应/.test(ytPanel) && /页面通道/.test(ytPanel), (ytPanel.match(/[^\n]*页面通道[^\n]*/) || [''])[0]);
-  check('YouTube：仍联动词库（墨读）', /墨读/.test(ytBody), (ytBody.match(/词库：[^\n]*/) || [''])[0]);
+  check('YouTube：仍联动词库（墨阶）', /墨阶/.test(ytBody), (ytBody.match(/词库：[^\n]*/) || [''])[0]);
   check('YouTube：客观难度分层已渲染', /客观难度/.test(ytBody));
   await sleep(300);
   check('YouTube 页无未捕获异常', pageErrors.length === 0, pageErrors.join(';'));
@@ -803,7 +823,7 @@ try {
       txt: art.innerText.replace(/\\s+/g, ' ').trim()
     };
   })()`);
-  const expectedArtText = (ART_TITLE + ' ' + ART_PARAS.join(' ')).replace(/\s+/g, ' ').trim();
+  const expectedArtText = (ART_TITLE + ' ' + ART_PARAS.join(' ') + ' ' + ART_LINK_TEXT).replace(/\s+/g, ' ').trim();
   check('关闭上色：我们的包裹节点全部拆掉（DOM 还原）', afterOff.spans === 0, JSON.stringify({ spans: afterOff.spans, hl: afterOff.hl }));
   check('关闭上色：正文文本逐字还原（没有多出/少掉字符）',
     afterOff.txt === expectedArtText, 'len=' + afterOff.txt.length + '/' + expectedArtText.length + ' ' + afterOff.txt.slice(0, 60));
@@ -849,7 +869,7 @@ try {
     check('设置对象可读', !!s, String(stored).slice(0, 160));
     /* 关键回归：这些字段都是在内容脚本里写过的路径上，必须原样保留 */
     check('词库联动 link 未被内容脚本的写入清掉', !!(s && s.link && typeof s.link.mode === 'string'), s && JSON.stringify(s.link));
-    check('link.ports 仍是数组且为默认端口', !!(s && Array.isArray(s.link.ports) && s.link.ports[0] === 17890), s && JSON.stringify(s.link && s.link.ports));
+    check('link.ports 仍是数组且为默认端口', !!(s && Array.isArray(s.link.ports) && s.link.ports[0] === PORT), s && JSON.stringify(s.link && s.link.ports));
     check(`字幕偏好 subs.minTokens 仍是播下的标记值 ${MARK_MIN_TOKENS}（没被冲回默认）`,
       !!(s && s.subs && s.subs.minTokens === MARK_MIN_TOKENS), s && JSON.stringify(s.subs));
     check('界面偏好 ui 仍在', !!(s && s.ui && typeof s.ui.badge === 'boolean'), s && JSON.stringify(s.ui));
@@ -1222,6 +1242,104 @@ try {
   check('文章：点击（未拖动）仍能展开面板', aOpen === '1', String(aOpen));
 
   check('文章拖动验证页无未捕获异常', pageErrors.length === 0, pageErrors.join(';'));
+
+  /* ---------- [15] 站点排除：搜索引擎不启用 · 链接内的词不上色不拦截 · 「此网站不启用」 ---------- */
+  console.log('\n[15] 站点排除：搜索引擎 / 链接内不启用 / 本网站停用');
+
+  /* 15a. 文章里的超链接：链接文字不被包成词（[data-irw]），点击事件也不会被插件吃掉 */
+  await page.send('Page.navigate', { url: 'https://example.com/article' });
+  let artOk = false;
+  for (let i = 0; i < 40; i++) {
+    await sleep(300);
+    try { const s = await readArtWrap(); if (s && s !== 'null' && /"state":"ok"/.test(s)) { artOk = true; break; } } catch (e) { /* 忽略 */ }
+  }
+  check('链接内：文章页重新进入 ok 态', artOk);
+  const linkInfo = JSON.parse(await page.eval(`(() => {
+    const a = document.querySelector('article a[href="https://example.com/notes"]');
+    if (!a) return JSON.stringify({ found: false });
+    /* 在冒泡阶段挂一个「放行」监听：如果插件在捕获阶段把点击吃掉了，这里就不会被调用。
+       用 guard 统一 preventDefault，避免测试里真的跳转到链接目标。 */
+    let reached = false;
+    const guard = e => { reached = true; e.preventDefault(); };
+    document.addEventListener('click', guard);
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    document.removeEventListener('click', guard);
+    return JSON.stringify({
+      found: true,
+      inLink: a.querySelectorAll('[data-irw="1"]').length,
+      reached,
+      hasSpan: !!document.querySelector('article a [data-irw="1"]')
+    });
+  })()`));
+  check('链接内：超链接里的词没有被裹成可点词（[data-irw]）',
+    linkInfo.found && linkInfo.inLink === 0 && linkInfo.hasSpan === false, JSON.stringify(linkInfo));
+  check('链接内：点击事件能正常到达链接（插件不拦截）',
+    linkInfo.found && linkInfo.reached === true, JSON.stringify(linkInfo));
+
+  /* 15b. 搜索引擎结果页：整页不启用（不挂文章根节点，不包任何词） */
+  await page.send('Page.navigate', { url: 'https://duckduckgo.com/?q=english+input' });
+  await sleep(1800);
+  const searchState = JSON.parse(await page.eval(`(() => {
+    const links = Array.from(document.querySelectorAll('#search a[href]'));
+    const wrapped = links.some(a => a.querySelector('[data-irw="1"]'));
+    let reached = false;
+    if (links[0]) {
+      const guard = e => { reached = true; e.preventDefault(); };
+      document.addEventListener('click', guard);
+      links[0].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      document.removeEventListener('click', guard);
+    }
+    return JSON.stringify({
+      root: !!document.querySelector('#inkread-article-root'),
+      pill: !!document.querySelector('#inkread-article-root .pill'),
+      wrapped, reached, links: links.length
+    });
+  })()`));
+  check('搜索引擎：结果页不挂文章根节点 / 胶囊', searchState.root === false && searchState.pill === false, JSON.stringify(searchState));
+  check('搜索引擎：结果链接里的词没有被包裹（链接可正常点开）',
+    searchState.links >= 2 && searchState.wrapped === false && searchState.reached === true, JSON.stringify(searchState));
+
+  /* 15c. 「此网站不启用」：blockedSites 命中后不启用任何 UI；恢复后照常启用 */
+  if (extId) {
+    await page.send('Page.navigate', { url: `chrome-extension://${extId}/src/options/options.html` });
+    for (let i = 0; i < 40; i++) { await sleep(200); try { if (await page.eval(`(() => !!(window.chrome && chrome.storage && chrome.storage.local))()`)) break; } catch (e) { /* 等待 */ } }
+    await page.eval(`(async () => { await chrome.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => null); return 1; })()`);
+    await page.eval(`(async () => {
+      const r = await chrome.storage.local.get('iv.settings');
+      const cur = r['iv.settings'] || {};
+      cur.blockedSites = ['example.com'];
+      await chrome.storage.local.set({ 'iv.settings': cur });
+      return 1;
+    })()`);
+    await page.send('Page.navigate', { url: 'https://example.com/article' });
+    await sleep(1800);
+    const blockedState = JSON.parse(await page.eval(`(() => JSON.stringify({
+      root: !!document.querySelector('#inkread-article-root'),
+      inline: document.querySelectorAll('[data-irw="1"]').length
+    }))()`));
+    check('本网站停用：blockedSites 命中的站点不注入文章 UI / 不上色',
+      blockedState.root === false && blockedState.inline === 0, JSON.stringify(blockedState));
+
+    /* 恢复（并顺便清掉停用名单，保持后续状态干净） */
+    await page.send('Page.navigate', { url: `chrome-extension://${extId}/src/options/options.html` });
+    for (let i = 0; i < 40; i++) { await sleep(200); try { if (await page.eval(`(() => !!(window.chrome && chrome.storage && chrome.storage.local))()`)) break; } catch (e) { /* 等待 */ } }
+    await page.eval(`(async () => {
+      const r = await chrome.storage.local.get('iv.settings');
+      const cur = r['iv.settings'] || {};
+      cur.blockedSites = [];
+      await chrome.storage.local.set({ 'iv.settings': cur });
+      await chrome.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => null);
+      return 1;
+    })()`);
+    await page.send('Page.navigate', { url: 'https://example.com/article' });
+    let restored = false;
+    for (let i = 0; i < 40; i++) {
+      await sleep(300);
+      try { const s = await readArtWrap(); if (s && s !== 'null' && /"state":"ok"/.test(s)) { restored = true; break; } } catch (e) { /* 忽略 */ }
+    }
+    check('本网站停用：从停用名单移除后恢复启用', restored);
+  }
+  check('站点排除验证页无未捕获异常', pageErrors.length === 0, pageErrors.join(';'));
 
 } catch (e) {
   check('测试执行未抛异常', false, e && e.message);

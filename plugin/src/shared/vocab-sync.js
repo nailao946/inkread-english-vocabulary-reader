@@ -1,4 +1,4 @@
-/* InkRead Video — 三端共享词库（vocab.json）的合并 / 写回纯逻辑
+/* InkLadder Video — 三端共享词库（vocab.json）的合并 / 写回纯逻辑
  *
  * 「一个位置、三端同步」的落点就是存档目录里的 vocab.json：
  *   桌面版（WPF 内置服务） / 网页版（start-server → serve.py） / 浏览器扩展
@@ -23,7 +23,7 @@ export function entryWord(e) {
   return String(e.word || e.display || '').trim().toLowerCase();
 }
 
-/** 词条数组 → Map<word, status>（复用墨读那套状态归一，容忍中文状态） */
+/** 词条数组 → Map<word, status>（复用墨阶那套状态归一，容忍中文状态） */
 export function entriesToStatusMap(list) {
   const m = new Map();
   for (const e of list || []) {
@@ -49,7 +49,7 @@ export function marksToChanges(words) {
 }
 
 /**
- * 把 {word: status} 的改动合并进墨读词条数组（原地不动，返回新数组）。
+ * 把 {word: status} 的改动合并进墨阶词条数组（原地不动，返回新数组）。
  *   · 已存在的词：只改 status + updatedAt（保留 meaning / display / addedAt 等原字段）
  *   · 新词：追加 {word, display, meaning:'', status, source:'inkread-plugin', addedAt, updatedAt}
  * 状态未变化的词会被跳过，因此「重复推送同一批标记」不会造成文件抖动。
@@ -97,7 +97,7 @@ export function stringifyVocab(entries) {
   return JSON.stringify(entries || [], null, 1);
 }
 
-/** 从文本解析 vocab.json；容忍 BOM 与墨读备份对象（{vocab:[…]}） */
+/** 从文本解析 vocab.json；容忍 BOM 与墨阶备份对象（{vocab:[…]}） */
 export function parseVocabText(text) {
   let s = String(text == null ? '' : text);
   if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1);

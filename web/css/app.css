@@ -1,5 +1,5 @@
 /* ============================================================
-   墨读 InkRead — 样式表
+   墨阶 InkLadder — 样式表
    主题规范见 THEMES.md：所有颜色必须走 CSS 变量，禁止硬编码
    ============================================================ */
 
@@ -362,6 +362,7 @@ input[type="range"] { accent-color: var(--accent); }
   font-size: .72rem; line-height: 1.5; font-family: "Segoe UI", sans-serif;
   color: var(--text-3); background: transparent;
   border: 1px solid var(--border-soft); border-radius: 4px; cursor: pointer;
+  min-width: 1.95em; text-align: center; box-sizing: border-box;
   opacity: .5; transition: opacity .15s, color .15s, border-color .15s;
 }
 .article p:hover .para-tr { opacity: 1; }        /* 鼠标进段落才显眼，平时不打扰阅读 */
@@ -1044,6 +1045,80 @@ body.toc-open .toc-panel { transform: translateX(0); }
   transition: background .15s ease;
 }
 .api-get:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* ---------- 段落「AI」翻译按钮（与「译」同尺寸） ---------- */
+.para-tr.para-ai { font-weight: 600; letter-spacing: .01em; }
+
+/* ---------- 设置 · 大模型 ---------- */
+.llm-toolbar { margin-bottom: .7rem; }
+.llm-toolbar .settings-row { margin: 0; }
+.llm-empty {
+  padding: .9rem 1rem; border: 1px dashed var(--border); border-radius: var(--radius);
+  color: var(--text-3); font-size: .84rem; line-height: 1.7;
+}
+.llm-list { display: flex; flex-direction: column; gap: .6rem; margin: .6rem 0; }
+.llm-card {
+  background: var(--bg-raised); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: .75rem .9rem;
+}
+.llm-card.active { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.llm-card-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .25rem; }
+.llm-card-head b { font-size: .9rem; font-weight: 500; }
+.llm-card-meta { font-size: .76rem; color: var(--text-3); line-height: 1.65; word-break: break-all; }
+.llm-card-foot { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+.model-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.model-box { display: flex; gap: .35rem; align-items: stretch; }
+.model-box .input { flex: 1; min-width: 0; }
+.model-refresh { flex: none; min-width: 2.1rem; padding: .28rem .55rem; font-size: .98rem; line-height: 1.2; }
+.model-pick { width: 100%; }
+.llm-dialog .bd-row > span:first-child { min-width: 76px; }
+.llm-dialog .settings-note { line-height: 1.65; }
+
+/* ---------- 找书 · AI 找书 ---------- */
+.find-tabs { display: flex; gap: .4rem; margin: .2rem 0 .8rem; border-bottom: 1px solid var(--border-soft); }
+.find-tab {
+  border: none; background: transparent; color: var(--text-3);
+  padding: .45rem .8rem; font-size: .88rem; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.find-tab:hover { color: var(--text); }
+.find-tab.active { color: var(--accent-2); border-bottom-color: var(--accent-2); }
+.ai-warn { color: var(--accent-2); }
+.ai-rec-list { display: flex; flex-direction: column; gap: .65rem; margin-top: .7rem; }
+.ai-rec-card {
+  background: var(--bg-raised); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: .8rem .9rem;
+}
+.ai-rec-head { display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.ai-rec-head b { font-size: .95rem; font-family: Georgia, "Times New Roman", serif; }
+.ai-rec-level {
+  margin-left: auto; font-size: .72rem; color: var(--accent-2);
+  border: 1px solid color-mix(in srgb, var(--accent-2) 45%, transparent);
+  border-radius: 99px; padding: .08rem .5rem; white-space: nowrap;
+}
+.ai-rec-meta { font-size: .78rem; color: var(--text-3); margin: .15rem 0 .35rem; }
+.ai-rec-tags { display: flex; gap: .3rem; flex-wrap: wrap; margin: .25rem 0; }
+.ai-rec-tag {
+  font-size: .68rem; color: var(--text-2); background: var(--bg-panel);
+  border: 1px solid var(--border-soft); border-radius: 99px; padding: .06rem .45rem;
+}
+.ai-rec-reason { font-size: .84rem; line-height: 1.7; color: var(--text-2); margin: .3rem 0; }
+.ai-rec-badges { display: flex; gap: .35rem; flex-wrap: wrap; margin: .4rem 0; }
+.ai-rec-badge {
+  font-size: .68rem; border: 1px solid var(--border-soft); border-radius: 99px;
+  padding: .08rem .5rem; color: var(--text-3);
+}
+.ai-rec-badge.ok { color: var(--success); border-color: var(--success); }
+.ai-rec-foot { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+
+/* ---------- AI 生成书 ---------- */
+.aib-chips { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.aib-progress {
+  margin-top: .7rem; padding: .65rem .75rem; border: 1px solid var(--border-soft);
+  border-radius: var(--radius); background: var(--bg-raised);
+}
+.aib-bar { height: 6px; border-radius: 99px; background: var(--border-soft); overflow: hidden; margin-bottom: .45rem; }
+.aib-bar > i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .25s ease; }
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 760px) {

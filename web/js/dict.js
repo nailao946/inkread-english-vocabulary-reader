@@ -1,4 +1,4 @@
-/* 墨读 InkRead — M3 离线英汉词典
+/* 墨阶 InkLadder — M3 离线英汉词典
    命名空间 IR.dict：基于 ECDICT 的分片 JSON + IndexedDB 缓存，无需联网 / API key。
    分片文件：dict/a.json … dict/z.json + dict/other.json（按首字母分片）
    单条结构：{ p: 音标, t: 中文释义, pos: 词性 }（字段名简短以省体积；word 全小写为 key）

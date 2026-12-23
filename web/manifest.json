@@ -1,6 +1,6 @@
 {
-  "name": "墨读 InkRead",
-  "short_name": "墨读",
+  "name": "墨阶 InkLadder",
+  "short_name": "墨阶",
   "description": "沉浸式英语阅读 · 三色标注 · 生词本 · 本地 TTS",
   "lang": "zh-CN",
   "start_url": "./index.html",

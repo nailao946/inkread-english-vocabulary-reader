@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 翻译接口
+/* 墨阶 InkLadder — 翻译接口
    官方接口 6 家：
      有道智云（v3，SHA-256 签名）· 腾讯云 TMT（TC3-HMAC-SHA256）
      阿里云百炼（只要 API Key，OpenAI 兼容端点）· 阿里云机器翻译（通用/专业版）
@@ -420,6 +420,7 @@ IR.translate = {
           init.headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
         }
       }
+      if (opts.signal) init.signal = opts.signal;
       /* 带上存档目录：让 /__proxy 的自定义白名单（proxy-allow.txt）跟随用户设置的存储路径 */
       const dir = ((IR.settings.data.storageDir || '') + '').trim();
       const rootQ = dir ? '&root=' + encodeURIComponent(dir) : '';

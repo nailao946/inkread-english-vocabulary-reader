@@ -118,7 +118,7 @@ const SHOTS = [
 const FOOTER = [
   'chrome · edge · firefox',
   '不采集 · 不上传，数据只在本地',
-  '可联动「墨读」桌面版词库'
+  '可联动「墨阶」桌面版词库'
 ];
 
 /* ======================= HTML 模板 ======================= */
@@ -200,7 +200,7 @@ function html(shot, dataUri, iw, ih) {
     <div class="col">
       <div class="brand">
         <div class="logo"><span>读</span></div>
-        <div><b>InkRead 墨读</b><small>视频与文章生词量</small></div>
+        <div><b>InkRead 墨阶</b><small>视频与文章生词量</small></div>
       </div>
       <div class="body">
         <h1>${shot.title}</h1>

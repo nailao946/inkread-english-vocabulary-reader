@@ -1,4 +1,4 @@
-# InkRead 墨读 · 浏览器扩展上架资料（Chrome / Edge / Firefox）
+# InkLadder 墨阶 · 浏览器扩展上架资料（Chrome / Edge / Firefox）
 
 > 本文是**可直接复制粘贴**的上架材料包。所有字段都按各商店的硬限制校对过（名称 21 字符、简介 ≤132 字符）。
 > 简介改动务必**同步 `manifest.json` 与 `manifest.firefox.json`**——集成测试会校验两处都 ≤132 字符。
@@ -27,44 +27,44 @@
 ### 1.1 名称（Name）
 | 场景 | 文案 | 长度 |
 |---|---|---|
-| manifest / Chrome / Firefox | `InkRead 墨读 — 视频与文章生词量` | 21 |
-| Edge 备用（若超限） | `InkRead 墨读 — 生词量分析` | 16 |
+| manifest / Chrome / Firefox | `InkLadder 墨阶 — 视频与文章生词量` | 21 |
+| Edge 备用（若超限） | `InkLadder 墨阶 — 生词量分析` | 16 |
 
 ### 1.2 一句话简介（Short description，≤132 字符）
 **中文（97 字符，直接复用 manifest —— 改动务必同步两份 manifest 并保持 ≤132）**
 ```
-识别哔哩哔哩 / YouTube 视频与网页文章的生词量：联动墨读词库给出 L1–L4 / CEFR / 蓝思三套评级；字幕与正文逐词上色、点词查离线释义与在线翻译，支持 2.4 万条常用词组。
+识别哔哩哔哩 / YouTube 视频与网页文章的生词量：联动墨阶词库给出 L1–L4 / CEFR / 蓝思三套评级；字幕与正文逐词上色、点词查离线释义与在线翻译，支持 2.4 万条常用词组。
 ```
 **English（118 chars）**
 ```
-Score Bilibili/YouTube subtitles and web articles for new words. Inline colouring, offline dictionary, online translation and 24k phrases — synced with your InkRead word list.
+Score Bilibili/YouTube subtitles and web articles for new words. Inline colouring, offline dictionary, online translation and 24k phrases — synced with your InkLadder word list.
 ```
 
 ### 1.3 详细描述（Detailed description）
 
 **中文**
 ```
-InkRead 墨读 · 视频与文章生词量
+InkLadder 墨阶 · 视频与文章生词量
 
 看视频、读文章之前，先知道「这对我的词汇量到底难不难」。
 
 ■ 它能做什么
 · 给哔哩哔哩 / YouTube 视频算「生词量、可理解度、等级」，并判断是否符合 i+1（黄金阅读区）
 · 给任意英文网页文章做同样的分析，并支持「阅读模式」
-· 三套可切换的评级体系：L1–L4 阶梯（与墨读阅读端同口径）、CEFR A1–C2、蓝思 Lexile
+· 三套可切换的评级体系：L1–L4 阶梯（与墨阶阅读端同口径）、CEFR A1–C2、蓝思 Lexile
 · 客观难度另有一条不依赖你词库的尺子：按 8000+ 高频词排名分层，算「常用词占比」
 · ★ 视频字幕可直接逐词标记：YouTube / 哔哩哔哩 播放器字幕上的生词、在学、未收录词一眼可见，对着字幕点词就能查释义、改标记
 · 网页正文可「逐词上色」：已学 / 在学 / 生词本一眼可见，不用切到别的工具
 · 点词即查离线释义（ECDICT），并可直接标记：生词本 / 在学 / 已学
-· ★ 在线翻译：13 个引擎（含免费的谷歌 / 必应 / MyMemory），可直接复用你墨读 PC 端已配好的翻译接口，无需重复填 Key
+· ★ 在线翻译：13 个引擎（含免费的谷歌 / 必应 / MyMemory），可直接复用你墨阶 PC 端已配好的翻译接口，无需重复填 Key
 · ★ 段落翻译：阅读模式里每段一个「译」，一键出中文，译文按句分行
 · ★ 词组识别：内置 2.4 万条常用词组，正文里整组画一条不断的线，点词组给整组中文并可「分开看各词」
 · 选一段文字即可划线，标记按页面保存
 · 视频面板给出「高频生词榜」，告诉你先攻哪些词收益最大
 · 胶囊可拖动，位置自动记住；设置页左侧有悬浮目录，长设置一跳到对应项
 
-■ 与「墨读 InkRead」联动（可选，但推荐）
-· 扩展可直接读取你墨读的本地词库，让「生词」的判断完全基于你自己的进度
+■ 与「墨阶 InkLadder」联动（可选，但推荐）
+· 扩展可直接读取你墨阶的本地词库，让「生词」的判断完全基于你自己的进度
 · 在视频/网页里标的词会写回同一个词库文件 —— 桌面版、网页版、扩展版三端共用一个 vocab.json，改一处三端同步
 · 支持直接绑定本机「阅读存档目录」，不需要额外安装或启动任何程序
 · 三种兜底：本地服务自动探测 / 导入导出文件（JSON、CSV、TXT）/ 独立使用（不联动也能用）
@@ -75,25 +75,25 @@ InkRead 墨读 · 视频与文章生词量
 · 没有账号、没有追踪、没有广告、没有远程代码
 
 ■ 说明
-· 词库联动、离线词典为「墨读」桌面/网页版本地提供的能力；扩展自身也可脱离墨读独立使用
+· 词库联动、离线词典为「墨阶」桌面/网页版本地提供的能力；扩展自身也可脱离墨阶独立使用
 · 字幕来自视频站点公开的字幕/CC 接口；没有字幕的视频会明确提示「仅标题/简介」，不会硬凑结果
 ```
 
 **English**
 ```
-InkRead — vocabulary difficulty for videos and articles
+InkLadder — vocabulary difficulty for videos and articles
 
 Before you watch or read, know how hard it really is for *your* vocabulary.
 
 WHAT IT DOES
 · Scores Bilibili / YouTube videos for new-word count, comprehensibility and level, and tells you whether the video sits in your "i+1" sweet spot
 · Does the same for any English web article, with a distraction-free Reading Mode
-· Three switchable level systems: L1–L4 steps (same scale as the InkRead reader), CEFR A1–C2, and Lexile
+· Three switchable level systems: L1–L4 steps (same scale as the InkLadder reader), CEFR A1–C2, and Lexile
 · A vocabulary-independent difficulty axis: 8,000+ high-frequency words ranked into bands to measure "common word ratio"
 · NEW: mark words directly on the player subtitles — new / learning / unknown words are colour-coded on YouTube and Bilibili captions, and clicking a word shows its definition and lets you re-mark it
 · Inline colouring of the page: known / learning / new words at a glance
 · Click any word for an offline dictionary definition, then mark it as new / learning / known
-· NEW: online translation across 13 engines (including free Google / Bing / MyMemory), reusing the API keys you already configured in the InkRead desktop app
+· NEW: online translation across 13 engines (including free Google / Bing / MyMemory), reusing the API keys you already configured in the InkLadder desktop app
 · NEW: paragraph translation — one "译" button per paragraph in Reading Mode, translated line by line
 · NEW: 24,000 built-in phrases — a phrase is underlined as one continuous line; click it for the whole meaning, then "split" to inspect each word
 · Select text to highlight; highlights are saved per page
@@ -101,7 +101,7 @@ WHAT IT DOES
 · Drag the floating badge anywhere; the position is remembered; a floating sidebar in the options page jumps straight to any setting
 
 WORKS WITH INKREAD (optional, recommended)
-· Read your existing InkRead vocabulary so "new word" means new *to you*
+· Read your existing InkLadder vocabulary so "new word" means new *to you*
 · Words you mark are written back to the same vocabulary file, so the desktop app, the web app and the extension share one vocabulary and stay in sync
 · You can bind your local reading-archive folder directly — no extra app or server required
 · Three fallbacks: auto-detected local server / imported files (JSON, CSV, TXT) / standalone mode
@@ -138,7 +138,7 @@ PRIVACY
 | 字段 | 值 / 位置 |
 |---|---|
 | 上传包 | `dist/chrome-<version>.zip`（或 `plugin/` 目录手动打包） |
-| 名称 | `InkRead 墨读 — 视频与文章生词量` |
+| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
 | 简短说明 | §1.2 中文（99 字符） |
 | 详细说明 | §1.3 中文 |
 | 类别 | Productivity |
@@ -162,7 +162,7 @@ PRIVACY
 | 字段 | 值 / 位置 |
 |---|---|
 | 上传包 | `dist/edge-<version>.zip`（Edge 用 Chromium 包，无需单独构建） |
-| 名称 | `InkRead 墨读 — 视频与文章生词量` |
+| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
 | 简短说明 | §1.2 中文（99 字符） |
 | 详细说明 | §1.3 中文 |
 | 类别 | Productivity |
@@ -188,7 +188,7 @@ PRIVACY
 | 字段 | 值 |
 |---|---|
 | 上传包 | `dist/firefox-<version>.zip`（或 `.xpi`） |
-| 名称 | `InkRead 墨读 — 视频与文章生词量` |
+| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
 | 摘要（Summary，≤250） | §1.2 中文 |
 | 描述 | §1.3 中文（Markdown 可用） |
 | 分类 | Other / Education |
@@ -206,7 +206,7 @@ PRIVACY
 
 ### 5.1 权限总表（自查用）
 
-扩展只申请了 **4 个权限 + 4 类主机权限**，**每一个都对应一个用户可见的功能**：
+扩展只申请了 **4 个权限 + 主机权限若干**（站点类 5 个 + 本机 2 个 + 翻译引擎 20 余个），**每一个都对应一个用户可见的功能**：
 
 | 权限 | 为什么需要 | 审核可直接验证的行为 |
 |---|---|---|
@@ -216,16 +216,19 @@ PRIVACY
 | `offscreen` | MV3 的 Service Worker 没有 DOM，拿不到 File System Access 的目录句柄；需要一个离屏文档来读写**用户主动选择的本地文件夹** | 离屏文档只在「绑定存档目录」后按需创建，纯本地，无网络 |
 | `*://*.bilibili.com/*`<br>`*://*.hdslb.com/*` | 读取 B 站页面数据与字幕文件（`aisubtitle.hdslb.com` 等 CDN） | 仅在这些域发起请求 |
 | `*://*.youtube.com/*` | 读取 YouTube 页面数据与公开字幕（`/api/timedtext`） | 仅在该域发起请求 |
-| `http://127.0.0.1/*`<br>`http://localhost/*` | **可选**联动：探测本机墨读服务（`/__store`）读取词库 | 探测失败即静默跳过，不影响任何功能 |
+| `http://127.0.0.1/*`<br>`http://localhost/*` | **可选**联动：探测本机墨阶服务（`/__store`）读取词库 / 一次性读取翻译配置 | 探测失败即静默跳过，不影响任何功能 |
+| 翻译引擎域名（有道 / 腾讯 / 阿里 / 火山 / DeepL / 微软 / 谷歌 / 必应 / MyMemory / LibreTranslate 等 20 余条） | **v1.6.0 起**「在线翻译 / 段落翻译」由扩展后台**直连**各引擎接口（不再经本机 `/__proxy` 转发），没配 Key 时不会发任何请求 | 只有你开启在线翻译时才发请求；自定义 LibreTranslate 域名走**可选权限**，点「连通性测试」时才申请 |
 
 > 已知移除项：`*://*.googlevideo.com/*` 已在 v1.4.1 删除 —— 该域只承载视频流，本扩展从不下载视频，属无关权限。
 >
-> **v1.5.0 新增「在线翻译 / 词组」后权限零变化**：13 个翻译引擎（含谷歌、必应、有道、腾讯、DeepL 等）
-> 的请求**不直接由扩展发出**，而是经用户本机墨读服务 `http://127.0.0.1:…/__proxy` 转发 ——
-> 因此**没有新增任何主机权限**。词组库（950KB）也只由后台 Service Worker 读取，
-> **未放进 `web_accessible_resources`**，不暴露给任何网站。
+> **v1.5.0 新增「在线翻译 / 词组」时**请求曾一律经本机墨阶服务 `/__proxy` 转发、未加主机权限；
+> **v1.6.0 起改为直连**：一次性读取墨阶 `settings.json` 里的 `api` 配置后，**不打开桌面版也能翻译**，
+> 因此把全部内置翻译引擎域名写进 `host_permissions`（上面一行），自定义 LibreTranslate 地址放进
+> `optional_host_permissions: ["https://*/*","http://*/*"]`，由用户点按钮时才按需授予。
+> 词组库（950KB）仍只由后台 Service Worker 读取，**未放进 `web_accessible_resources`**，不暴露给任何网站。
 
-**内容脚本范围**：`youtube.com` / `bilibili.com` 上显示悬浮胶囊与面板；其余 `http(s)` 页面用于「文章分析 / 逐词上色 / 划线与标记」，可在设置里按站点关闭。
+**内容脚本范围**：`youtube.com` / `bilibili.com` 上显示悬浮胶囊与面板；其余 `http(s)` 页面用于「文章分析 / 逐词上色 / 划线与标记」，可在设置里按站点关闭，弹出面板也有「**此网站不启用**」一键停用。
+**搜索引擎结果页与超链接内的词不启用**（不挂胶囊、不上色、不拦截点击）：Google / 必应 / 百度 / DuckDuckGo / Yahoo / Yandex / 搜狗 / 360 / Ecosia / Startpage / Qwant / Brave / Kagi / Naver / SearX 等，以及 google /url、bing /ck/a、baidu /link、duckduckgo /l、t.co、link.zhihu.com 等跳转链。
 ⚠️ **如实说明**：因为「网页文章分析」要覆盖用户实际阅读的任意网站，内容脚本声明了 `http(s)://*/*`，**安装时会显示「读取和更改你访问的所有网站上的数据」提示**。这不是主机权限里的 `<all_urls>`，但提示效果相近，必须在理由里讲清楚行为边界（见 5.2 ⑤）。
 
 **不需要的权限（明确说明没申请）**：`tabs`（只用 activeTab）、`webRequest`、`<all_urls>` 主机权限、`downloads`、`cookies`、`history`、`management`。
@@ -251,15 +254,17 @@ PRIVACY
 
 **④ 幕后解释（`offscreen`）**
 ```
-MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取目录句柄。当用户主动点击「绑定存档目录」并选定一个本地文件夹后，扩展会创建一个离屏文档来读写该文件夹中的 vocab.json（墨读桌面版/网页版共用的词库文件），实现桌面版、网页版、扩展版三端词库同步。离屏文档纯本地运行，不联网、不读取用户未选择的目录；未绑定目录时不会创建。
+MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取目录句柄。当用户主动点击「绑定存档目录」并选定一个本地文件夹后，扩展会创建一个离屏文档来读写该文件夹中的 vocab.json（墨阶桌面版/网页版共用的词库文件），实现桌面版、网页版、扩展版三端词库同步。离屏文档纯本地运行，不联网、不读取用户未选择的目录；未绑定目录时不会创建。
 ```
 
 **⑤ 主机权限的理由（`host_permissions`）**
 ```
-主机权限只覆盖三类目标，每条都对应一个具体功能：
+主机权限只覆盖四类目标，每条都对应一个具体功能：
 1) *://*.youtube.com/*、*://*.bilibili.com/*、*://*.hdslb.com/*：读取这两个视频网站的公开字幕（YouTube 走 /api/timedtext；B 站的字幕文件存放在 hdslb.com 的 CDN 上），用于统计生词量。
-2) http://127.0.0.1/*、http://localhost/*：可选功能，联动本机运行的墨读桌面版/网页版，读取用户自己的词库文件；探测不到就静默跳过。
-3) 为了让「网页文章分析 / 逐词上色」能工作在用户实际阅读的任意网站上，内容脚本声明了 http://*/* 与 https://*/*。因此安装时会提示「读取和更改你访问的所有网站上的数据」。实际行为是：页面加载后只读取正文可见文本，在本地统计生词量并做上色标注，不与任何服务器通信，数据不离开浏览器，且可在设置页按站点一键关闭。
+2) http://127.0.0.1/*、http://localhost/*：可选功能，联动本机运行的墨阶桌面版/网页版，读取用户自己的词库文件，并可一次性读取用户自己的翻译接口配置；探测不到就静默跳过。
+3) 翻译引擎接口域名（有道 openapi.youdao.com、腾讯 tmt.tencentcloudapi.com、阿里云 dashscope/mt、火山方舟与机器翻译、DeepL、微软翻译、谷歌翻译、必应翻译、MyMemory、LibreTranslate 公共实例等）：仅在用户开启「在线翻译 / 段落翻译」时，由扩展后台把用户自己配置的文本发给用户自己选择的翻译引擎并取回译文。不配置 Key 时不会发出任何翻译请求。
+4) 为了让「网页文章分析 / 逐词上色」能工作在用户实际阅读的任意网站上，内容脚本声明了 http://*/* 与 https://*/*。因此安装时会提示「读取和更改你访问的所有网站上的数据」。实际行为是：页面加载后只读取正文可见文本，在本地统计生词量并做上色标注，不与任何服务器通信，数据不离开浏览器，且可在设置页按站点一键关闭；搜索引擎结果页与超链接内的词不启用，避免影响点击链接。
+另声明了 optional_host_permissions: https://*/* 与 http://*/*，仅用于用户自行填写自定义 LibreTranslate 地址后、点击「连通性测试 / 翻译」时按需申请该域名，不填则不会申请。
 扩展未申请 <all_urls> 主机权限，也未申请 tabs、webRequest、cookies、history、downloads、management 等权限。v1.4.1 起已移除与功能无关的 googlevideo.com（该域只承载视频流，本扩展不下载视频）。
 ```
 
@@ -274,7 +279,8 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 - **是否使用远程代码**：否
 
 > 说明依据：扩展不设账号、不上报任何标识符、不含分析 SDK、不含广告 SDK。
-> 请求只发往 `youtube.com` / `bilibili.com`（取公开字幕）与 `127.0.0.1`（用户本机的墨读服务，可选）。
+> 请求只发往 `youtube.com` / `bilibili.com`（取公开字幕）、你选择的翻译引擎接口（仅开启在线翻译时），
+> 与 `127.0.0.1`（用户本机的墨阶服务，可选）。
 > 用户设置的本地文件夹只在本地读写，内容不会离开设备。
 
 ### 6.2 隐私政策（模板，托管到公开 URL）
@@ -285,12 +291,12 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>InkRead 墨读 浏览器扩展 · 隐私政策</title>
+  <title>InkLadder 墨阶 浏览器扩展 · 隐私政策</title>
   <style>body{max-width:720px;margin:48px auto;padding:0 20px;font:16px/1.75 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#222}
   code{background:#f3f4f6;padding:1px 5px;border-radius:4px}h2{margin-top:1.8em}</style>
 </head>
 <body>
-  <h1>InkRead 墨读 浏览器扩展 · 隐私政策</h1>
+  <h1>InkLadder 墨阶 浏览器扩展 · 隐私政策</h1>
   <p>最后更新：<strong>2026-10-10</strong></p>
 
   <h2>我们收集什么</h2>
@@ -308,8 +314,10 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
   <ul>
     <li>向你正在浏览的视频站点（<code>youtube.com</code> / <code>bilibili.com</code>）
         请求该视频<strong>公开的字幕/CC 文件</strong>，用于统计生词。这是扩展的核心功能。</li>
-    <li>可选的本地联动：向 <code>http://127.0.0.1</code> 上的「墨读」本地服务读取你自己的词库；
+    <li>可选的本地联动：向 <code>http://127.0.0.1</code> 上的「墨阶」本地服务读取你自己的词库与翻译配置；
         该服务不在你的机器上时，扩展会自动跳过，不影响使用。</li>
+    <li>可选的在线翻译：仅在你开启「在线翻译」并配置了对应引擎后，把你选中的段落/文本发往你选择的
+        翻译引擎（如谷歌翻译、DeepL、有道、腾讯云等）并取回译文；不开启则不会发出任何翻译请求。</li>
   </ul>
   <p>除此之外没有任何出站请求。</p>
 
@@ -345,7 +353,7 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 具体功能（都属于同一用途）：
 1) 统计视频字幕或网页正文里的生词量，给出等级与 i+1 建议；
 2) 在网页正文上按你已有的词库逐词上色，点词查看离线释义；
-3) 允许标记/划线，并与你自己的墨读词库同步。
+3) 允许标记/划线，并与你自己的墨阶词库同步。
 
 它不用来做广告、追踪、挖矿、劫持搜索或任何跨站行为。
 所有权限都只为「读取当前页面的文本并做本地统计」这一用途服务。
@@ -358,7 +366,7 @@ This extension has one single purpose: tell you how hard the video or web articl
 All features serve that purpose:
 1) counting new words in video captions or article text and reporting a level / i+1 verdict;
 2) colouring page text by your existing vocabulary and showing offline definitions on click;
-3) letting you mark/highlight words and sync them with your own InkRead vocabulary.
+3) letting you mark/highlight words and sync them with your own InkLadder vocabulary.
 
 It is not used for advertising, tracking, search hijacking, or any cross-site behaviour.
 Every permission exists only to read the current page's text and analyse it locally.
@@ -441,14 +449,14 @@ node plugin/tools/gen-store.mjs
 · scripting：用于在页面的主世界读取播放器自带的字幕轨地址（只读，不修改页面）。
 · offscreen：仅在你主动点击「绑定存档目录」后创建，用于读写你选择的本地文件夹；
   不绑定时不会创建。
-· 主机权限：只覆盖 youtube.com / bilibili.com / hdslb.com（取公开字幕）与 127.0.0.1（可选的本地词库联动）。
-  本地服务不存在时会静默跳过，不影响任何功能。
+· 主机权限：youtube.com / bilibili.com / hdslb.com（取公开字幕）与 127.0.0.1（可选的本地词库联动），
+  以及 13 个翻译引擎的接口域名（仅在你开启在线翻译时直连）；本地服务不存在时会静默跳过，不影响任何功能。
 
 ■ 关于隐私
 不收集、不上传任何数据；无分析/广告 SDK；无远程代码。
 
 ■ 关于词库
-「墨读 InkRead」是一个可选的本地配套工具。不安装它也可以正常使用全部核心功能
+「墨阶 InkLadder」是一个可选的本地配套工具。不安装它也可以正常使用全部核心功能
 （此时扩展用内置的高频词表判断难度，并可导入 JSON/CSV/TXT 词表）。
 ```
 
@@ -466,14 +474,15 @@ QUICK TEST (1 minute)
 ABOUT PERMISSIONS
 · scripting — reads the caption-track URLs from the page's own player data in the MAIN world. Read-only.
 · offscreen — created only after you explicitly pick a local folder; used to read/write that folder.
-· Host permissions — limited to youtube.com / bilibili.com / hdslb.com (public captions) and 127.0.0.1
-  (optional local vocabulary sync). If no local service is running it is skipped silently.
+· Host permissions — youtube.com / bilibili.com / hdslb.com (public captions), 127.0.0.1
+  (optional local vocabulary sync), and the endpoints of the 13 translation engines (only used when
+  you enable online translation). If no local service is running it is skipped silently.
 
 PRIVACY
 Collects nothing, uploads nothing. No analytics, no ads, no remote code.
 
 VOCABULARY
-The "InkRead" desktop/web app is an optional local companion. Everything works without it
+The "InkLadder" desktop/web app is an optional local companion. Everything works without it
 (a built-in frequency list is used for difficulty, and JSON/CSV/TXT word lists can be imported).
 ```
 
@@ -481,19 +490,31 @@ The "InkRead" desktop/web app is an optional local companion. Everything works w
 
 ## 11. 版本更新说明模板（What's new）
 
+**1.6.0**
+```
+· 新增：一次性读取墨阶 PC 端配置 —— 绑定存档目录后自动读取 settings.json 里的翻译接口配置
+        （API Key 等），也可在设置页点「从存档目录读取配置」；之后不打开桌面版也能直连翻译
+· 新增：弹出面板「此网站不启用」按钮 —— 一键停用当前网站（含子域）的分析与上色，
+        设置页「已停用的网站」可随时恢复
+· 新增：搜索引擎结果页（Google / 必应 / 百度 / DuckDuckGo 等）与搜索/广告跳转链接整页不启用
+· 修复：超链接里的词会被包裹导致点不开链接 —— 现在 <a> 内的词不再上色、不拦截点击
+· 优化：翻译改为扩展后台直连各引擎接口（不再经本地服务转发），并补齐翻译引擎主机权限
+· 优化：全新图标 —— 深墨底金色书页 + 朱红生词 + 墨滴
+```
+
 **1.5.0**
 ```
 · 新增：视频字幕逐词标记 —— YouTube / 哔哩哔哩 播放器字幕上的生词（红）、在学（蓝）、
         未收录（橙）一眼可见；对着字幕点词即可查离线释义、直接改标记（生词本 / 在学 / 已学）。
         字幕样式两档（着色+下划线 / 半透明底色），可随时在面板或设置里开关
-· 新增：在线翻译 —— 13 个引擎（含免费的谷歌 / 必应 / MyMemory），可直接从墨读 PC 端
-        导入已配好的接口配置；请求经墨读本地服务转发，不需要新增任何主机权限
+· 新增：在线翻译 —— 13 个引擎（含免费的谷歌 / 必应 / MyMemory），可直接从墨阶 PC 端
+        导入已配好的接口配置；请求经墨阶本地服务转发，不需要新增任何主机权限
 · 新增：段落翻译 —— 阅读模式每段末尾一个「译」按钮，一键出中文，译文按句分行
 · 新增：词组识别 —— 内置 2.4 万条常用词组，正文中整组画一条不断的线（只在组内有生词时画），
         点词组给整组中文，并支持「分开看各词」
 · 新增：设置页左侧悬浮目录，一键跳到对应设置项；新增「翻译接口」「关于」两节
-· 优化：词库联动默认对齐墨读 PC 端的存档目录（一键「用墨读的目录」，不再需要手动找文件夹）；
-        手动绑定时选择器起点也会跟着墨读目录走，并显示「与墨读是否同一目录」
+· 优化：词库联动默认对齐墨阶 PC 端的存档目录（一键「用墨阶的目录」，不再需要手动找文件夹）；
+        手动绑定时选择器起点也会跟着墨阶目录走，并显示「与墨阶是否同一目录」
 · 优化：词组匹配只在后台做一次，页面侧拿字符区间渲染（避免两套实现漂移）；
         950KB 的词组库不通过 web_accessible_resources 暴露给网站
 ```
@@ -571,16 +592,16 @@ The "InkRead" desktop/web app is an optional local companion. Everything works w
 
 | 风险点 | 我们的情况 | 处置 |
 |---|---|---|
-| 权限过度 | 只 4 个权限 + 4 类站点级主机权限（已删无关的 googlevideo） | §5.1 已逐条解释 |
+| 权限过度 | 4 个基础权限 + 站点级主机权限（已删无关的 googlevideo）；v1.6.0 为直连翻译补了 13 个引擎的接口域名 | §5.1 已逐条解释 |
 | 单一用途不清晰 | 一个用途，功能同源 | §7 已写明 |
 | 缺隐私政策 | **Edge / AMO 强制** | §6.2 模板 → 托管后填 URL |
 | 远程代码 | 无 | 声明「No remote code」 |
-| 主机权限过宽 | 主机权限只到 `youtube/bilibili/hdslb` 与本机；未申请 `<all_urls>` | ⚠️ 内容脚本为「文章分析」覆盖 `http(s)`，会触发「所有网站数据」提示——**必须如实说明**，理由见 §5.2 ⑤ |
+| 主机权限过宽 | 主机权限只到 `youtube/bilibili/hdslb`、本机与翻译引擎接口域名；未申请 `<all_urls>` | ⚠️ 内容脚本为「文章分析」覆盖 `http(s)`，会触发「所有网站数据」提示——**必须如实说明**，理由见 §5.2 ⑤ |
 | 截图含糊 | 6 张按 §8 | 每张一个明确卖点 |
 | 描述含商品/竞品词 | 无 | 文案已避免 |
-| 名称暗示官方 | 无 | 「InkRead 墨读」为自有品牌 |
+| 名称暗示官方 | 无 | 「InkLadder 墨阶」为自有品牌 |
 
 > ⚠️ 唯一需要留意的一点：内容脚本覆盖全部 `http(s)` 页面（用于文章分析/上色），
 > 与主机权限无关，但安装提示里会一并显示「读取和更改你访问的所有网站上的数据」。
 > 若审核质询，按 §5.2 ⑤ 的说法解释「这是核心功能所必需、只在本地读取正文文本、不外传、可按站点关闭」，
-> 并强调主机权限并未申请 `<all_urls>`，网络请求只发往视频站点与本机。
+> 并强调主机权限并未申请 `<all_urls>`，网络请求只发往视频站点、翻译引擎接口与本机。

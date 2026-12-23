@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 墨读 InkRead — M3 词典分片构建
+# 墨阶 InkLadder — M3 词典分片构建
 # 读取 tools/cache/ecdict.csv，清理后按首字母分片输出到 web/dict/：
 #   a.json ... z.json（26 个）+ other.json（非字母开头）
 # 每个文件结构：{ "word": {"p":"音标","t":"中文释义","pos":"词性"}, ... }

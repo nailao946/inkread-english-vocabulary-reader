@@ -1,4 +1,4 @@
-/* InkRead Video — 分析编排：把「文本分析内核」与「词频分层」合成一份完整报告 */
+/* InkLadder Video — 分析编排：把「文本分析内核」与「词频分层」合成一份完整报告 */
 import { tokens, lemmas, analyzeText, LEVEL_TONE } from './text.js';
 import { intrinsicProfile, bandOf } from './freq.js';
 import { buildRatings, pickRating, ratingsLine } from './rating.js';

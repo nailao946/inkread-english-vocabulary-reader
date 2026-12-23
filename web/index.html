@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>墨读 InkRead · 沉浸式英语阅读</title>
+<title>墨阶 InkLadder · 沉浸式英语阅读</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2C2C2A">
 <link rel="stylesheet" href="css/app.css">
@@ -28,8 +28,8 @@ window.addEventListener('unhandledrejection', e => {
 
 <header class="topbar">
   <div class="brand">
-    <div class="logo">墨</div>
-    <div class="brand-name">墨读 <span>InkRead</span></div>
+    <div class="logo">阶</div>
+    <div class="brand-name">墨阶 <span>InkLadder</span></div>
   </div>
   <nav class="nav" id="mainNav">
     <button class="nav-btn active" data-page="reader">阅读</button>
@@ -50,6 +50,7 @@ window.addEventListener('unhandledrejection', e => {
         <h2>书架</h2>
         <div class="shelf-actions">
           <button id="btnFindBook" class="btn btn-ghost">🔍 找书</button>
+          <button id="btnAiBook" class="btn btn-ghost" title="按你想看的类型、题材和大纲，用 AI 写一本适合你难度的英文书">✨ AI 生成书</button>
           <button id="btnImportBook" class="btn btn-primary">导入电子书</button>
           <input type="file" id="bookFileInput" accept=".txt,.epub,.mobi,.azw,.azw3,.pdf,.html,.htm" multiple hidden>
         </div>
@@ -203,6 +204,7 @@ window.addEventListener('unhandledrejection', e => {
 <script src="js/themes.js"></script>
 <script src="js/importers.js"></script>
 <script src="js/translate.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/vocab.js"></script>
   <script src="js/filestore.js"></script>
   <script src="js/phrases.js"></script>

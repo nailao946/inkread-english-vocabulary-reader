@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>InkRead Video — 设置</title>
+  <title>InkLadder Video — 设置</title>
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
       <div class="brand">
         <span class="mark">读</span>
         <div>
-          <h1>InkRead Video</h1>
+          <h1>InkLadder Video</h1>
           <p>视频生词量 · 等级 · i+1 推荐</p>
         </div>
       </div>
@@ -22,7 +22,7 @@
       <span class="dot"></span>
       <div class="banner-t">
         <b id="bannerTitle">正在检测…</b>
-        <span id="bannerDesc">读取墨读词库中</span>
+        <span id="bannerDesc">读取墨阶词库中</span>
       </div>
       <button class="btn" id="btnRefreshVocab">重新同步</button>
     </div>
@@ -45,7 +45,7 @@
     <section class="card settings-section" data-sec="link">
       <div class="card-h">
         <h2>词库联动</h2>
-        <p>决定「生词」以什么为标准：你的墨读词库（已学 / 在学 / 生词本）。</p>
+        <p>决定「生词」以什么为标准：你的墨阶词库（已学 / 在学 / 生词本）。</p>
       </div>
 
       <div class="modes" id="modes">
@@ -53,7 +53,7 @@
           <input type="radio" name="linkmode" value="auto">
           <div class="mode-b">
             <b>自动联动词库</b>
-            <span>优先直连<b>绑定的存档目录</b>（无需启动桌面版）；没绑定时再探测墨读桌面版 / 网页版 <code>start-server</code>。</span>
+            <span>优先直连<b>绑定的存档目录</b>（无需启动桌面版）；没绑定时再探测墨阶桌面版 / 网页版 <code>start-server</code>。</span>
           </div>
         </label>
         <label class="mode" data-mode="manual">
@@ -76,12 +76,12 @@
         <div class="row">
           <label>存档目录直连</label>
           <div class="row-c">
-            <button class="btn primary" id="btnUsePcDir" title="直接读墨读 PC 端的同一个存档目录，无需再选文件夹">用墨读的目录（推荐）</button>
+            <button class="btn primary" id="btnUsePcDir" title="直接读墨阶 PC 端的同一个存档目录，无需再选文件夹">用墨阶的目录（推荐）</button>
             <button class="btn" id="btnBindDir">手动绑定目录…</button>
             <button class="btn" id="btnSyncDir" hidden>立即读取</button>
             <button class="btn" id="btnPushMarks" hidden>把标记写回词库</button>
             <button class="btn danger" id="btnUnbindDir" hidden>解除绑定</button>
-            <span class="hint" id="dirHint">Chrome / Edge 支持。绑定「文档\InkRead」后，插件直接读该目录里的 <code>vocab.json</code>——<b>不必启动桌面版</b>。</span>
+            <span class="hint" id="dirHint">Chrome / Edge 支持。绑定「文档\InkLadder」后，插件直接读该目录里的 <code>vocab.json</code>——<b>不必启动桌面版</b>。</span>
           </div>
         </div>
         <div class="row">
@@ -114,7 +114,7 @@
           </div>
         </div>
         <div class="row">
-          <label>墨读存档目录</label>
+          <label>墨阶存档目录</label>
           <div class="row-c" style="flex:1;min-width:0">
             <div class="hint" id="pcDirOut" style="flex:1;min-width:0">检测中…</div>
             <button class="btn" id="btnOpenPcDir">打开目录</button>
@@ -128,7 +128,7 @@
           <input type="file" id="file" accept=".json,.csv,.txt" hidden>
           <div class="drop-ic">⬆</div>
           <div class="drop-t"><b>点击选择</b>或拖拽文件到此处</div>
-          <div class="drop-s">支持：墨读「导出备份」JSON · <code>vocab.json</code> · <code>vocab.csv</code> · 纯词表 txt（每行一个单词）</div>
+          <div class="drop-s">支持：墨阶「导出备份」JSON · <code>vocab.json</code> · <code>vocab.csv</code> · 纯词表 txt（每行一个单词）</div>
         </div>
         <div class="row">
           <label>纯词表默认状态</label>
@@ -194,7 +194,7 @@
         <label>字幕逐词标记</label>
         <div class="row-c">
           <label class="switch"><input type="checkbox" id="subsMark"><i></i></label>
-          <span class="hint">在 <b>YouTube / 哔哩哔哩</b> 播放器字幕上逐词上色：生词红色、在学蓝色、未收录橙色。对着字幕<b>直接点词</b>即可看离线释义、改标记。未联动墨读词库时不着色（避免满屏标记反而看不清字幕）。</span>
+          <span class="hint">在 <b>YouTube / 哔哩哔哩</b> 播放器字幕上逐词上色：生词红色、在学蓝色、未收录橙色。对着字幕<b>直接点词</b>即可看离线释义、改标记。未联动墨阶词库时不着色（避免满屏标记反而看不清字幕）。</span>
         </div>
       </div>
       <div class="row">
@@ -221,7 +221,7 @@
           <input type="radio" name="ratingsys" value="step">
           <div class="mode-b">
             <b>阶梯 L1–L4 <span class="tagp">看「对你」</span></b>
-            <span>按可理解度分档，与墨读阅读端同口径；<b>95–98% 是 i+1 理想区</b>。适合决定「现在要不要读这个」。</span>
+            <span>按可理解度分档，与墨阶阅读端同口径；<b>95–98% 是 i+1 理想区</b>。适合决定「现在要不要读这个」。</span>
           </div>
         </label>
         <label class="mode" data-rating="cefr">
@@ -278,8 +278,8 @@
         </div>
       </div>
       <div class="note-box">
-        阅读模式里的释义来自<b>墨读自带离线词典</b>（本地服务的 <code>/dict/&lt;字母&gt;.json</code>），
-        不需要联网、也不需要额外安装词典；墨读没运行时只着色、不显示释义。
+        阅读模式里的释义来自<b>墨阶自带离线词典</b>（本地服务的 <code>/dict/&lt;字母&gt;.json</code>），
+        不需要联网、也不需要额外安装词典；墨阶没运行时只着色、不显示释义。
       </div>
     </section>
 
@@ -323,6 +323,13 @@
           <span class="hint" id="siteOffInfo">—</span>
         </div>
       </div>
+      <div class="row">
+        <label>已停用的网站</label>
+        <div class="row-c">
+          <button class="btn" id="btnClearBlocked">全部恢复</button>
+          <span class="hint" id="blockedInfo">—</span>
+        </div>
+      </div>
       <div class="kv" id="marksInfo"></div>
       <div class="row">
         <label>我的标记</label>
@@ -334,7 +341,8 @@
       <div class="note-box">
         支持站点不止新闻/博客：<b>微信读书（weread.qq.com）</b>、<b>Z-Library / Anna's Archive</b>
         等阅读器、各类期刊杂志的正文页都已内置容器识别；识别不到时会退回通用正文抽取。
-        标记与划线都只存本机浏览器，不上传。
+        标记与划线都只存本机浏览器，不上传。<br>
+        <b>不想在某些网站启用？</b>点扩展图标，在弹出面板底部点<b>「此网站不启用」</b>即可；搜索引擎与链接跳转页默认不启用，正文里的超链接也不会被上色或拦截点击。
       </div>
     </section>
 
@@ -383,7 +391,7 @@
       </div>
 
       <p class="fine">
-        「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨读阅读端的书籍难度统计<b>完全同口径</b>，
+        「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨阶阅读端的书籍难度统计<b>完全同口径</b>，
         所以视频、文章与电子书的 L1–L4 可以直接横向比较。
         CEFR 与蓝思则<b>脱离你的词库</b>，只反映材料本身的用词难度——蓝思值用的是
         「平均词频对数」近似法（MetaMetrics 的官方公式未公开），锚点与校验样本见
@@ -395,7 +403,7 @@
     <section class="card settings-section" data-sec="translate">
       <div class="card-h">
         <h2>翻译接口</h2>
-        <p>给「点词 / 词组 / 整段」补中文。请求经墨读本地服务转发，扩展<b>不额外申请任何网站权限</b>，也不会因跨域被拦。</p>
+        <p>给「点词 / 词组 / 整段」补中文。翻译请求由扩展后台<b>直连各翻译接口</b>，不依赖墨阶桌面版；绑定存档目录时会自动读一次桌面端 <code>settings.json</code> 里的接口配置（含 API Key），之后不开桌面版也能用。</p>
       </div>
 
       <div class="sub">
@@ -403,13 +411,15 @@
           <label>总开关</label>
           <div class="row-c">
             <label class="ck"><input type="checkbox" id="trEnabled"><span>启用在线翻译</span></label>
-            <label class="ck"><input type="checkbox" id="trViaLocal"><span>经墨读本地服务转发（推荐 · 联动 PC 端）</span></label>
           </div>
         </div>
 
         <div class="tr-pc" id="trPc">
-          <div class="tr-pc-b" id="trPcBody">正在检测墨读本地服务…</div>
-          <button class="btn primary" id="btnImportApi">从墨读导入接口配置</button>
+          <div class="tr-pc-b" id="trPcBody">正在检查翻译接口配置…</div>
+          <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+            <button class="btn primary" id="btnImportDirApi">从存档目录读取配置</button>
+            <button class="btn" id="btnImportApi">从墨阶本地服务导入</button>
+          </div>
         </div>
 
         <div class="row">
@@ -452,7 +462,7 @@
       </div>
 
       <details class="acc">
-        <summary>手动填写 Key（不依赖墨读 PC 端）</summary>
+        <summary>手动填写 Key（不依赖墨阶桌面端）</summary>
         <div class="acc-b" id="trKeys"></div>
       </details>
     </section>
@@ -461,11 +471,11 @@
     <section class="card settings-section" data-sec="about">
       <div class="card-h">
         <h2>关于</h2>
-        <p>InkRead 墨读 · 浏览器扩展（Chrome / Edge / Firefox）</p>
+        <p>InkLadder 墨阶 · 浏览器扩展（Chrome / Edge / Firefox）</p>
       </div>
 
       <div class="kv">
-        <div class="k"><span>名称</span><b class="small">InkRead 墨读 — 视频与文章生词量</b></div>
+        <div class="k"><span>名称</span><b class="small">InkLadder 墨阶 — 视频与文章生词量</b></div>
         <div class="k"><span>版本</span><b id="abVer">—</b></div>
         <div class="k"><span>浏览器</span><b class="small" id="abUa">—</b></div>
         <div class="k"><span>作者</span><b class="small">海鸥 · nailao946</b></div>
@@ -483,7 +493,7 @@
         <label>邮箱</label>
         <div class="row-c">
           <a class="btn" href="mailto:hyperola8@gmail.com">hyperola8@gmail.com</a>
-          <a class="btn" href="mailto:hyperola8@gmail.com?subject=InkRead%20%E5%A2%A8%E8%AF%BB%20%E5%8F%8D%E9%A6%88">反馈问题</a>
+          <a class="btn" href="mailto:hyperola8@gmail.com?subject=InkLadder%20%E5%A2%A8%E8%AF%BB%20%E5%8F%8D%E9%A6%88">反馈问题</a>
         </div>
       </div>
 
@@ -504,7 +514,7 @@
     </div><!-- /settings-layout -->
 
     <footer class="foot">
-      <span>墨读 InkRead · 视频维度扩展</span>
+      <span>墨阶 InkLadder · 视频维度扩展</span>
       <span id="footVer"></span>
     </footer>
   </div>

@@ -1,7 +1,7 @@
-<Application x:Class="InkRead.App"
+<Application x:Class="InkLadder.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:InkRead"
+             xmlns:local="clr-namespace:InkLadder"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
     </Application.Resources>

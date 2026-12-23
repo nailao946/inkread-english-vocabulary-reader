@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 桌面版 API 桥接（CORS 绕行）
+/* 墨阶 InkLadder — 桌面版 API 桥接（CORS 绕行）
    原理：仅在 WebView2 桌面壳里生效（检测 window.chrome.webview）。
    拦截 window.fetch 里发往翻译 API 域名的跨域请求，改走宿主进程 HttpClient
    转发（无 CORS 限制），结果原样回灌成标准 Response 对象。

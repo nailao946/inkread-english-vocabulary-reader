@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 本地存储
+/* 墨阶 InkLadder — 本地存储
    词库 / 书架 → IndexedDB；偏好设置 → localStorage
    所有数据只存本机，不上传任何服务器 */
 window.IR = window.IR || {};
@@ -71,7 +71,7 @@ IR.settings = {
     ms: { apiKey: '', region: '' },
     libre: { url: '', apiKey: '' },
     proxy: { on: false, url: '' }, engine: 'auto'
-  }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
+  }, ai: { models: [], activeId: '' }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
   load() {
     try {
       const raw = localStorage.getItem('ir.settings');
@@ -80,8 +80,11 @@ IR.settings = {
         const merged = {
           ...this.data, ...saved,
           tts: { ...this.data.tts, ...(saved.tts || {}) },
-          reader: { ...this.data.reader, ...(saved.reader || {}) }
+          reader: { ...this.data.reader, ...(saved.reader || {}) },
+          ai: { ...this.data.ai, ...(saved.ai || {}) }
         };
+        if (!merged.ai || !Array.isArray(merged.ai.models)) merged.ai = { models: [], activeId: '' };
+        if (typeof merged.ai.activeId !== 'string') merged.ai.activeId = '';
         /* api 逐家深合并：老配置缺的字段（如新增区域项）用默认值补齐 */
         const api = { ...this.data.api };
         const savedApi = saved.api || {};

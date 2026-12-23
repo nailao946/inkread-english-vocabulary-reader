@@ -1,8 +1,8 @@
-/* InkRead Video — 后台 Service Worker（MV3）
+/* InkLadder Video — 后台 Service Worker（MV3）
  *
- * 职责：① 视频：识别站点 → 取播放器元数据 → 抓字幕 → 与墨读词库比对 → 产出「词汇画像」→ 缓存 + 角标。
+ * 职责：① 视频：识别站点 → 取播放器元数据 → 抓字幕 → 与墨阶词库比对 → 产出「词汇画像」→ 缓存 + 角标。
  *       ② 文章：接收内容脚本抽好的正文 → 用同一套内核分析 → 回传报告 + 阅读模式需要的逐词状态。
- *       ③ 查词：代理墨读本地服务的离线词典（/dict/<字母>.json，带 CORS），供阅读模式点词看释义。
+ *       ③ 查词：代理墨阶本地服务的离线词典（/dict/<字母>.json，带 CORS），供阅读模式点词看释义。
  * 所有跨域请求都放在这里做：扩展 Service Worker 带 host_permissions，可绕开页面 CORS。
  */
 import { api, url, fetchWithTimeout, onMessage } from '../shared/api.js';
@@ -130,6 +130,11 @@ async function ensureVocab(force) {
             link.source = 'dir';
             link.ok = true;
             done = true;
+            /* 第一次连上目录时，顺手把桌面端的翻译接口配置（settings.json → settings.api）读进来，
+               之后桌面版不用开着，插件也能直接联网翻译。 */
+            if (!s.api.importedAt) {
+              try { await importConfigFromDir(); } catch (e) { /* 没有 settings.json 也不影响词库 */ }
+            }
           }
         } catch (e) {
           link.dirError = '存档目录读取失败：' + (e && e.message || e);
@@ -146,12 +151,16 @@ async function ensureVocab(force) {
             const got = await vs.readVocabFromServer(hit.base, 3000);
             rec = await store.setVocab('local', got.label, got.entries);
             link.ok = true;
+            /* 首次连上本地服务：把墨阶 settings.json 里的翻译接口配置一次性拷进扩展 */
+            if (!s.api.importedAt) {
+              try { await pcImportApiFromBase(hit.base); } catch (e) { /* 忽略：没配 Key 也正常 */ }
+            }
           } catch (e) {
             link.error = '读取词表失败：' + (e && e.message || e);
           }
         } else {
           link.error = link.dirError
-            || '未检测到墨读本地服务，也未绑定存档目录（桌面版或 start-server 未运行）';
+            || '未检测到墨阶本地服务，也未绑定存档目录（桌面版或 start-server 未运行）';
         }
       }
     } else {
@@ -161,11 +170,14 @@ async function ensureVocab(force) {
 
   rec = rec || await store.getVocab();
   if (rec) {
+    const cachedOnly = !link.ok;
     link.source = rec.source;
     link.label = rec.label;
     link.count = rec.count;
     link.at = rec.at;
-    link.ok = link.ok || rec.source === 'file' || rec.source === 'dir';
+    /* 有缓存词表（哪怕当时来自本地服务）就能继续用：桌面版没开时不必把整页分析也停掉 */
+    link.ok = link.ok || rec.source === 'file' || rec.source === 'dir' || rec.count > 0;
+    if (cachedOnly && rec.count > 0) link.cached = true;
     if (rec.source !== 'local' && rec.source !== 'dir') { link.error = link.error || '使用已导入的词表'; }
   }
   _vocab = { map: rec ? vocabToMapCached(rec) : new Map(), rec, link, at: Date.now() };
@@ -180,7 +192,7 @@ function vocabToMapCached(rec) {
 }
 
 /* ================= 标记（词级标记 + 文本划线） =================
-   词级标记全局生效、优先于墨读词库——用户亲手标的说了算。
+   词级标记全局生效、优先于墨阶词库——用户亲手标的说了算。
    任何标记变化都会清掉文章缓存，下次分析立刻按新标记重算。 */
 let _marks = null;
 
@@ -680,7 +692,7 @@ async function dictLookup(msg) {
   if (!word) return { ok: false, error: 'empty' };
   const settings = await store.getSettings();
   const base = await getServerBase(settings);
-  if (!base) return { ok: false, error: 'no-server', message: '未检测到墨读本地服务，无法查词' };
+  if (!base) return { ok: false, error: 'no-server', message: '未检测到墨阶本地服务，无法查词' };
 
   const cands = lemmaCands(word);
   const letters = Array.from(new Set(cands.map(shardName)));
@@ -705,22 +717,23 @@ function setBadge(tabId, report, settings) {
     if (api.action.setBadgeBackgroundColor) api.action.setBadgeBackgroundColor({ tabId, color });
     api.action.setTitle({
       tabId,
-      title: 'InkRead — ' + (report && report.tokens
+      title: 'InkLadder — ' + (report && report.tokens
         ? `${(r && r.headline) || ''} · 可理解度 ${Math.round(report.coverage * 100)}%`
         : '未分析')
     });
   } catch (e) { /* 忽略：标签页可能已关闭 */ }
 }
 
-/* ================= 在线翻译（联动墨读 PC 端） =================
+/* ================= 在线翻译（扩展后台直连，不依赖桌面版） =================
  * 设计：翻译引擎逻辑在 shared/translate.js（移植自网页版 web/js/translate.js）；
- *   配置形状与墨读 settings.json 里的 settings.api 完全一致 → 可以直接把 PC 端配好的
- *   API Key 一键导入；请求统一经墨读本地服务的 /__proxy 转发（白名单已覆盖全部翻译域名），
- *   所以扩展**不需要任何新增主机权限**，也不会因 CORS 被拦。
+ *   配置形状与墨阶 settings.json 里的 settings.api 完全一致 → 绑定存档目录时自动从
+ *   该目录的 settings.json 读一次（设置页也可手动导入），Key 只存扩展自己的 storage。
+ *   请求由后台直连各翻译接口：manifest 的 host_permissions 已覆盖全部内置引擎域名，
+ *   扩展 SW 带主机权限不受 CORS 限制 —— 不需要桌面版 / 本地服务在运行。
  */
 let _pc = { at: 0, base: '', root: '' };
 
-/** 探测墨读本地服务（带 5 分钟缓存；force=true 强制重探） */
+/** 探测墨阶本地服务（带 5 分钟缓存；force=true 强制重探）—— 仅用于「目录/词库联动」的兼容路径与设置页展示 */
 async function pcServer(force) {
   if (!force && _pc.base && Date.now() - _pc.at < 5 * 60 * 1000) return _pc;
   if (!force && _pc.at && Date.now() - _pc.at < 60 * 1000) return _pc;   /* 刚探过但没探到：1 分钟内不重试 */
@@ -732,7 +745,7 @@ async function pcServer(force) {
   return _pc;
 }
 
-/** 读墨读 PC 端的 settings.json（含 storageDir 与 api 两份关键配置） */
+/** 读墨阶 PC 端的 settings.json（含 storageDir 与 api 两份关键配置） */
 async function readPcSettings(base, timeoutMs) {
   const r = await fetchWithTimeout(`${base}/__store/read?path=settings.json`, { cache: 'no-store' }, timeoutMs || 3000);
   if (!r.ok) throw new Error('读取 settings.json 失败：HTTP ' + r.status);
@@ -740,21 +753,48 @@ async function readPcSettings(base, timeoutMs) {
   return (data && data.settings) || {};
 }
 
-/** 真正执行一次翻译：按设置决定走本地转发还是直连 */
+/** 把一份 settings.api 合并进扩展设置（保留未出现的默认字段） */
+async function saveImportedApi(src) {
+  const next = await store.saveSettings({ api: { ...src, importedAt: Date.now() } });
+  return { ok: true, api: next.api, configured: tr.engineConfigured(next.api), engine: next.api.engine, importedAt: next.api.importedAt };
+}
+
+/** 从本地服务的 settings.json 导入翻译接口配置 */
+async function pcImportApiFromBase(base) {
+  const ps = await readPcSettings(base);
+  const src = (ps && ps.api) || null;
+  if (!src) return { ok: false, error: 'no-api', message: '墨阶的设置里还没有翻译接口配置（先在墨阶设置页填好 Key）' };
+  return await saveImportedApi(src);
+}
+
+/** 从已绑定的存档目录里读 settings.json，把桌面端/网页版配好的翻译接口一次性拷进扩展。
+ *  绑定目录（dirSync / 首次读词库）时自动调用；桌面版此后不必再打开。 */
+async function importConfigFromDir() {
+  const res = await fsx.dirRead('settings.json');
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      error: (res && res.error) || 'no-settings',
+      message: res && res.error === 'no-dir' ? '未绑定存档目录' : '存档目录里没有 settings.json（先在墨阶里保存一次设置即可生成）'
+    };
+  }
+  let data = null;
+  try { data = JSON.parse(res.text); } catch (e) { return { ok: false, error: 'bad-json', message: 'settings.json 不是合法 JSON' }; }
+  const src = (data && data.settings && data.settings.api) || null;
+  if (!src || typeof src !== 'object') return { ok: false, error: 'no-api', message: 'settings.json 里没有翻译接口配置（先在墨阶设置页填好 Key）' };
+  return await saveImportedApi(src);
+}
+
+/** 真正执行一次翻译：后台直连翻译接口（host_permissions 覆盖全部内置引擎），无需桌面版/本地服务 */
 async function runTranslate(q, engine) {
   const text = String(q == null ? '' : q).trim();
   if (!text) throw new Error('没有要翻译的内容');
   const s = await store.getSettings();
   if (!s.translate.enabled) throw new Error('在线翻译未开启（设置 → 翻译接口）');
-  let proxyBase = '';
-  if (s.translate.viaLocal) {
-    const pc = await pcServer(false);
-    proxyBase = pc.base || '';
-  }
   return await tr.run(text, {
     api: s.api,
     engine: engine || s.api.engine,
-    proxyBase,
+    proxyBase: '',
     root: s.link.pcRoot || '',
     fetchImpl: (u, o) => fetch(u, o)
   });
@@ -769,9 +809,9 @@ onMessage(async (msg, sender, reply) => {
       return { ok: true, v: 2 };
 
     case 'pcInfo': {
-      /* 设置页用：拿墨读 PC 端的服务地址、存档根目录、以及它有没有配翻译接口 */
+      /* 设置页用：拿墨阶 PC 端的服务地址、存档根目录、以及它有没有配翻译接口 */
       const pc = await pcServer(true);
-      if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨读」本地服务：请先打开墨读桌面版，或网页版跑 tools/serve.py' };
+      if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨阶」本地服务：请先打开墨阶桌面版，或网页版跑 tools/serve.py' };
       let ps = null, err = '';
       try { ps = await readPcSettings(pc.base); } catch (e) { err = String(e && e.message || e); }
       return {
@@ -784,28 +824,24 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'pcImportApi': {
-      /* 一键把墨读 PC 端配好的翻译接口搬过来（Key 不落磁盘，只进扩展自己的 storage） */
+      /* 一键把墨阶 PC 端配好的翻译接口搬过来（Key 不落磁盘，只进扩展自己的 storage） */
       const pc = await pcServer(true);
-      if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨读」本地服务' };
-      const ps = await readPcSettings(pc.base);
-      const src = (ps && ps.api) || null;
-      if (!src) return { ok: false, error: 'no-api', message: '墨读的设置里还没有翻译接口配置（先在墨读设置页填好 Key）' };
-      const next = await store.saveSettings({ api: { ...src, importedAt: Date.now() } });
-      return { ok: true, api: next.api, configured: tr.engineConfigured(next.api), engine: next.api.engine };
+      if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨阶」本地服务' };
+      try { return await pcImportApiFromBase(pc.base); }
+      catch (e) { return { ok: false, error: 'import-failed', message: String(e && e.message || e) }; }
     }
 
     case 'translateStatus': {
       const s = await store.getSettings();
-      const pc = await pcServer(false);
       return {
         ok: true,
         enabled: !!s.translate.enabled,
-        viaLocal: !!s.translate.viaLocal,
+        direct: true,                     /* 后台直连翻译接口，不再依赖本地服务转发 */
+        viaLocal: false,
         engine: s.api.engine,
         configured: tr.engineConfigured(s.api),
         labels: tr.ENGINE_LABELS,
         autoEngines: tr.AUTO_ENGINES,
-        proxy: !!pc.base, base: pc.base,
         importedAt: s.api.importedAt || 0
       };
     }
@@ -816,7 +852,7 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'wordStatuses': {
-      /* 批量查一批词在「墨读词库 + 用户手标」里的状态。字幕划词与正文着色共用：
+      /* 批量查一批词在「墨阶词库 + 用户手标」里的状态。字幕划词与正文着色共用：
          内容脚本把当前看到的词丢进来，只回传命中的状态对（unknown 不回传，省体积）。
          词形还原交给 text.js（articleStatuses 内部走 lemmas），页面侧只做 toLowerCase 查表。 */
       try {
@@ -950,6 +986,8 @@ onMessage(async (msg, sender, reply) => {
 
     case 'settingsChanged': {
       _vocab = { map: null, rec: null, link: null, at: 0 };
+      _pc = { at: 0, base: '', root: '' };
+      _serverBase = '';
       _marks = null;
       _articles.clear();
       const v = await ensureVocab(true);
@@ -984,10 +1022,27 @@ onMessage(async (msg, sender, reply) => {
         _vocab = { map: null, rec: null, link: null, at: 0 };
         _articles.clear();
         await ensureVocab(true);
-        return { ok: true, count: rec.count, name: got.root, label: rec.label };
+        /* 每次手动同步都顺手把目录里的 settings.json（翻译接口配置）重新读一遍 */
+        let config = null;
+        try {
+          const c = await importConfigFromDir();
+          config = c && c.ok
+            ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0 }
+            : { ok: false, message: (c && (c.message || c.error)) || '' };
+        } catch (e) { config = { ok: false, message: String(e && e.message || e) }; }
+        return { ok: true, count: rec.count, name: got.root, label: rec.label, config };
       } catch (e) {
         return { ok: false, error: String((e && e.message) || e) };
       }
+    }
+
+    case 'dirImportConfig': {
+      /* 显式从绑定的存档目录读 settings.json → 导入翻译接口配置（桌面版不必打开） */
+      try {
+        const r = await importConfigFromDir();
+        if (!r.ok) return { ok: false, error: r.error || 'failed', message: r.message || '读取失败' };
+        return { ok: true, engine: r.engine, configured: r.configured, importedAt: r.importedAt };
+      } catch (e) { return { ok: false, error: 'failed', message: String(e && e.message || e) }; }
     }
 
     case 'dirPushMarks': {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 墨读 InkRead — 常用词组索引构建（数据驱动词组识别 / 词组离线翻译）
+# 墨阶 InkLadder — 常用词组索引构建（数据驱动词组识别 / 词组离线翻译）
 #
 # 数据源：与离线词典同源的 ECDICT（tools/cache/ecdict.csv）。ECDICT 里除单词外
 # 还收录了大量「多词条目」（tear down / come up with / in spite of / of course …）。

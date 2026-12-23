@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 墨读 InkRead — M3 词典数据源下载
+# 墨阶 InkLadder — M3 词典数据源下载
 # 数据源：ECDICT（github.com/skywind3000/ECDICT，MIT 协议）
 #   - ecdict.csv：全量词表（含 word/phonetic/definition/translation/pos/... 共 13 列，UTF-8）
 # 该脚本幂等：若缓存文件已存在则跳过。

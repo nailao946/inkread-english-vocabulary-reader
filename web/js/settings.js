@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 设置页：主题 / 标注颜色 / TTS / 翻译接口 / 数据 */
+/* 墨阶 InkLadder — 设置页：主题 / 标注颜色 / TTS / 翻译接口 / 数据 */
 window.IR = window.IR || {};
 
 IR.settingsPage = {
@@ -76,6 +76,52 @@ IR.settingsPage = {
         </details>`;
     };
 
+    /* ---------- 大模型（导入 / 列表 / 弹窗） ---------- */
+    const aiCfg = (s.ai && Array.isArray(s.ai.models)) ? s.ai : (s.ai = { models: [], activeId: '' });
+    const aiProviders = (IR.ai && IR.ai.PROVIDERS) || [
+      { id: 'openai', name: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', contextWindow: 128000 },
+      { id: 'custom', name: '自定义（OpenAI 兼容）', protocol: 'openai', baseUrl: '', contextWindow: 128000 }
+    ];
+    const aiProtocols = (IR.ai && IR.ai.PROTOCOLS) || [{ id: 'openai', name: 'OpenAI 兼容（/chat/completions）' }];
+    const aiStrategies = (IR.ai && IR.ai.STRATEGIES) || [{ id: 'engaging', name: '强钩子 · 追读感（推荐）', desc: '' }];
+    const aiProviderName = id => (aiProviders.find(p => p.id === id) || { name: id || '自定义' }).name;
+    const aiStrategyName = id => (aiStrategies.find(p => p.id === id) || aiStrategies[0]).name;
+    const aiModelCard = (m, activeId) => {
+      const active = m.id === activeId;
+      return `
+        <div class="llm-card${active ? ' active' : ''}" data-ai-card="${IR.esc(m.id)}">
+          <div class="llm-card-head">
+            <b>${IR.esc(m.name || m.model || '未命名模型')}</b>
+            <span class="api-badge${active ? ' ok' : ''}">${active ? '当前使用' : '已导入'}</span>
+          </div>
+          <div class="llm-card-meta">${IR.esc(m.model || '（未填模型名）')} · ${IR.esc(aiProviderName(m.provider))} · ${IR.esc(m.protocol || 'openai')} · 上下文 ${Number(m.contextWindow || 0).toLocaleString()} tokens</div>
+          <div class="llm-card-meta">创作策略：${IR.esc(aiStrategyName(m.strategy))}</div>
+          <div class="llm-card-foot">
+            ${active ? '' : `<button class="btn btn-sm btn-primary" data-ai-set-active="${IR.esc(m.id)}">设为当前</button>`}
+            <button class="btn btn-sm" data-ai-edit="${IR.esc(m.id)}">编辑</button>
+            <button class="btn btn-sm btn-danger" data-ai-del="${IR.esc(m.id)}">删除</button>
+          </div>
+        </div>`;
+    };
+    const aiActiveId = () => {
+      const c = (s.ai && Array.isArray(s.ai.models)) ? s.ai : { models: [], activeId: '' };
+      return c.models.some(m => m.id === c.activeId) ? c.activeId : ((c.models[0] && c.models[0].id) || '');
+    };
+    const aiSelectHtml = () => {
+      const list = (s.ai && s.ai.models) || [];
+      const act = aiActiveId();
+      if (!list.length) return '<option value="">（还没有导入模型）</option>';
+      return list.map(m => `<option value="${IR.esc(m.id)}"${m.id === act ? ' selected' : ''}>${IR.esc(m.name || m.model)}（${IR.esc(m.model)}）</option>`).join('');
+    };
+    const aiListHtml = () => {
+      const list = (s.ai && s.ai.models) || [];
+      const act = aiActiveId();
+      if (!list.length) {
+        return '<div class="llm-empty">还没有导入大模型。点右上角「＋ 导入大模型」填写显示名称、服务商、Base URL、API Key，模型列表可一键获取；上下文窗口和创作策略已预设好，直接保存即可使用。</div>';
+      }
+      return list.map(m => aiModelCard(m, act)).join('');
+    };
+
     mountEl.innerHTML = `
       <div class="settings-layout">
       <nav class="settings-tabs" data-tabs title="点击跳转到对应设置">
@@ -83,6 +129,7 @@ IR.settingsPage = {
         <button data-tab="colors">标注三色</button>
         <button data-tab="tts">发音</button>
         <button data-tab="translate">翻译接口</button>
+        <button data-tab="llm">大模型</button>
         <button data-tab="storage">存储与存档</button>
         <button data-tab="data">数据与配置</button>
       </nav>
@@ -290,11 +337,26 @@ IR.settingsPage = {
         </details>
       </div>
 
+      <div class="panel settings-section" data-sec="llm">
+        <h3>大模型</h3>
+        <p class="settings-note">导入你自己的大模型：阅读器段落末尾的「AI」翻译、「找书 → AI 找书」和「AI 生成书」都会调用这里选中的模型。API Key 只保存在本机。</p>
+        <div class="llm-toolbar">
+          <div class="settings-row">
+            <label>当前使用模型</label>
+            <select class="input" data-ai-active style="flex:1;min-width:220px">${aiSelectHtml()}</select>
+            <button class="btn btn-primary" data-ai-add>＋ 导入大模型</button>
+          </div>
+        </div>
+        <div class="llm-list" data-ai-list>${aiListHtml()}</div>
+        <p class="settings-note">内置服务商：OpenAI / DeepSeek / 阿里云百炼 / 火山方舟 / Kimi / 智谱 GLM / 硅基流动 / OpenRouter / Anthropic Claude / Google Gemini / Ollama / LM Studio / 自定义。
+        调用协议、上下文窗口、创作策略都已预设；「模型」输入框右侧的 ⟳ 可自动获取模型列表。</p>
+      </div>
+
       <div class="panel settings-section" data-sec="storage">
         <h3>存储与存档</h3>
         <div class="settings-row">
           <label>存档目录</label>
-          <input class="input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="留空 = 默认（我的文档\\InkRead）" style="flex:1;min-width:280px">
+          <input class="input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="留空 = 默认（我的文档\\InkLadder）" style="flex:1;min-width:280px">
           <button class="btn btn-sm btn-primary" data-store-save>保存路径</button>
           <button class="btn btn-sm" data-store-open>打开文件夹</button>
         </div>
@@ -569,6 +631,183 @@ IR.settingsPage = {
       IR.settings.save();
     });
 
+    /* ---------- 大模型：导入 / 编辑弹窗 / 当前模型切换 ---------- */
+    const aiSelEl = IR.$('[data-ai-active]', mountEl);
+    const aiListEl = IR.$('[data-ai-list]', mountEl);
+    const syncAiUI = () => {
+      if (aiSelEl) aiSelEl.innerHTML = aiSelectHtml();
+      if (aiListEl) aiListEl.innerHTML = aiListHtml();
+    };
+    const openAiDialog = existing => {
+      const m = existing || {
+        name: '', provider: aiProviders[0].id, protocol: aiProviders[0].protocol || 'openai',
+        baseUrl: aiProviders[0].baseUrl || '', apiKey: '', model: '',
+        contextWindow: aiProviders[0].contextWindow || 128000, strategy: 'engaging'
+      };
+      const provOpts = aiProviders.map(p => `<option value="${p.id}"${p.id === m.provider ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
+      const protoOpts = aiProtocols.map(p => `<option value="${p.id}"${p.id === m.protocol ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
+      const stratOpts = aiStrategies.map(p => `<option value="${p.id}"${p.id === (m.strategy || 'engaging') ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
+      const ctxPresets = (IR.ai && IR.ai.CONTEXT_PRESETS) || [8192, 16384, 32768, 65536, 128000, 200000, 1000000];
+      const ctxOpts = ctxPresets.map(n => `<option value="${n}">${n >= 1000000 ? (n / 1000000) + 'M' : (n / 1024) + 'K'}</option>`).join('');
+      const initProv = aiProviders.find(p => p.id === m.provider) || aiProviders[0];
+      const initStrat = aiStrategies.find(p => p.id === (m.strategy || 'engaging')) || aiStrategies[0];
+      IR.modal.open(`
+        <div class="llm-dialog">
+          <h3 style="margin-top:0">${existing ? '编辑大模型' : '导入大模型'}</h3>
+          <p class="settings-note" style="margin-top:.2rem">服务商、调用协议、上下文窗口和创作策略都已内置预设；填好显示名称、Base URL、API Key 与模型名即可。模型名右侧的 ⟳ 可自动获取模型列表。</p>
+          <div class="bd-row"><span>显示名称</span><input class="input" data-ai-f="name" value="${IR.esc(m.name || '')}" placeholder="例如：DeepSeek 主力模型" style="flex:1"></div>
+          <div class="bd-row"><span>服务商</span><select class="input" data-ai-f="provider" style="flex:1">${provOpts}</select></div>
+          <div class="settings-note" data-ai-prov-hint style="margin:-.1rem 0 .45rem 5.3rem">${IR.esc(initProv.hint || '')}</div>
+          <div class="bd-row"><span>调用协议</span><select class="input" data-ai-f="protocol" style="flex:1">${protoOpts}</select></div>
+          <div class="bd-row"><span>Base URL</span><input class="input" data-ai-f="baseUrl" value="${IR.esc(m.baseUrl || '')}" placeholder="https://api.openai.com/v1" style="flex:1"></div>
+          <div class="bd-row"><span>API Key</span><div class="pw-box"><input class="input" type="password" data-ai-f="apiKey" value="${IR.esc(m.apiKey || '')}" placeholder="sk-…"><button type="button" class="btn btn-sm pw-eye" data-ai-eye>显示</button></div></div>
+          <div class="bd-row" style="align-items:flex-start"><span style="padding-top:.4rem">模型</span>
+            <div class="model-field">
+              <div class="model-box">
+                <input class="input" data-ai-f="model" list="aiModelList" value="${IR.esc(m.model || '')}" placeholder="点右侧 ⟳ 获取，或手动填写模型名">
+                <button type="button" class="btn model-refresh" data-ai-refresh title="获取模型列表" aria-label="获取模型列表">⟳</button>
+              </div>
+              <datalist id="aiModelList"></datalist>
+              <select class="input select-sm model-pick" data-ai-model-pick hidden></select>
+              <div class="api-status" data-ai-model-status>模型输入框右侧 ⟳ 可自动获取列表</div>
+            </div>
+          </div>
+          <div class="bd-row"><span>上下文窗口</span><input class="input" type="number" min="1024" step="1024" data-ai-f="contextWindow" list="aiCtxList" value="${Number(m.contextWindow || 128000)}" style="width:150px"><span class="settings-note" style="margin:0">tokens（预设：8K / 16K / 32K / 64K / 128K / 200K / 1M）</span></div>
+          <datalist id="aiCtxList">${ctxOpts}</datalist>
+          <div class="bd-row"><span>创作策略</span><select class="input" data-ai-f="strategy" style="flex:1">${stratOpts}</select></div>
+          <div class="settings-note" data-ai-strategy-hint>${IR.esc(initStrat.desc || '')}</div>
+          <div class="api-status" data-ai-test-status></div>
+          <div class="modal-foot">
+            <button class="btn btn-sm" data-ai-test>测试连接</button>
+            <button class="btn btn-primary" data-ai-save>保存</button>
+            <button class="btn btn-ghost" data-ai-cancel>取消</button>
+          </div>
+        </div>`, box => {
+        const field = f => IR.$(`[data-ai-f="${f}"]`, box);
+        const val = f => (field(f) ? field(f).value.trim() : '');
+        const collectForm = () => ({
+          name: val('name'), provider: val('provider'), protocol: val('protocol'), baseUrl: val('baseUrl'),
+          apiKey: val('apiKey'), model: val('model'),
+          contextWindow: parseInt(val('contextWindow'), 10) || 128000, strategy: val('strategy')
+        });
+        const setModelStatus = (cls, text) => {
+          const el = IR.$('[data-ai-model-status]', box);
+          if (el) { el.className = 'api-status' + (cls ? ' ' + cls : ''); el.textContent = text; }
+        };
+        const setTestStatus = (cls, text) => {
+          const el = IR.$('[data-ai-test-status]', box);
+          if (el) { el.className = 'api-status' + (cls ? ' ' + cls : ''); el.textContent = text; }
+        };
+        const provHint = IR.$('[data-ai-prov-hint]', box);
+        field('provider').addEventListener('change', () => {
+          const p = aiProviders.find(x => x.id === field('provider').value) || aiProviders[0];
+          if (provHint) provHint.textContent = p.hint || '';
+          if (p.protocol) field('protocol').value = p.protocol;
+          if (p.baseUrl) field('baseUrl').value = p.baseUrl;
+          if (p.contextWindow) field('contextWindow').value = p.contextWindow;
+          setModelStatus('', '模型输入框右侧 ⟳ 可自动获取列表');
+        });
+        const stratHint = IR.$('[data-ai-strategy-hint]', box);
+        field('strategy').addEventListener('change', () => {
+          const st = aiStrategies.find(x => x.id === field('strategy').value) || aiStrategies[0];
+          if (stratHint) stratHint.textContent = st.desc || '';
+        });
+        IR.$('[data-ai-eye]', box).addEventListener('click', () => {
+          const inp = field('apiKey');
+          const show = inp.type === 'password';
+          inp.type = show ? 'text' : 'password';
+          IR.$('[data-ai-eye]', box).textContent = show ? '隐藏' : '显示';
+        });
+        const refreshBtn = IR.$('[data-ai-refresh]', box);
+        refreshBtn.addEventListener('click', async () => {
+          const f = collectForm();
+          if (!f.baseUrl) return IR.toast('先填写 Base URL', 'err');
+          if (!IR.ai) return IR.toast('AI 模块未加载', 'err');
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = '…';
+          setModelStatus('', '正在获取模型列表…');
+          try {
+            const list = await IR.ai.listModels(f);
+            const dl = IR.$('#aiModelList', box);
+            if (dl) dl.innerHTML = list.map(id => `<option value="${IR.esc(id)}"></option>`).join('');
+            const sel = IR.$('[data-ai-model-pick]', box);
+            if (sel) {
+              sel.innerHTML = '<option value="">从获取到的列表选择模型…</option>' +
+                list.map(id => `<option value="${IR.esc(id)}">${IR.esc(id)}</option>`).join('');
+              sel.hidden = false;
+              const inp = field('model');
+              if (!inp.value.trim() && list.length) inp.value = list[0];
+              sel.value = list.indexOf(inp.value.trim()) >= 0 ? inp.value.trim() : '';
+            }
+            setModelStatus('ok', `已获取 ${list.length} 个模型，可在下拉里选择，或直接保留当前输入`);
+          } catch (err) {
+            setModelStatus('err', err.message || String(err));
+          } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = '⟳';
+          }
+        });
+        const modelPick = IR.$('[data-ai-model-pick]', box);
+        if (modelPick) modelPick.addEventListener('change', () => {
+          if (modelPick.value) field('model').value = modelPick.value;
+        });
+        const testBtn = IR.$('[data-ai-test]', box);
+        testBtn.addEventListener('click', async () => {
+          const f = collectForm();
+          if (!f.baseUrl || !f.model) return IR.toast('先填写 Base URL 和模型名', 'err');
+          if (!IR.ai) return IR.toast('AI 模块未加载', 'err');
+          testBtn.disabled = true;
+          setTestStatus('', '测试连接中…');
+          try {
+            const r = await IR.ai.test(f);
+            setTestStatus('ok', '连接成功 ✓ 模型回复：' + String(r.reply || '').slice(0, 60));
+          } catch (err) {
+            setTestStatus('err', '测试失败：' + (err.message || err));
+          } finally { testBtn.disabled = false; }
+        });
+        IR.$('[data-ai-cancel]', box).addEventListener('click', () => IR.modal.close());
+        IR.$('[data-ai-save]', box).addEventListener('click', () => {
+          const f = collectForm();
+          if (!f.baseUrl) return IR.toast('请填写 Base URL', 'err');
+          if (!f.model) return IR.toast('请填写模型名（可点右侧 ⟳ 获取）', 'err');
+          if (!f.name) f.name = f.model;
+          if (!IR.ai) return IR.toast('AI 模块未加载', 'err');
+          if (existing) IR.ai.update(existing.id, f); else IR.ai.add(f);
+          IR.modal.close();
+          syncAiUI();
+          IR.toast(existing ? '大模型配置已更新' : '大模型已导入', 'ok');
+        });
+      });
+    };
+    if (IR.$('[data-ai-add]', mountEl)) IR.$('[data-ai-add]', mountEl).addEventListener('click', () => openAiDialog(null));
+    if (aiSelEl) aiSelEl.addEventListener('change', () => {
+      if (!aiSelEl.value || !IR.ai) return;
+      IR.ai.setActive(aiSelEl.value);
+      syncAiUI();
+      if (IR.toast) IR.toast('已切换当前大模型：' + (IR.ai.active() ? IR.ai.label(IR.ai.active()) : ''), 'ok');
+    });
+    if (aiListEl) aiListEl.addEventListener('click', e => {
+      const activeBtn = e.target.closest('[data-ai-set-active]');
+      const editBtn = e.target.closest('[data-ai-edit]');
+      const delBtn = e.target.closest('[data-ai-del]');
+      if (!IR.ai) return;
+      if (activeBtn) {
+        IR.ai.setActive(activeBtn.dataset.aiSetActive);
+        syncAiUI();
+        IR.toast('已设为当前大模型', 'ok');
+      } else if (editBtn) {
+        const model = IR.ai.get(editBtn.dataset.aiEdit);
+        if (model) openAiDialog(model);
+      } else if (delBtn) {
+        const model = IR.ai.get(delBtn.dataset.aiDel);
+        if (!model) return;
+        if (!confirm('删除大模型「' + (model.name || model.model) + '」？')) return;
+        IR.ai.remove(model.id);
+        syncAiUI();
+        IR.toast('已删除', 'ok');
+      }
+    });
+
     /* ---------- 存储与存档 ---------- */
     const storeStatus = (cls, text) => {
       const el = IR.$('[data-store-status]', mountEl);
@@ -625,7 +864,7 @@ IR.settingsPage = {
     });
     IR.$('[data-store-reveal]', mountEl).addEventListener('click', async () => {
       const ok = await IR.filestore.probe();
-      const dir = (ok && IR.filestore.root) || '(默认：我的文档\\InkRead)';
+      const dir = (ok && IR.filestore.root) || '(默认：我的文档\\InkLadder)';
       IR.modal.open(`
         <h3 style="margin-top:0">存档说明</h3>
         <p style="font-size:.86rem;line-height:1.8">目录：<code>${IR.esc(dir)}</code></p>
@@ -636,7 +875,7 @@ IR.settingsPage = {
           <li><code>settings.json</code> —— 全部设置 + 翻译接口 Key（换端复制这个文件即可）</li>
         </ul>
         <p style="font-size:.86rem;line-height:1.8"><b>三端共用一个 vocab.json</b>：桌面版、网页版、以及
-        「墨读」浏览器扩展都读写这个文件。扩展里绑定同一个存档目录后，任一端改的词，另一端重开或点
+        「墨阶」浏览器扩展都读写这个文件。扩展里绑定同一个存档目录后，任一端改的词，另一端重开或点
         「并入磁盘词库」即生效——不需要额外同步服务。</p>
         <p style="font-size:.82rem;color:var(--text-3)">自动存档时机：点词标记状态、批量操作、导入书籍、修改设置时；
         另外程序退出前会补存一次。</p>

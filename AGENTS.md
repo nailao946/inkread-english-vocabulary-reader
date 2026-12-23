@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| GitHub 仓库 | https://github.com/nailao946/inkread-english-vocabulary-reader （原名 `InkRead`，已改名，旧链接会自动跳转） |
+| GitHub 仓库 | https://github.com/nailao946/inkread-english-vocabulary-reader （仓库名保留原样；软件已由“墨读 InkRead”更名为“墨阶 InkLadder”，旧链接会自动跳转） |
 | 默认分支 | `main` |
 | 本机目录 | `C:\Users\admin\Desktop\READ`（就是本目录，已初始化 git） |
 | remote | `origin` → `https://github.com/nailao946/inkread-english-vocabulary-reader.git` |
@@ -28,7 +28,7 @@ git push origin main
 
 ## 项目速览
 
-墨读 InkRead —— 本地优先的英语精读 / 生词量分析工具：按自己的词汇量给文章每个词着色（生词红 / 在学蓝 / 已学黑），点词查词、本地 TTS、词库/书架/阅读器（EPUB / MOBI / TXT / PDF）。
+墨阶 InkLadder —— 本地优先的英语精读 / 生词量分析工具：按自己的词汇量给文章每个词着色（生词红 / 在学蓝 / 已学黑），点词查词、本地 TTS、词库/书架/阅读器（EPUB / MOBI / TXT / PDF）。
 
 - `web/`：Web 版（纯 HTML/CSS/JS，浏览器直接用，手机电脑通用；`web/tests/` 有测试，`web/tools/` 有词典/词频等工具脚本）
 - `wpf/`：WPF 桌面版（WPF + WebView2 壳；`wpf/bin`、`wpf/obj` 不入库，见下）

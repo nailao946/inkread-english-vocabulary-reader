@@ -15,6 +15,7 @@ import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { iconShade } from './icon-art.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = resolve(ROOT, 'store');
@@ -79,26 +80,13 @@ const inTriangle = (px, py, ax, ay, bx, by, cx, cy) => {
 };
 
 /* ---------- 品牌色 ---------- */
-const GOLD_A = [247, 201, 72];    // #f7c948
-const GOLD_B = [194, 65, 12];     // #c2410c
-const INK = [26, 20, 7];          // #1a1407
 const BG_TOP = [18, 20, 26];      // #12141a
 const BG_BOT = [27, 31, 39];      // #1b1f27
 /* 词性状态色（与扩展面板里的生词/在学/已学一致） */
 const C_NEW = [214, 69, 69], C_LEARN = [59, 130, 246], C_KNOWN = [46, 158, 107], C_WARN = [217, 138, 25];
 
-/* ============ 图标本身（坐标归一化，来自 gen-icons.mjs） ============ */
-function iconShade(x, y) {
-  if (!inRoundRect(x, y, 0.045, 0.045, 0.955, 0.955, 0.22)) return [0, 0, 0, 0];
-  const t = clamp01(x * 0.55 + y * 0.75);
-  let col = mix(GOLD_A, GOLD_B, t);
-  const hl = Math.max(0, 1 - Math.hypot(x - 0.2, y - 0.16) / 0.55);
-  col = mix(col, [255, 236, 170], hl * 0.35);
-  const A = 255;
-  if (inTriangle(x, y, 0.40, 0.30, 0.40, 0.66, 0.71, 0.48)) return [...mix(INK, col, 0.04), A];
-  if (inRoundRect(x, y, 0.27, 0.745, 0.73, 0.825, 0.04)) return [...mix(INK, col, 0.04), A];
-  return [...col, A];
-}
+/* ============ 图标本身 ============ */
+/* 统一由 icon-art.mjs 绘制（与扩展图标 gen-icons.mjs 同源） */
 
 /* ============ 宣传图配色（深墨底 + 金色光晕 + 装饰件） ============ */
 /**

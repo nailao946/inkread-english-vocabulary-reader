@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 阅读器
+/* 墨阶 InkLadder — 阅读器
    书架（封面/信息）+ 电子书导入 + 三色着色 + 点词弹窗
    M2.5：blocks 渲染（含图片）/ 目录 / 翻页·滚动模式 / 全文朗读 / 划词翻译 / 生词清单 */
 window.IR = window.IR || {};
@@ -538,24 +538,50 @@ IR.reader = {
     s.finder = s.finder || { custom: '', last: 'gutenberg' };
     const opts = R.FIND_SOURCES.map(x =>
       `<option value="${x.id}"${s.finder.last === x.id ? ' selected' : ''}>${x.name}</option>`).join('');
+    const curAi = (IR.ai && typeof IR.ai.active === 'function') ? IR.ai.active() : null;
     IR.modal.open(`
       <h3 style="margin-top:0">🔍 找书</h3>
-      <div class="bd-row"><span>书名 / 作者</span>
-        <input class="input" data-fq placeholder="例如：Boundless Salvatore" style="flex:1">
+      <div class="find-tabs">
+        <button type="button" class="find-tab active" data-ftab="site">站点搜索</button>
+        <button type="button" class="find-tab" data-ftab="ai">✨ AI 找书</button>
       </div>
-      <div class="bd-row"><span>搜索源</span>
-        <select class="input select-sm" data-fsrc>${opts}</select>
+      <div data-fpane="site">
+        <div class="bd-row"><span>书名 / 作者</span>
+          <input class="input" data-fq placeholder="例如：Boundless Salvatore" style="flex:1">
+        </div>
+        <div class="bd-row"><span>搜索源</span>
+          <select class="input select-sm" data-fsrc>${opts}</select>
+        </div>
+        <div class="bd-row" data-fcustom hidden><span>URL 模板</span>
+          <input class="input" data-furl value="${IR.esc(s.finder.custom || '')}" placeholder="https://站点/search?q={q}" style="flex:1">
+        </div>
+        <p class="settings-note">会直接用<b>系统默认浏览器</b>打开该站点的搜索结果页，找到后下载文件再拖进书架导入。
+        下载电子书请遵守当地法律与版权：内置的都是公版书/图书信息站点；
+        其他来源（如影子图书馆）分发的是未经授权的副本，没有内置为默认源——可在「自定义搜索源」里填任意站点地址（用 <code>{q}</code> 代表关键词）。</p>
+        <div class="modal-foot">
+          <button class="btn btn-primary" data-fgo>搜索并打开</button>
+          <button class="btn btn-ghost" data-fcancel>取消</button>
+        </div>
       </div>
-      <div class="bd-row" data-fcustom hidden><span>URL 模板</span>
-        <input class="input" data-furl value="${IR.esc(s.finder.custom || '')}" placeholder="https://站点/search?q={q}" style="flex:1">
-      </div>
-      <p class="settings-note">会直接用<b>系统默认浏览器</b>打开该站点的搜索结果页，找到后下载文件再拖进书架导入。
-      下载电子书请遵守当地法律与版权：内置的都是公版书/图书信息站点；
-      其他来源（如影子图书馆）分发的是未经授权的副本，没有内置为默认源——可在「自定义搜索源」里填任意站点地址（用 <code>{q}</code> 代表关键词）。</p>
-      <div class="modal-foot">
-        <button class="btn btn-primary" data-fgo>搜索并打开</button>
-        <button class="btn btn-ghost" data-fcancel>取消</button>
+      <div data-fpane="ai" hidden>
+        <p class="settings-note">AI 会读取你词库里的<b>已学 / 在学 / 生词本</b>词汇，按 <b>i+1（可理解度 95%–98%）</b>推荐下一本真实存在、能让你进步的英文书；提示词与公版书检索工具（Project Gutenberg / Open Library）都已内置，无需配置 MCP。</p>
+        <div class="bd-row"><span>想看的题材</span>
+          <input class="input" data-af-genre placeholder="可留空，如：科幻 / 悬疑 / 短篇经典" style="flex:1">
+        </div>
+        <div class="bd-row"><span>推荐数量</span>
+          <select class="input select-sm" data-af-count style="width:110px">
+            <option value="3">3 本</option><option value="5" selected>5 本</option><option value="8">8 本</option>
+          </select>
+          <span class="settings-note" style="margin:0 0 0 auto">当前模型：<b data-af-model>${curAi ? IR.esc(IR.ai.label(curAi)) : '未导入'}</b></span>
+        </div>
+        ${curAi ? '' : '<p class="settings-note ai-warn">还没有导入大模型：请先到「设置 → 大模型」导入并选中模型，再回来 AI 找书。</p>'}
+        <div class="modal-foot" style="margin-top:.5rem;justify-content:flex-start">
+          <button class="btn btn-primary" data-af-go ${curAi ? '' : 'disabled'}>✨ AI 推荐下一本书</button>
+        </div>
+        <div class="api-status" data-af-status></div>
+        <div class="ai-rec-list" data-af-results></div>
       </div>`, box => {
+      /* ---- 站点搜索（原有功能） ---- */
       const srcSel = IR.$('[data-fsrc]', box);
       const customRow = IR.$('[data-fcustom]', box);
       const syncSrc = () => {
@@ -583,6 +609,101 @@ IR.reader = {
       };
       IR.$('[data-fgo]', box).addEventListener('click', go);
       IR.$('[data-fq]', box).addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+
+      /* ---- 标签切换：站点搜索 / AI 找书 ---- */
+      IR.$$('[data-ftab]', box).forEach(tab => tab.addEventListener('click', () => {
+        IR.$$('[data-ftab]', box).forEach(t => t.classList.toggle('active', t === tab));
+        IR.$$('[data-fpane]', box).forEach(p => { p.hidden = p.dataset.fpane !== tab.dataset.ftab; });
+      }));
+
+      /* ---- AI 找书 ---- */
+      const resultsEl = IR.$('[data-af-results]', box);
+      const statusEl = IR.$('[data-af-status]', box);
+      const setAfStatus = (cls, text) => {
+        statusEl.className = 'api-status' + (cls ? ' ' + cls : '');
+        statusEl.textContent = text || '';
+      };
+      let recs = [];
+      const recCardHtml = (r, i) => {
+        const badges = [];
+        if (r._checking) badges.push('<span class="ai-rec-badge">正在核验公版资源…</span>');
+        if (r.gutenberg) badges.push(`<span class="ai-rec-badge ok">Gutenberg #${r.gutenberg.id} · 可免费获取</span>`);
+        if (r.openLibrary) badges.push('<span class="ai-rec-badge">Open Library 收录</span>');
+        if (r._checked && !r.gutenberg && !r.openLibrary) badges.push('<span class="ai-rec-badge">未匹配到公版资源</span>');
+        const tags = (r.tags || []).map(t => `<span class="ai-rec-tag">${IR.esc(t)}</span>`).join('');
+        let foot = '';
+        if (r._importing) foot += '<button class="btn btn-sm" disabled>正在下载并导入…</button>';
+        else if (r._imported) foot += '<span class="api-status ok">已导入书架 ✓</span>';
+        else if (r.gutenberg) foot += `<button class="btn btn-sm btn-primary" data-rec-import="${i}">导入公版书到书架</button>`;
+        foot += `<button class="btn btn-sm" data-rec-open="${i}">在浏览器搜索</button>`;
+        return `<div class="ai-rec-card" data-rec-i="${i}">
+          <div class="ai-rec-head"><b>${IR.esc(r.title)}</b>
+            <span class="ai-rec-level">${IR.esc(r.level || '')}${r.fit ? ' · 可理解度 ' + IR.esc(r.fit) : ''}</span></div>
+          <div class="ai-rec-meta">${IR.esc(r.author || '未知作者')}${r.year ? ' · ' + IR.esc(r.year) : ''}</div>
+          ${tags ? `<div class="ai-rec-tags">${tags}</div>` : ''}
+          <p class="ai-rec-reason">${IR.esc(r.reason || '')}</p>
+          <div class="ai-rec-badges">${badges.join('')}</div>
+          <div class="ai-rec-foot">${foot}</div>
+        </div>`;
+      };
+      const renderRecs = () => { resultsEl.innerHTML = recs.map(recCardHtml).join(''); };
+      resultsEl.addEventListener('click', async e => {
+        const imp = e.target.closest('[data-rec-import]');
+        const open = e.target.closest('[data-rec-open]');
+        if (imp) {
+          const i = +imp.dataset.recImport, r = recs[i];
+          if (!r || !r.gutenberg || r._importing) return;
+          r._importing = true; renderRecs();
+          try {
+            const book = await IR.ai.importGutenberg(r.gutenberg, r);
+            r._importing = false; r._imported = true; renderRecs();
+            IR.toast(`《${book.title}》已导入书架`, 'ok');
+            await R.initShelf();
+            IR.modal.close();
+            R.openBook(book.id);
+          } catch (err) {
+            r._importing = false; renderRecs();
+            setAfStatus('err', '导入失败：' + (err.message || err));
+          }
+        } else if (open) {
+          const r = recs[+open.dataset.recOpen];
+          if (!r) return;
+          const url = (r.gutenberg && r.gutenberg.url) || (r.openLibrary && r.openLibrary.url) ||
+            ('https://www.gutenberg.org/ebooks/search/?query=' + encodeURIComponent(r.searchQuery || r.title));
+          try { window.open(url, '_blank'); } catch (err) { IR.toast('打开失败：' + err.message, 'err'); }
+        }
+      });
+      const goAi = IR.$('[data-af-go]', box);
+      if (goAi) goAi.addEventListener('click', async () => {
+        if (!IR.ai || !IR.ai.active()) return IR.toast('请先在 设置 → 大模型 导入模型', 'err');
+        const genre = IR.$('[data-af-genre]', box).value.trim();
+        const count = parseInt(IR.$('[data-af-count]', box).value, 10) || 5;
+        goAi.disabled = true;
+        goAi.textContent = 'AI 正在选书…';
+        resultsEl.innerHTML = '';
+        setAfStatus('', '正在结合你的词库分析并推荐…');
+        try {
+          recs = await IR.ai.recommendBooks({ genre, count });
+          recs.forEach(r => { r._checking = true; });
+          renderRecs();
+          setAfStatus('ok', `已推荐 ${recs.length} 本，正在核验公版书可获取性…`);
+          await Promise.all(recs.map(async r => {
+            try {
+              const hit = await IR.ai.lookupBook(r);
+              r.gutenberg = hit.gutenberg; r.openLibrary = hit.openLibrary;
+            } catch (err) { /* 忽略单个核验失败 */ }
+            r._checking = false; r._checked = true;
+          }));
+          if (!box.isConnected) return;
+          renderRecs();
+          setAfStatus('ok', `已推荐 ${recs.length} 本 · 有公版版本的可以直接「导入公版书到书架」开始读`);
+        } catch (err) {
+          setAfStatus('err', err.message || String(err));
+        } finally {
+          goAi.disabled = false;
+          goAi.textContent = '✨ AI 推荐下一本书';
+        }
+      });
       IR.$('[data-fq]', box).focus();
     });
   },
@@ -638,9 +759,129 @@ IR.reader = {
     this.openBook('demo');
   },
 
+  /* ---------- ✨ AI 生成书 ---------- */
+  openAiBookDialog() {
+    const R = this;
+    const curAi = (IR.ai && typeof IR.ai.active === 'function') ? IR.ai.active() : null;
+    const genreList = ['奇幻', '科幻', '悬疑推理', '冒险', '成长', '爱情', '惊悚', '幽默', '历史', '日常治愈'];
+    IR.modal.open(`
+      <h3 style="margin-top:0">✨ AI 生成书</h3>
+      <p class="settings-note">填好想看的类型、题材、想法大纲和篇幅，AI 会按你的词汇水平分章写一本原创英文书，完成后自动加入书架。提示词、分级难度和「强钩子 · 追读感」创作策略都已内置。当前模型：<b data-aib-model>${curAi ? IR.esc(IR.ai.label(curAi)) : '未导入'}</b>${curAi ? '' : '（请先到「设置 → 大模型」导入）'}</p>
+      <div class="bd-row"><span>类型</span>
+        <input class="input" data-aib-genre list="aibGenreList" placeholder="如：科幻 / 悬疑 / 奇幻冒险" style="flex:1">
+        <datalist id="aibGenreList">${genreList.map(g => `<option value="${g}"></option>`).join('')}</datalist>
+      </div>
+      <div class="bd-row"><span>题材 / 设定</span><input class="input" data-aib-theme placeholder="如：时间循环、旧书店、太空学院、海边小镇…" style="flex:1"></div>
+      <div class="bd-row" style="align-items:flex-start"><span style="padding-top:.4rem">想法 / 大纲</span>
+        <textarea class="input import-area" data-aib-outline style="min-height:96px" placeholder="可选：写下你想要的剧情走向、主角设定、想要的结尾或任何脑洞…"></textarea>
+      </div>
+      <div class="bd-row"><span>目标字数</span>
+        <input class="input" type="number" data-aib-words min="600" max="80000" step="100" value="3000" style="width:110px">
+        <span class="aib-chips">
+          <button type="button" class="btn btn-sm" data-aib-chip="1500">1500</button>
+          <button type="button" class="btn btn-sm" data-aib-chip="3000">3000</button>
+          <button type="button" class="btn btn-sm" data-aib-chip="6000">6000</button>
+          <button type="button" class="btn btn-sm" data-aib-chip="12000">12000</button>
+        </span>
+        <span class="settings-note" style="margin:0">英文词</span>
+      </div>
+      <div class="bd-row"><span>章节数</span>
+        <select class="input select-sm" data-aib-chapters style="width:150px">
+          <option value="0">自动（按字数）</option>
+          <option value="3">3 章</option><option value="5">5 章</option><option value="8">8 章</option>
+          <option value="10">10 章</option><option value="12">12 章</option><option value="16">16 章</option><option value="20">20 章</option>
+        </select>
+        <span class="settings-note" style="margin:0">自动时约每 700 词一章</span>
+      </div>
+      <div class="bd-row"><span>难度</span>
+        <select class="input" data-aib-difficulty style="flex:1">
+          <option value="auto" selected>自动匹配我的词库（i+1，推荐）</option>
+          <option value="ideal">适中：i+1（95%–98% 可理解）</option>
+          <option value="easy">偏易（≥98% 可理解）</option>
+          <option value="challenge">略有挑战（90%–95% 可理解）</option>
+        </select>
+      </div>
+      <div class="aib-progress" data-aib-progress hidden>
+        <div class="aib-bar"><i data-aib-bar style="width:4%"></i></div>
+        <div class="api-status" data-aib-stage>准备中…</div>
+      </div>
+      <div class="api-status" data-aib-status></div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" data-aib-go ${curAi ? '' : 'disabled'}>开始生成</button>
+        <button class="btn btn-ghost" data-aib-cancel>取消</button>
+      </div>`, box => {
+      let job = null;
+      const statusEl = IR.$('[data-aib-status]', box);
+      const setStatus = (cls, text) => {
+        statusEl.className = 'api-status' + (cls ? ' ' + cls : '');
+        statusEl.textContent = text || '';
+      };
+      IR.$$('[data-aib-chip]', box).forEach(chip => chip.addEventListener('click', () => {
+        IR.$('[data-aib-words]', box).value = chip.dataset.aibChip;
+      }));
+      const cancelBtn = IR.$('[data-aib-cancel]', box);
+      cancelBtn.addEventListener('click', () => {
+        if (job) { job.cancelled = true; IR.modal.close(); IR.toast('已取消生成'); return; }
+        IR.modal.close();
+      });
+      const goBtn = IR.$('[data-aib-go]', box);
+      goBtn.addEventListener('click', async () => {
+        if (!IR.ai || !IR.ai.active()) return IR.toast('请先在「设置 → 大模型」导入模型', 'err');
+        if (job) return;
+        const words = parseInt(IR.$('[data-aib-words]', box).value, 10) || 3000;
+        if (words < 600 || words > 80000) return IR.toast('目标字数请填 600–80000 之间', 'err');
+        const spec = {
+          genre: IR.$('[data-aib-genre]', box).value.trim(),
+          theme: IR.$('[data-aib-theme]', box).value.trim(),
+          outline: IR.$('[data-aib-outline]', box).value.trim(),
+          words,
+          chapters: parseInt(IR.$('[data-aib-chapters]', box).value, 10) || 0,
+          difficulty: IR.$('[data-aib-difficulty]', box).value || 'auto'
+        };
+        job = { cancelled: false };
+        IR.$$('input,select,textarea,button', box).forEach(el => { if (el !== cancelBtn) el.disabled = true; });
+        cancelBtn.textContent = '取消生成';
+        IR.$('[data-aib-progress]', box).hidden = false;
+        setStatus('', '');
+        const bar = IR.$('[data-aib-bar]', box);
+        const stage = IR.$('[data-aib-stage]', box);
+        const onProgress = p => {
+          if (!box.isConnected) return;
+          let pct = 5;
+          if (p.stage === 'writing') pct = 10 + (p.total ? (p.current / p.total) * 85 : 0);
+          else if (p.stage === 'done') pct = 100;
+          bar.style.width = Math.max(4, Math.min(100, Math.round(pct))) + '%';
+          stage.textContent = (p.extra || '') + (p.stage === 'writing' && p.total ? `（${p.current}/${p.total}）` : '');
+        };
+        try {
+          const book = await IR.ai.generateBook(spec, {
+            isCancelled: () => job && job.cancelled,
+            onProgress
+          });
+          if (!job || job.cancelled) return;
+          job = null;
+          if (box.isConnected) IR.modal.close();
+          IR.toast(`《${book.title}》已生成并加入书架 · 约 ${book.wordCount.toLocaleString()} 词`, 'ok');
+          await R.initShelf();
+          R.openBook(book.id);
+        } catch (err) {
+          job = null;
+          if (!box.isConnected) return;
+          IR.$('[data-aib-progress]', box).hidden = true;
+          IR.$$('input,select,textarea,button', box).forEach(el => { el.disabled = false; });
+          cancelBtn.textContent = '取消';
+          goBtn.disabled = !(IR.ai && IR.ai.active());
+          setStatus('err', err.message || String(err));
+        }
+      });
+    });
+  },
+
   bindShelf() {
     const input = IR.$('#bookFileInput');
     IR.$('#btnImportBook').addEventListener('click', () => input.click());
+    const aiBookBtn = IR.$('#btnAiBook');
+    if (aiBookBtn) aiBookBtn.addEventListener('click', () => this.openAiBookDialog());
     input.addEventListener('change', () => { this.importBooks(input.files); input.value = ''; });
     IR.$('#btnDemo').addEventListener('click', () => this.importDemo());
     /* 拖拽导入：整个页面任意位置都能放（不再局限 dropzone 小区域） */
@@ -804,9 +1045,10 @@ IR.reader = {
       const isP = b.t !== 'h';
       const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
       this._renderTokens(el, b.text);
-      /* 段落末尾（句号结束处）挂一个「译」：一键翻译本段 */
+      /* 段落末尾挂「译」（翻译平台）与「AI」（调用我导入的大模型翻译本段），两个按钮同样大小 */
       if (isP && b.text) {
-        el.appendChild(IR.el('button', { class: 'para-tr', type: 'button', 'data-tb': i, title: '翻译本段' }, '译'));
+        el.appendChild(IR.el('button', { class: 'para-tr', type: 'button', 'data-tb': i, title: '用翻译平台翻译本段' }, '译'));
+        el.appendChild(IR.el('button', { class: 'para-tr para-ai', type: 'button', 'data-tb': i, 'data-mode': 'ai', title: '用我的大模型翻译本段（AI 翻译）' }, 'AI'));
       }
       frag.appendChild(el);
     }
@@ -1093,8 +1335,9 @@ IR.reader = {
   },
   nextPage() { if (this.mode === 'page' && this.pageEls && this.pageIndex < this.pageEls.length - 1) { this.pageIndex++; this._showPage(); } },
   prevPage() { if (this.mode === 'page' && this.pageIndex > 0) { this.pageIndex--; this._showPage(); } },
-  /* ---------- 段落翻译（每段末尾的「译」） ---------- */
+  /* ---------- 段落翻译（每段末尾的「译」与「AI」） ---------- */
   _paraTrans: new Map(),                 /* 段落文本 → { engine, text }：本会话内不重复调接口 */
+  _paraAiTrans: new Map(),               /* 段落文本 → { engine, text }：AI 翻译独立缓存 */
   async _translateParagraph(text) {
     const k = text.slice(0, 512);
     const hit = this._paraTrans.get(k);
@@ -1102,6 +1345,17 @@ IR.reader = {
     const r = await IR.translate.run(text);
     if (this._paraTrans.size > 120) this._paraTrans.clear();
     this._paraTrans.set(k, r);
+    return r;
+  },
+  async _translateParagraphAi(text) {
+    const k = text.slice(0, 512);
+    const hit = this._paraAiTrans.get(k);
+    if (hit) return hit;
+    if (!IR.ai || typeof IR.ai.translate !== 'function') throw new Error('AI 模块未加载');
+    if (!IR.ai.active()) throw new Error('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型');
+    const r = await IR.ai.translate(text);
+    if (this._paraAiTrans.size > 120) this._paraAiTrans.clear();
+    this._paraAiTrans.set(k, r);
     return r;
   },
   /* 译文按句分行：译文里的换行都当作断句，一行一句读起来更清楚 */
@@ -1113,23 +1367,27 @@ IR.reader = {
   async toggleParaTrans(bi, btn) {
     const p = (btn.closest && btn.closest('[data-bi]')) || btn.parentElement;
     if (!p) return;
+    const mode = btn.dataset.mode === 'ai' ? 'ai' : 'platform';
     let box = p.querySelector('.para-trans');
-    if (box) {                                        /* 已译过：展开 / 收起 */
+    if (box && box.dataset.mode === mode) {          /* 同一种翻译已展开：收起 / 展开 */
       box.hidden = !box.hidden;
       btn.classList.toggle('on', !box.hidden);
       if (this.mode === 'page') this._repaginate();
       return;
     }
-    box = IR.el('span', { class: 'para-trans' }, '<span class="pt-note">翻译中…</span>');
+    if (box) box.remove();                           /* 切换到另一种翻译：替换译文框 */
+    p.querySelectorAll('.para-tr').forEach(b => b.classList.toggle('on', b === btn));
+    box = IR.el('span', { class: 'para-trans', 'data-mode': mode }, `<span class="pt-note">${mode === 'ai' ? 'AI 翻译中…' : '翻译中…'}</span>`);
     p.appendChild(box);
     btn.classList.add('on');
     const text = ((this.blocks[bi] || {}).text || '').trim();
     if (!text) { box.innerHTML = '<span class="pt-note">本段没有可翻译的文本</span>'; return; }
     try {
-      const r = await this._translateParagraph(text);
+      const r = mode === 'ai' ? await this._translateParagraphAi(text) : await this._translateParagraph(text);
       box.innerHTML = `<span class="pt-src">${IR.esc(r.engine)}</span>${this._sentHtml(r.text)}`;
     } catch (err) {
       box.innerHTML = `<span class="pt-note" style="color:var(--danger)">${IR.esc(err.message)}</span>`;
+      btn.classList.remove('on');
     }
     if (this.mode === 'page') this._repaginate();     /* 段落变高 → 翻页模式重新分页，别撑破页面 */
   },

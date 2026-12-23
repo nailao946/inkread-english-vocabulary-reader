@@ -1,4 +1,4 @@
-/* InkRead Video — 网页文章：识别、清洗与「阅读模式」的数据准备
+/* InkLadder Video — 网页文章：识别、清洗与「阅读模式」的数据准备
  *
  * 设计分工：
  *   · 内容脚本（src/content/article.js）只做「薄抽取」——把页面上的候选段落抓成 string[]（它必须接触 DOM）。

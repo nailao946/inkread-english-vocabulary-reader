@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/* InkRead Video — 集成测试（Node 下跑，不需要浏览器）
+/* InkLadder Video — 集成测试（Node 下跑，不需要浏览器）
  *
  *   A. 两份 manifest 的字段与资源引用是否都真实存在
  *   B. 源码 import 依赖图是否闭合（没有指向不存在的文件）
  *   C. popup / options HTML 引用的 css/js 是否存在
- *   D. 端到端分析管线：真实形状的 YouTube json3 字幕 + 墨读词表 → 报告 → i+1 判定
+ *   D. 端到端分析管线：真实形状的 YouTube json3 字幕 + 墨阶词表 → 报告 → i+1 判定
  *   E. store 的纯函数（跨端词表映射、缓存新鲜度）
  *
  *   node plugin/tests/test-integration.mjs
@@ -29,6 +29,7 @@ import {
 } from '../src/shared/article.js';
 import { tokens, lemmas } from '../src/shared/text.js';
 import { makeZip, walkFiles, readZipEntries } from '../tools/zip.mjs';
+import { normalizeHost, isSearchHost, isRedirectLinkUrl, matchBlockedSite, isSiteExcluded } from '../src/shared/sites.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0; const fails = [];
@@ -159,12 +160,12 @@ for (const rel of ['src/content/content.js', 'src/content/article.js']) {
   check('设置页：多模式区块（data-for 支持空格分隔）', /split\(\/\\s\+\//.test(opt));
 
   /* 写回协议：mes/desktop/web 读的都是同一个数组结构 */
-  const list = [{ word: 'apple', display: 'apple', meaning: '苹果', status: 'known', source: '墨读', addedAt: 1, updatedAt: 1 }];
+  const list = [{ word: 'apple', display: 'apple', meaning: '苹果', status: 'known', source: '墨阶', addedAt: 1, updatedAt: 1 }];
   const merged = upsertEntries(list, { apple: 'new', mango: 'learning' }, 7);
   check('写回：已有词改状态且保留释义', merged.entries[0].status === 'new' && merged.entries[0].meaning === '苹果');
-  check('写回：新词补全墨读字段', (() => { const e = merged.entries[1]; return e.word === 'mango' && 'display' in e && 'meaning' in e && 'source' in e && 'addedAt' in e && 'updatedAt' in e; })());
-  check('写回：结果能被墨读解析器读回', new Map(toEntryPairs(merged.entries)).get('mango') === 'learning');
-  check('写回：输出是合法 JSON（墨读 JSON.parse 可直接吃）',
+  check('写回：新词补全墨阶字段', (() => { const e = merged.entries[1]; return e.word === 'mango' && 'display' in e && 'meaning' in e && 'source' in e && 'addedAt' in e && 'updatedAt' in e; })());
+  check('写回：结果能被墨阶解析器读回', new Map(toEntryPairs(merged.entries)).get('mango') === 'learning');
+  check('写回：输出是合法 JSON（墨阶 JSON.parse 可直接吃）',
     JSON.parse(stringifyVocab(merged.entries)).length === 2);
 }
 
@@ -378,7 +379,7 @@ const ytInfo = {
   ].join('\n');
   check('管线：字幕解析出文本', subtitleText.length > 100);
 
-  /* 模拟墨读词库：高频词设为已学，少数进阶词设生词 */
+  /* 模拟墨阶词库：高频词设为已学，少数进阶词设生词 */
   const learned = 'so today i want to talk about how actually learned english the biggest mistake people make is trying memorise long vocabulary lists instead you should read and listen things genuinely enjoy means material slightly above your level that why recommend stories conversations rather than textbooks'.split(' ');
   const entries = learned.map(w => ({ word: w, status: 'known' }));
   entries.push({ word: 'comprehensible', status: 'new' }, { word: 'input', status: 'learning' });
@@ -444,7 +445,7 @@ const ytInfo = {
 
 /* ================= E. store 纯函数 ================= */
 {
-  const rec = { at: Date.now(), source: 'local', label: '墨读', entries: [['Apple', 'known'], ['pear', 'new'], ['', 'known']] };
+  const rec = { at: Date.now(), source: 'local', label: '墨阶', entries: [['Apple', 'known'], ['pear', 'new'], ['', 'known']] };
   const m = vocabToMap(rec);
   check('vocabToMap：小写化并跳空词', m.size === 2 && m.get('apple') === 'known' && m.get('pear') === 'new');
   check('isFresh：新鲜报告为真', isFresh({ at: Date.now() }, { cache: { ttlHours: 6 } }) === true);
@@ -566,9 +567,9 @@ const ytInfo = {
   const bad = analyzeArticlePage({ text: 'hi', title: 'x', href: 'https://e.com/', statusMap: new Map(), freq });
   check('文章：不合格页面返回 ok=false + 原因', bad.ok === false && !!bad.reason);
 
-  /* 词典分片路径：必须在墨读本地服务上真实存在（web/dict/<字母>.json 已内嵌进桌面版） */
+  /* 词典分片路径：必须在墨阶本地服务上真实存在（web/dict/<字母>.json 已内嵌进桌面版） */
   const dictShard = resolve(ROOT, '..', 'web', 'dict', 'a.json');
-  check('词典：web/dict/a.json 存在于墨读工程内（本地服务会以 /dict/a.json 提供）', existsSync(dictShard));
+  check('词典：web/dict/a.json 存在于墨阶工程内（本地服务会以 /dict/a.json 提供）', existsSync(dictShard));
 }
 
 /* ================= F. 功能接线（字幕标记 / 翻译 / 词组 / 目录联动） ================= */
@@ -578,6 +579,8 @@ const ytInfo = {
   const ajs = readFileSync(resolve(ROOT, 'src/content/article.js'), 'utf8');
   const ohtml = readFileSync(resolve(ROOT, 'src/options/options.html'), 'utf8');
   const ojss = readFileSync(resolve(ROOT, 'src/options/options.js'), 'utf8');
+  const phtml = readFileSync(resolve(ROOT, 'src/popup/popup.html'), 'utf8');
+  const popupjs = readFileSync(resolve(ROOT, 'src/popup/popup.js'), 'utf8');
   const store = readFileSync(resolve(ROOT, 'src/shared/store.js'), 'utf8');
 
   /* --- 后台消息通道 --- */
@@ -611,7 +614,7 @@ const ytInfo = {
   check('接线：换页时词组区间与译文缓存一起作废', /_phSpans = null/.test(ajs) && /_paraTrans\.clear\(\)/.test(ajs));
 
   /* --- 设置项形状（store） --- */
-  check('接线：设置含 api.engine 与 proxy（与墨读 settings.json 同形）',
+  check('接线：设置含 api.engine 与 proxy（与墨阶 settings.json 同形）',
     /api:\s*\{/.test(store) && /engine:\s*'auto'/.test(store) && /proxy:\s*\{/.test(store));
   check('接线：设置含 translate（enabled/viaLocal/paraTrans/phraseAuto）',
     /translate:\s*\{[\s\S]{0,220}paraTrans/.test(store) && /phraseAuto/.test(store));
@@ -626,9 +629,9 @@ const ytInfo = {
   check('接线：设置页含作者 GitHub 与邮箱',
     /github\.com\/nailao946/.test(ohtml) && /hyperola8@gmail\.com/.test(ohtml));
   check('接线：设置页有字幕标记两项', /id="subsMark"/.test(ohtml) && /id="subsMarkStyle"/.test(ohtml));
-  check('接线：设置页有「用墨读的目录」一键对齐', /id="btnUsePcDir"/.test(ohtml) && /usePcDir/.test(ojss));
-  check('接线：绑定目录时把选择器起点对齐墨读目录', /startIn/.test(ojss) && /pickDir\('readwrite', startIn\)/.test(ojss));
-  check('接线：目录状态显示「与墨读是否同一目录」', /与墨读是否同一目录/.test(ojss));
+  check('接线：设置页有「用墨阶的目录」一键对齐', /id="btnUsePcDir"/.test(ohtml) && /usePcDir/.test(ojss));
+  check('接线：绑定目录时把选择器起点对齐墨阶目录', /startIn/.test(ojss) && /pickDir\('readwrite', startIn\)/.test(ojss));
+  check('接线：目录状态显示「与墨阶是否同一目录」', /与墨阶是否同一目录/.test(ojss));
   check('接线：settings 广播带上 translate 与 phrases',
     /translate:\s*settings\.translate/.test(ojss) && /phrases:\s*settings\.phrases/.test(ojss));
 
@@ -645,7 +648,54 @@ const ytInfo = {
     /* Chrome / Edge / AMO 对 description 的上限都是 132 字符，超了会吃审核警告 */
     const dlen = [...(m.description || '')].length;
     check(`接线：${mf} description ≤ 132 字符`, dlen > 0 && dlen <= 132, String(dlen));
+    /* 翻译接口直连：host_permissions 必须覆盖全部内置引擎域名，否则桌面版不开就翻译失败 */
+    const hp = (m.host_permissions || []).join(' ');
+    const NEED_HOSTS = ['openapi.youdao.com', 'tmt.tencentcloudapi.com', 'dashscope.aliyuncs.com', 'mt.aliyuncs.com',
+      'ark.cn-beijing.volces.com', 'openspeech.bytedance.com', 'translate.volcengineapi.com',
+      'api-free.deepl.com', 'api.deepl.com', 'api.cognitive.microsofttranslator.com', 'edge.microsoft.com',
+      'translate.googleapis.com', 'api.mymemory.translated.net', 'libretranslate.com'];
+    check(`接线：${mf} host_permissions 覆盖全部翻译接口域名（后台直连，不依赖桌面版）`,
+      NEED_HOSTS.every(h => hp.includes(h)));
   }
+
+  /* --- 站点排除：搜索引擎 / 链接跳转页 / 手动停用（sites.js + 两份内容脚本同口径） --- */
+  check('站点：搜索引擎域名识别（含各国 google / bing / baidu / duckduckgo）',
+    isSearchHost('www.google.com') && isSearchHost('www.google.co.uk') && isSearchHost('cn.bing.com') &&
+    isSearchHost('www.baidu.com') && isSearchHost('duckduckgo.com') && !isSearchHost('example.com'));
+  check('站点：仿冒域名不误判（baidu.com.evil.com / notgoogle.com）',
+    !isSearchHost('baidu.com.evil.com') && !isSearchHost('notgoogle.com'));
+  check('站点：搜索/外链跳转页识别',
+    isRedirectLinkUrl('https://www.google.com/url?q=https%3A%2F%2Fa.com') &&
+    isRedirectLinkUrl('https://www.bing.com/ck/a?!&&p=x') &&
+    isRedirectLinkUrl('https://www.baidu.com/link?url=abc') &&
+    !isRedirectLinkUrl('https://example.com/url'));
+  check('站点：手动停用支持父域匹配（存 example.com 也拦 news.example.com）',
+    normalizeHost('www.Example.com') === 'example.com' &&
+    matchBlockedSite('news.example.com', ['example.com']) === 'example.com' &&
+    !matchBlockedSite('example.org', ['example.com']));
+  check('站点：isSiteExcluded 覆盖搜索页 / 跳转页 / 停用站 / 非 http 页',
+    isSiteExcluded('https://www.google.com/search?q=hi', []) &&
+    isSiteExcluded('https://www.bing.com/ck/a?x', []) &&
+    isSiteExcluded('https://news.example.com/a', ['example.com']) &&
+    isSiteExcluded('https://example.com/a', ['example.com']) &&
+    !isSiteExcluded('https://other.com/a', ['example.com']) &&
+    isSiteExcluded('chrome://extensions', []));
+  check('接线：article.js 启动时排除搜索引擎与跳转页', /SEARCH_DOMAIN_RE/.test(ajs) && /isSearchOrRedirectLoc\(\)/.test(ajs) && /siteBlocked\(\)/.test(ajs));
+  check('接线：article.js 不给超链接里的词上色（SKIP_TAGS 含 A）', /A: 1/.test(ajs) && /链接里的词不上色/.test(ajs));
+  check('接线：article.js 点击命中链接内的词时放行（不 preventDefault）', /span\.closest\('a\[href\]'\)/.test(ajs));
+  check('接线：article.js / content.js 都读 blockedSites',
+    /blockedSites/.test(ajs) && /blockedSites/.test(cjs) && /siteBlocked\(\)/.test(cjs));
+  check('接线：popup 有「此网站不启用」按钮与站点状态条',
+    /id="siteBar"/.test(phtml) && /id="btnSiteOff"/.test(phtml) && /此网站不启用/.test(popupjs) && /toggleSiteOff/.test(popupjs));
+  check('接线：options 有停用网站列表与恢复按钮',
+    /id="blockedInfo"/.test(ohtml) && /id="btnClearBlocked"/.test(ohtml) && /renderBlocked/.test(ojss));
+  check('接线：SW 直连翻译（不再依赖本地服务转发）',
+    /proxyBase: ''/.test(sw) && /direct: true/.test(sw) && !/s\.translate\.viaLocal/.test(sw));
+  check('接线：SW 从存档目录 settings.json 导入翻译配置（绑定/同步时自动读）',
+    /async function importConfigFromDir/.test(sw) && /dirImportConfig/.test(sw) &&
+    /settings\\?\.json/.test(sw) && /importConfigFromDir\(\)/.test(sw));
+  check('接线：options 有「从存档目录读取配置」按钮并会申请自定义翻译实例权限',
+    /id="btnImportDirApi"/.test(ohtml) && /importApiFromDir/.test(ojss) && /ensureTranslateOriginPermission/.test(ojss));
 }
 
 /* ================= 汇总 ================= */

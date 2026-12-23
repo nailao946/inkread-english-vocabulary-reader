@@ -2,5 +2,5 @@
   <Configurations>
     <Platform Name="Any CPU" />
   </Configurations>
-  <Project Path="InkRead.csproj" />
+  <Project Path="InkLadder.csproj" />
 </Solution>

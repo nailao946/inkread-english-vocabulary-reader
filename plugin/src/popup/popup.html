@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>InkRead 墨读</title>
+  <title>InkLadder 墨阶</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -10,7 +10,7 @@
     <div class="brand">
       <span class="mark">读</span>
       <div class="brand-t">
-        <b>InkRead 墨读</b>
+        <b>InkLadder 墨阶</b>
         <span>视频 / 文章生词量 · 三套评级</span>
       </div>
     </div>
@@ -21,8 +21,13 @@
 
   <div class="link" id="linkBar">
     <span class="dot"></span>
-    <span class="link-t" id="linkText">正在检测墨读词库…</span>
+    <span class="link-t" id="linkText">正在检测墨阶词库…</span>
     <button class="link-btn" id="btnSync">同步</button>
+  </div>
+
+  <div class="site" id="siteBar" hidden>
+    <span class="site-t" id="siteHost">—</span>
+    <button class="site-btn" id="btnSiteOff">此网站不启用</button>
   </div>
 
   <main id="main">

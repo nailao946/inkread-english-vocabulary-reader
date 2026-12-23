@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 墨读 InkRead — 词典分片 JSON → JS 转换
+# 墨阶 InkLadder — 词典分片 JSON → JS 转换
 # 把 web/dict/*.json 转成 web/dict/*.js，内容为 window.IR_DICT_<letter> = {...};
 # 目的：file:// 双击打开时 fetch 会被浏览器 CORS 拦截，改用 <script> 标签加载 JS 即可离线查词。
 # 幂等：若 js 已存在且比对应 json 新，则跳过。

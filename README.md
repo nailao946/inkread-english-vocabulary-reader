@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📖 墨读 InkRead
+# 📖 墨阶 InkLadder
 
 **中文** | [English](./README.en.md)
 
@@ -27,6 +27,7 @@
 - 🔤 **离线词典**：内置 ECDICT（40 万词），`file://` 直接打开也能查
 - 🌐 **划词翻译**：8 家官方接口 + LibreTranslate + 3 家免费内置，自动模式按顺序兜底
 - 🏷️ **阶梯阅读**：统计全书生词/在学/已学与词次覆盖率，自动给出难度档与高频生词 Top 12
+- 🤖 **大模型（BYOK）**：设置里导入自己的模型（OpenAI / DeepSeek / Claude / Gemini / Ollama 等 13 种预设 + 自定义），支持 **AI 段落翻译**、根据词库推荐下一本书的 **AI 找书**、按题材/大纲/字数生成并入库的 **AI 生成书**
 
 ---
 
@@ -39,8 +40,8 @@ READ/
 │   ├── css/ js/ lib/ dict/ tests/ tools/
 │   └── start-server.bat
 ├── wpf/          WPF 桌面版（WPF + WebView2 壳，见 wpf/构建说明.md）
-│   ├── InkRead.slnx / InkRead.sln   （VS 2022 17.10+ 用 slnx，老版本用 sln）
-│   └── bin/Release/net8.0-windows/InkRead.exe（已编译，可直接双击）
+│   ├── InkLadder.slnx / InkLadder.sln   （VS 2022 17.10+ 用 slnx，老版本用 sln）
+│   └── bin/Release/net8.0-windows/InkLadder.exe（已编译，可直接双击）
 ├── THEMES.md     5 套主题规范 + 维护契约（所有端共用）
 └── README.md     本文件
 ```
@@ -97,6 +98,12 @@ READ/
   - **桌面版内置 API 转发桥**（js/desktop-bridge.js + 宿主 HttpClient）：官方接口在桌面版不会被浏览器 CORS 拦截；网页版才有 CORS 限制
   - 保存 / 测试按钮 + 连接状态显示（官方接口 + 免费引擎各带独立测试）
 - 📝 **本篇生词清单**、统计三色（生词红/在学蓝/已学灰）
+- 🤖 **大模型（BYOK · 导入你自己的模型）**：设置 → 大模型 →「＋ 导入大模型」，填写显示名称、服务商、调用协议（OpenAI 兼容 / Anthropic / Gemini）、Base URL、API Key，模型输入框右侧的 **⟳** 一键拉取模型列表；上下文窗口（8K / 16K / 32K / 64K / 128K / 200K / 1M）与创作策略（引人入胜 / 分级阅读 / 文学 / 精炼 / 均衡）均有预设，也可自定义
+  - **AI 段落翻译**：阅读器每段「译」按钮旁有同尺寸的 **「AI」** 按钮，调用你的模型翻译该段（独立缓存，与翻译平台互不影响）
+  - **✨ AI 找书**：找书弹窗新增「站点搜索 / ✨ AI 找书」双标签。内置提示词读取你的词库画像（生词 / 在学 / 已学与 i+1 难度），推荐适合你进阶的下一本书并给出中文理由；内置 Gutendex + Open Library + Project Gutenberg 公版书检索（无需配置 MCP），可一键导入公版书到书架，也可跳转浏览器搜索
+  - **✨ AI 生成书**：书架「导入电子书」左侧。填写类型、题材、自拟大纲、目标字数（1,500–12,000+）、章节数（自动或 3–20 章）、难度（默认自动匹配词库 i+1），按创作策略分章生成一本英文小书，带进度条 / 可取消，完成后自动加入书架并打开
+  - 模型配置会随「设置」一起写入存档；自定义域名需加入 `<存档目录>/proxy-allow.txt` 白名单（桌面版内置转发服务）
+- 🎨 **品牌升级：墨阶 InkLadder**：新图标为深纸底 + 琥珀描边 + 三级上升的阶梯书页与顶光，WPF exe / 窗口 / 桌面快捷方式 / PWA 图标全套统一；首次启动自动迁移旧 `%LOCALAPPDATA%\InkRead` 与 `Documents\InkRead` 数据，旧词库与进度不丢
 - 🖥️ **桌面版（M4）**：WPF + WebView2 壳（`wpf/`，内置本地服务加载前端，免 VS 直接双击 exe）
 - 📲 **PWA（M4）**：`manifest.json` + Service Worker（network-first，改动即时生效），可安装到桌面/手机主屏
 - 🎬 **示例文章**：`index.html?demo=1`
@@ -116,18 +123,19 @@ READ/
 
 ## 🖥️ 如何运行（WPF 桌面版）
 
-- **免 VS**：直接双击 `wpf/bin/Release/net8.0-windows/InkRead.exe`。
-- **自包含**：前端资源（含 51MB 词典分片）在编译时全部内嵌进 `InkRead.dll`，
+- **免 VS**：直接双击 `wpf/bin/Release/net8.0-windows/InkLadder.exe`。
+- **自包含**：前端资源（含 51MB 词典分片）在编译时全部内嵌进 `InkLadder.dll`，
   运行时不需要 web 文件夹、不依赖外部服务器；内置本地服务把内嵌资源以 `http://127.0.0.1:端口`
   提供给 WebView2（因此 Service Worker / IndexedDB / PDF Worker / TTS 均为标准行为），
   同一服务还提供 `/__proxy` 转发端点，桌面版可直接使用官方翻译接口。
-- **要编译**：VS 2022 打开 `wpf/InkRead.slnx`（17.10+）或 `InkRead.sln`（老版本），F5 运行；
-  或命令行 `dotnet build wpf/InkRead.slnx -c Release`。
-  发布单文件：`dotnet publish wpf/InkRead.slnx -c Release -p:PublishSingleFile=true`。
-- **开发时想改前端即时生效**：设环境变量 `INKREAD_WEB_DIR` 指向 `web` 目录，桌面壳会优先用磁盘文件。
-- 词库/生词数据存 `%LOCALAPPDATA%\InkRead\WebView2`，升级不丢。
-- **启动日志**（排查白屏等问题）：exe 同级 `InkRead.log`（不可写时退回 `%LOCALAPPDATA%\InkRead\inkread-desktop.log`），
+- **要编译**：VS 2022 打开 `wpf/InkLadder.slnx`（17.10+）或 `InkLadder.sln`（老版本），F5 运行；
+  或命令行 `dotnet build wpf/InkLadder.slnx -c Release`。
+  发布单文件：`dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true`。
+- **开发时想改前端即时生效**：设环境变量 `INKLADDER_WEB_DIR` 指向 `web` 目录（仍兼容旧 `INKREAD_WEB_DIR`），桌面壳会优先用磁盘文件。
+- 词库/生词数据存 `%LOCALAPPDATA%\InkLadder\WebView2`（首次启动自动从旧 `InkRead` 目录迁移），升级不丢。
+- **启动日志**（排查白屏等问题）：exe 同级 `InkLadder.log`（不可写时退回 `%LOCALAPPDATA%\InkLadder\inkladder-desktop.log`），
   日志含 WebView2 运行时版本、本地服务端口、内嵌资源数、导航结果与前端启动自检。
+- **新图标**：`wpf/Assets/InkLadder.ico` 由 `node wpf/tools/gen-ico.mjs` 生成，并同时嵌入 exe 与窗口。
 
 ---
 
@@ -145,10 +153,11 @@ READ/
 ## 🔒 数据与隐私
 
 所有数据（词库 / 书架 / 设置 / API key）只保存在**本机**，不联网、不上传。
+唯一的外发请求是你主动使用的在线翻译与 **大模型（AI 翻译 / AI 找书 / AI 生成书）**——这些请求会带着你填写的 API Key 直接发往你选择的模型服务商（或本地 Ollama / LM Studio），用于找书核验时会查询 Gutendex / Open Library 公版书目；其余功能完全离线。
 
 ### 💾 磁盘存档（自动，重开即还原）
 
-桌面版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（默认 `我的文档\InkRead`，
+桌面版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（默认 `我的文档\InkLadder`，
 可在「设置 → 存储与存档」改成任意目录）：
 
 | 文件 | 内容 |

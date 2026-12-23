@@ -1,4 +1,4 @@
-/* 墨读 InkRead — 电子书导入器
+/* 墨阶 InkLadder — 电子书导入器
    统一返回 { title, author, description, cover, text, blocks, toc }
    - text  ：纯文本（段落 \n\n 分隔），供词频/朗读/兼容
    - blocks：结构化块 [{t:'p',text}|{t:'h',text}|{t:'img',data,alt}]，供渲染（含图片）

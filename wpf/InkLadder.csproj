@@ -13,8 +13,8 @@
     <UseWindowsForms>false</UseWindowsForms>
 
     <!-- 程序集 / 命名空间 -->
-    <AssemblyName>InkRead</AssemblyName>
-    <RootNamespace>InkRead</RootNamespace>
+    <AssemblyName>InkLadder</AssemblyName>
+    <RootNamespace>InkLadder</RootNamespace>
 
     <!-- 语言版本与可空性：保持显式、贴近传统写法，降低编译门槛 -->
     <LangVersion>latest</LangVersion>
@@ -23,14 +23,14 @@
 
     <!-- 应用图标（exe 资源 + 任务栏/资源管理器）。
          由 tools/gen-ico.mjs 生成，改图标后重跑：node wpf/tools/gen-ico.mjs -->
-    <ApplicationIcon>Assets\InkRead.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\InkLadder.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- 同一个 .ico 既做 exe 图标，也做窗口图标（WindowChrome 无系统标题栏时，
          任务栏与 Alt+Tab 用的是「窗口图标」）。先 Remove 掉默认的 None 项，否则会重复。 -->
-    <None Remove="Assets\InkRead.ico" />
-    <Resource Include="Assets\InkRead.ico" />
+    <None Remove="Assets\InkLadder.ico" />
+    <Resource Include="Assets\InkLadder.ico" />
   </ItemGroup>
 
   <ItemGroup>
@@ -43,7 +43,7 @@
   <!-- 前端（../web）全部内嵌进 exe：编译产物即自包含单文件，不依赖 web 文件夹。
        运行时由内置本地服务（LocalServer）从内嵌资源读出后喂给 WebView2。
        开发时若要改用磁盘上的 web 目录（改完刷新即生效），
-       设置环境变量 INKREAD_WEB_DIR 指向该目录即可。 -->
+       设置环境变量 INKLADDER_WEB_DIR 指向该目录即可。 -->
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\web\**\*"
                       Exclude="$(MSBuildThisFileDirectory)..\web\tests\**\*;$(MSBuildThisFileDirectory)..\web\tools\__pycache__\**\*;$(MSBuildThisFileDirectory)..\web\**\*.pyc">

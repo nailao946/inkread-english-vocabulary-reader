@@ -1,9 +1,9 @@
-/* 墨读 InkRead — Service Worker (PWA 离线缓存)
+/* 墨阶 InkLadder — Service Worker (PWA 离线缓存)
  * 策略：network-first（改动即时生效），离线时回退缓存——兼顾开发与离线阅读
  * 改动前端资源后，请递增 CACHE_VERSION 以触发缓存刷新。
  */
-const CACHE_VERSION = 'inkread-v5';
-const CACHE_NAME = 'inkread-shell-' + CACHE_VERSION;
+const CACHE_VERSION = 'inkladder-v6';
+const CACHE_NAME = 'inkladder-shell-' + CACHE_VERSION;
 
 // 预缓存清单：全部为相对于 sw.js 的路径（sw.js 位于站点根目录）
 const PRECACHE_URLS = [
@@ -17,6 +17,7 @@ const PRECACHE_URLS = [
   './js/themes.js',
   './js/importers.js',
   './js/translate.js',
+  './js/ai.js',
   './js/vocab.js',
   './js/phrases.js',
   './js/reader.js',

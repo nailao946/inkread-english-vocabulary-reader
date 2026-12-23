@@ -20,6 +20,7 @@ check('index.html 引用资源数 ≥ 15', refs.length >= 15, refs.length + ' �
 let bad = [];
 for (const u of refs) {
   const r = await fetch(BASE + '/' + u);
+  await r.text();                       /* 消费响应体，避免 Node 22 undici 复用连接时断言失败 */
   const ct = (r.headers.get('content-type') || '').split(';')[0];
   const okMime = /\.js$/.test(u) ? ct === 'text/javascript' : /\.css$/.test(u) ? ct === 'text/css' : true;
   if (!r.ok || !okMime) bad.push(`${u} → ${r.status} ${ct}`);
@@ -28,11 +29,12 @@ check('引用资源全部 200 且 MIME 正确', bad.length === 0, bad.join(' ; '
 
 /* 2. 关键脚本都存在（含本轮新增） */
 const need = ['js/util.js', 'js/storage.js', 'js/dict.js', 'js/themes.js', 'js/importers.js',
-  'js/translate.js', 'js/vocab.js', 'js/filestore.js', 'js/phrases.js', 'js/reader.js', 'js/settings.js',
+  'js/translate.js', 'js/ai.js', 'js/vocab.js', 'js/filestore.js', 'js/phrases.js', 'js/reader.js', 'js/settings.js',
   'js/app.js', 'js/desktop-bridge.js', 'sw.js', 'manifest.json'];
 const missing = [];
 for (const f of need) {
   const r = await fetch(BASE + '/' + f);
+  await r.text();
   if (!r.ok) missing.push(f + ':' + r.status);
 }
 check('关键脚本/清单齐全', missing.length === 0, missing.join(','));
@@ -54,6 +56,7 @@ try {
 } catch (e) { check('磁盘存档可用', false, e.message); }
 try {
   const r = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://example.com/'));
+  await r.text();
   check('转发白名单生效（非翻译域名 403）', r.status === 403, 'status=' + r.status);
 } catch (e) { check('转发白名单生效（非翻译域名 403）', false, e.message); }
 
@@ -130,7 +133,7 @@ check('每段末尾有「译」按钮 + 段落翻译句行显示',
   readerSrc.indexOf('_translateParagraph') >= 0 && readerSrc.indexOf('_sentHtml') >= 0 &&
   /\.para-trans \{/.test(css) && /\.para-trans \.pt-line \{ display: block/.test(css));
 check('Service Worker 预缓存词组索引并已升版',
-  /CACHE_VERSION = 'inkread-v\d+'/.test(readFileSync(path.join(ROOT, 'sw.js'), 'utf8')) &&
+  /CACHE_VERSION = 'inkladder-v\d+'/.test(readFileSync(path.join(ROOT, 'sw.js'), 'utf8')) &&
   readFileSync(path.join(ROOT, 'sw.js'), 'utf8').indexOf('./js/phrases.js') >= 0);
 /* 词组数据本体（dict/phrases.js）：可加载、有量、含经典词组 */
 try {
@@ -273,6 +276,44 @@ try {
     /const mv = await this\.mergeVocab\(\)/.test(fsSrc));
   const appSrc = readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
   check('app 启动提示含「写回存档」', /写回存档/.test(appSrc));
+}
+
+/* 7. 大模型导入 / AI 翻译 / AI 找书 / AI 生成书 / 新品牌 */
+{
+  const aiSrc = readFileSync(path.join(ROOT, 'js', 'ai.js'), 'utf8');
+  const settingsSrc = readFileSync(path.join(ROOT, 'js', 'settings.js'), 'utf8');
+  const readerSrc = readFileSync(path.join(ROOT, 'js', 'reader.js'), 'utf8');
+  const serveSrc = readFileSync(path.join(ROOT, 'tools', 'serve.py'), 'utf8');
+  const localSrc = readFileSync(path.join(ROOT, '..', 'wpf', 'LocalServer.cs'), 'utf8');
+  check('设置页新增「大模型」分区与导入按钮', /data-sec="llm"/.test(settingsSrc) && settingsSrc.indexOf('data-ai-add') >= 0 &&
+    settingsSrc.indexOf('＋ 导入大模型') >= 0 && settingsSrc.indexOf('data-ai-active') >= 0);
+  check('大模型弹窗含服务商/调用协议/Base URL/API Key/模型刷新(⟳)/上下文窗口/创作策略',
+    ['data-ai-f="name"', 'data-ai-f="provider"', 'data-ai-f="protocol"', 'data-ai-f="baseUrl"', 'data-ai-f="apiKey"',
+      'data-ai-f="model"', 'data-ai-refresh', '⟳', 'data-ai-f="contextWindow"', 'data-ai-f="strategy"'].every(k => settingsSrc.indexOf(k) >= 0));
+  check('ai.js 内置多服务商与三协议 + 13 项预设', aiSrc.indexOf("id: 'deepseek'") >= 0 && aiSrc.indexOf("id: 'anthropic'") >= 0 &&
+    aiSrc.indexOf("id: 'gemini'") >= 0 && aiSrc.indexOf("protocol: 'anthropic'") >= 0 && aiSrc.indexOf('STRATEGIES') >= 0);
+  check('ai.js 支持自动获取模型列表（/models + Gemini）', aiSrc.indexOf('/models') >= 0 && aiSrc.indexOf('supportedGenerationMethods') >= 0);
+  check('段落末尾同时有「译」与同尺寸「AI」按钮', readerSrc.indexOf("class: 'para-tr'") >= 0 &&
+    /class: 'para-tr para-ai'/.test(readerSrc) && readerSrc.indexOf('_translateParagraphAi') >= 0 &&
+    readerSrc.indexOf('IR.ai.translate(text)') >= 0);
+  check('阅读器找书弹窗含「站点搜索 / AI 找书」双标签与内置公版工具', readerSrc.indexOf('data-ftab="ai"') >= 0 &&
+    readerSrc.indexOf('AI 推荐下一本书') >= 0 && aiSrc.indexOf('gutendex.com') >= 0 && aiSrc.indexOf('openlibrary.org') >= 0 &&
+    aiSrc.indexOf('importGutenberg') >= 0);
+  check('书架「AI 生成书」按钮位于「导入电子书」左侧且弹窗字段齐全',
+    /id="btnAiBook"[^>]*>✨ AI 生成书<\/button>\s*<button id="btnImportBook"/.test(html) &&
+    readerSrc.indexOf('openAiBookDialog') >= 0 && ['data-aib-genre', 'data-aib-theme', 'data-aib-outline', 'data-aib-words', 'data-aib-difficulty'].every(k => readerSrc.indexOf(k) >= 0));
+  check('AI 生成书按章节生成并带词库画像/创作策略/i+1', aiSrc.indexOf('generateBook(') >= 0 &&
+    aiSrc.indexOf('difficultyText') >= 0 && aiSrc.indexOf('vocabProfile(') >= 0 && aiSrc.indexOf('strategyPrompt(') >= 0);
+  check('本地转发白名单加入大模型与公版书域名（serve.py + LocalServer.cs）',
+    ['api.openai.com', 'api.deepseek.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'openrouter.ai',
+      'gutendex.com', 'openlibrary.org'].every(h => serveSrc.indexOf(h) >= 0 && localSrc.indexOf(h) >= 0));
+  check('品牌已更名为「墨阶 InkLadder」且 PWA 图标为新版',
+    html.indexOf('墨阶 InkLadder') >= 0 && html.indexOf('墨读') < 0 &&
+    readFileSync(path.join(ROOT, 'manifest.json'), 'utf8').indexOf('墨阶') >= 0 &&
+    readFileSync(path.join(ROOT, 'sw.js'), 'utf8').indexOf('inkladder-v') >= 0);
+  const icoPath = path.join(ROOT, '..', 'wpf', 'Assets', 'InkLadder.ico');
+  check('WPF exe 图标 InkLadder.ico 存在且 csproj 引用', readFileSync(icoPath).length > 10000 &&
+    readFileSync(path.join(ROOT, '..', 'wpf', 'InkLadder.csproj'), 'utf8').indexOf('Assets\\InkLadder.ico') >= 0);
 }
 
 console.log(results.join('\n'));

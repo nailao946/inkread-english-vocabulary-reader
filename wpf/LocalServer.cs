@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace InkRead
+namespace InkLadder
 {
     /// <summary>
     /// 内置本地服务：静态文件服务 + 翻译 API 转发。
@@ -49,7 +49,27 @@ namespace InkRead
             "libretranslate.de",
             "translate.terraprint.co",
             "lt.vern.cc",
-            "translate.fedilab.app"
+            "translate.fedilab.app",
+            /* 大模型服务（设置 → 大模型 内置服务商） */
+            "api.openai.com",
+            "api.deepseek.com",
+            "api.moonshot.cn",
+            "open.bigmodel.cn",
+            "api.siliconflow.cn",
+            "openrouter.ai",
+            "api.anthropic.com",
+            "generativelanguage.googleapis.com",
+            "api.groq.com",
+            "api.mistral.ai",
+            "api.x.ai",
+            "api.perplexity.ai",
+            "localhost",
+            "127.0.0.1",
+            /* AI 找书内置公版书检索 / 下载 */
+            "gutendex.com",
+            "www.gutenberg.org",
+            "gutenberg.org",
+            "openlibrary.org"
         };
 
         private static readonly string[] AllowHostSuffixes =
@@ -126,7 +146,7 @@ namespace InkRead
             "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy\r\n" +
             "Access-Control-Max-Age: 600";
 
-        private readonly string _root;              /* 可选：磁盘开发目录（环境变量 INKREAD_WEB_DIR） */
+        private readonly string _root;              /* 可选：磁盘开发目录（环境变量 INKLADDER_WEB_DIR） */
         private readonly Assembly _asm;             /* 内嵌前端资源所在程序集 */
         private readonly Dictionary<string, string> _embedded;   /* 相对路径 → 资源名 */
         private TcpListener _listener;
@@ -260,13 +280,21 @@ namespace InkRead
              POST /__store/write?root=&path=vocab.csv   → 写入（body 为内容）
              GET  /__store/list?root=&path=books        → {files:[…]}
              POST /__store/open?root=                   → 在资源管理器中打开目录
-           root 为空则用默认目录（我的文档\InkRead）。 */
+           root 为空则用默认目录（我的文档\InkLadder）。 */
         private static string DefaultStoreRoot()
         {
             string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             if (string.IsNullOrEmpty(docs))
                 docs = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(docs, "InkRead");
+            string newDir = Path.Combine(docs, "InkLadder");
+            string oldDir = Path.Combine(docs, "InkRead");
+            /* 旧版存档目录自动迁移到新名字，原有词库/书架/设置无缝保留 */
+            if (!Directory.Exists(newDir) && Directory.Exists(oldDir))
+            {
+                try { Directory.Move(oldDir, newDir); }
+                catch { return oldDir; }
+            }
+            return newDir;
         }
 
         private static string ResolveRoot(string root)
@@ -484,7 +512,7 @@ namespace InkRead
 
             byte[] body = null;
 
-            /* 1) 开发覆盖：磁盘目录（设置了 INKREAD_WEB_DIR 时） */
+            /* 1) 开发覆盖：磁盘目录（设置了 INKLADDER_WEB_DIR 时） */
             if (_root != null)
             {
                 try

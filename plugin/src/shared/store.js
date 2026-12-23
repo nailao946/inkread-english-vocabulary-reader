@@ -1,4 +1,4 @@
-/* InkRead Video — 设置与缓存（chrome.storage.local） */
+/* InkLadder Video — 设置与缓存（chrome.storage.local） */
 import { get, set, del } from './api.js';
 import { MARKS_KEY, DEFAULT_MARKS, normalizeMarks } from './marks.js';
 
@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
     serverUrl: '',         /* 自定义本地服务地址（留空＝自动探测 17890 / 8642 起） */
     ports: [17890, 8642],  /* 起始端口：桌面版 17890，网页版 serve.py 8642 */
     dirName: '',           /* 已绑定的存档目录名（句柄本体存 IndexedDB；这里只做展示） */
-    pcRoot: '',            /* 探测到的「墨读」PC 端存档根目录（绝对路径）——绑定目录时的默认起点 */
+    pcRoot: '',            /* 探测到的「墨阶」PC 端存档根目录（绝对路径）——绑定目录时的默认起点 */
     autoBind: true,        /* 绑定时默认跳到 pcRoot（= PC 端同一个目录），并用同一份 vocab.json */
     writeBack: true        /* 插件里的词标记是否写回共享 vocab.json（三端一致的关键开关） */
   },
@@ -25,9 +25,10 @@ export const DEFAULT_SETTINGS = {
     mark: true,           /* 播放器字幕逐词上色（点词查释义 / 改标记） */
     markStyle: 'line'     /* 字幕上色样式：line=着色+下划线 | mark=加半透明底 */
   },
-  /* 在线翻译：引擎配置形状与「墨读」网页版 settings.json 的 settings.api 完全一致，
-     所以能直接把 PC 端的 API Key 导入过来（设置页 → 翻译接口 → 从墨读导入）。
-     请求统一走墨读本地服务的 /__proxy 转发（联动 PC 端，且零新增主机权限）。 */
+  /* 在线翻译：引擎配置形状与「墨阶」网页版 settings.json 的 settings.api 完全一致，
+     绑定存档目录时自动从 <存档目录>/settings.json 读一次（或设置页手动导入）。
+     请求由扩展后台直连各翻译接口（manifest host_permissions 已覆盖全部内置引擎），
+     不需要启动墨阶桌面版，也不依赖本地服务转发。 */
   api: {
     engine: 'auto',            /* auto=按 autoOrder 依次尝试已配置的引擎 | 具体 id=只用它 */
     autoOrder: [],             /* 自定义尝试顺序（留空＝用默认 AUTO_ENGINES 顺序） */
@@ -42,11 +43,11 @@ export const DEFAULT_SETTINGS = {
     ms: { apiKey: '', region: '' },
     libre: { url: '', apiKey: '' },
     proxy: { on: false, url: '' },
-    importedAt: 0              /* 上次从墨读 settings.json 导入的时间戳 */
+    importedAt: 0              /* 上次从墨阶 settings.json 导入的时间戳 */
   },
   translate: {
     enabled: true,             /* 在线翻译总开关 */
-    viaLocal: true,            /* 优先走墨读本地服务转发（关掉则直连，可能被 CORS 拦） */
+    viaLocal: false,           /* 旧字段（已废弃）：早期用来经本地服务转发；现在一律由后台直连，保留仅为兼容旧设置 */
     paraTrans: true,           /* 文章阅读模式显示「译」按钮（逐段翻译） */
     phraseAuto: true           /* 词组离线库未命中时，自动在线翻译整组 */
   },
@@ -54,6 +55,9 @@ export const DEFAULT_SETTINGS = {
     enabled: true,             /* 启用离线词组库（2.4 万条）：识别词组 + 给出整组中文 */
     underline: true            /* 词组在正文里画一条不断的线 */
   },
+  /* 用户手动停用的站点（popup 里点「此网站不启用」写入；host 列表，已去掉 www.）。
+     命中后该站点上视频脚本 / 文章脚本都不启用；搜索引擎与链接跳转页另由内建规则直接停用 */
+  blockedSites: [],
   /* 评级体系：step=L1–L4 | cefr=A1–C2 | lexile=蓝思。（同一份结果三套都能算，这里只是默认展示哪套） */
   rating: { system: 'step' },
   /* 网页文章：内容脚本一律注入，这里控制「显不显示胶囊 / 怎么阅读 / 要不要在页面上色」 */
@@ -120,7 +124,7 @@ export async function setVocab(source, label, entries) {
 export async function clearVocab() { await del('local', VOCAB_KEY); }
 
 /* ---------- 标记（词级标记 + 文本划线） ----------
-   词级标记全局生效、优先于墨读词库；划线按 URL 存。见 shared/marks.js */
+   词级标记全局生效、优先于墨阶词库；划线按 URL 存。见 shared/marks.js */
 export async function getMarks() {
   const r = await get('local', MARKS_KEY);
   return normalizeMarks(r[MARKS_KEY]);

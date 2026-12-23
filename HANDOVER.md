@@ -1,4 +1,4 @@
-# InkRead 项目交接文档（HANDOVER）
+# InkLadder 项目交接文档（HANDOVER）
 
 > 面向后续接手的人 / AI 代理。读完这份文档应能独立定位代码、改动前端、构建桌面版、跑通测试。
 > **English TL;DR** at the bottom of this file.
@@ -7,7 +7,7 @@
 
 ## 0. 一句话说明
 
-**墨读 InkRead** 是一个本地优先的英语精读工具：把英文文本里的每个词按「你的词汇量」着色
+**墨阶 InkLadder** 是一个本地优先的英语精读工具：把英文文本里的每个词按「你的词汇量」着色
 （生词红 / 在学蓝 / 已学黑），点词即查（离线词典 + 在线翻译 + TTS 发音），并记录阅读进度与时长。
 
 **同一套前端跑在两个壳里**：
@@ -30,7 +30,8 @@ READ/
 │  │  ├─ dict.js              离线词典（ECDICT 分片：<script> 优先、fetch 兜底；IndexedDB 缓存）
 │  │  ├─ themes.js            5 套主题定义与 applyTheme
 │  │  ├─ importers.js         TXT/EPUB/MOBI/PDF 解析 → {title,author,cover,text,blocks,toc}
-│  │  ├─ translate.js         翻译：6 家官方接口 + 3 家免费内置；签名、apiFetch(本地转发)、多行文本
+│  │  ├─ translate.js         翻译：8 家官方接口 + 3 家免费内置；签名、apiFetch(本地转发)、多行文本
+│  │  ├─ ai.js               大模型统一层（IR.ai）：13 服务商预设 / 3 协议 / 上下文与策略预设 / listModels / chat / AI 段落翻译 / 词库画像 / AI 找书（Gutendex+OpenLibrary 核验与 Gutenberg 导入）/ AI 生成书
 │  │  ├─ vocab.js             词库页面 + 备份/配置导入导出（IR.exportBackup/exportConfig/importBackup/importConfig）
 │  │  ├─ filestore.js         磁盘存档（/__store）：settings.json / vocab.csv+json / books/*.json + 自动挂钩
 │  │  ├─ reader.js            书架（分组/进度/状态/详情）、阅读器、TTS(IR.tts)、朗读队列、词表弹窗
@@ -43,9 +44,9 @@ READ/
 │  ├─ start-server.bat        一键启动 serve.py（纯 ASCII 提示，避免 cmd 编码乱码）
 │  └─ tests/                  自动化测试（见 §7）+ 小样本 samples/
 ├─ wpf/                       桌面壳（.NET 8 / WPF / WebView2）
-│  ├─ InkRead.csproj          内嵌 web/** 为 EmbeddedResource（LogicalName=web/...）；无 CopyWeb 拷贝步骤；
-│  │                          ApplicationIcon=Assets\InkRead.ico（任务栏/资源管理器图标，7 尺寸 16→256）
-│  ├─ Assets/InkRead.ico      应用图标（BMP 16/24/32/48/64 + PNG 128/256）；gen-ico.mjs 生成 + 预览 PNG
+│  ├─ InkLadder.csproj          内嵌 web/** 为 EmbeddedResource（LogicalName=web/...）；无 CopyWeb 拷贝步骤；
+│  │                          ApplicationIcon=Assets\InkLadder.ico（任务栏/资源管理器图标，7 尺寸 16→256）
+│  ├─ Assets/InkLadder.ico      应用图标（BMP 16/24/32/48/64 + PNG 128/256）；gen-ico.mjs 生成 + 预览 PNG
 │  ├─ MainWindow.xaml         自绘标题栏（深纸色+金徽标，与 web 同色系）+ WebView2 内容区 + Icon
 │  ├─ MainWindow.xaml.cs      显式初始化 WebView2、导航、诊断日志、备用 WebMessage 桥、窗口按钮
 │  ├─ LocalServer.cs          内置本地服务：静态(内嵌资源) + /__proxy 转发 + /__store 存档 + 固定端口
@@ -53,7 +54,7 @@ READ/
 ├─ tools/
 │  ├─ server-smoke/           LocalServer 的无 GUI 冒烟测试宿主（复用同一份 LocalServer.cs）
 │  └─ store-test/             （临时）存档测试目录，测试结束自动清理
-├─ plugin/                    浏览器扩展「InkRead Video」（Chrome/Edge/Firefox，MV3；详见其 README）
+├─ plugin/                    浏览器扩展「InkLadder Video」（Chrome/Edge/Firefox，MV3；详见其 README）
 │  ├─ manifest.json           Chrome/Edge 清单（service_worker）
 │  ├─ manifest.firefox.json   Firefox 清单（event page）
 │  ├─ build.mjs               打包 → dist/<目标>/ + zip（自带零依赖 ZIP 写入器）
@@ -87,7 +88,7 @@ READ/
    │                        │
    ├─ IndexedDB（词库/书籍/词典分片缓存）
    ├─ localStorage（设置 settings）
-   └─ 磁盘存档 <我的文档>\InkRead（经 /__store）
+   └─ 磁盘存档 <我的文档>\InkLadder（经 /__store）
 浏览器 fetch ──> /__proxy?url=<翻译接口>  ──> 上游（有道/腾讯/…）   ← 绕开 CORS
 ```
 直接双击 `index.html`（`file://`）也能用：词典走 `<script>` 分片、翻译走直连（会受 CORS 限制）、
@@ -95,16 +96,16 @@ READ/
 
 ### 桌面版
 ```
-InkRead.exe
+InkLadder.exe
  ├─ 启动 LocalServer（127.0.0.1，优选端口 17890，占用则顺延）
  ├─ WebView2 显式初始化（CoreWebView2Environment.CreateAsync + EnsureCoreWebView2Async）
  └─ 导航 http://127.0.0.1:17890/index.html
-        └─ 前端资源由 LocalServer 从「内嵌资源」读出（磁盘目录仅开发覆盖 INKREAD_WEB_DIR）
+        └─ 前端资源由 LocalServer 从「内嵌资源」读出（磁盘目录仅开发覆盖 INKLADDER_WEB_DIR）
 ```
 桌面版因此与网页版**共用同一套前端**，同时桌面独享：本地转发（无需 Python）、磁盘存档、系统代理跟随。
 
-任务栏/资源管理器图标走 `Assets/InkRead.ico`（`ApplicationIcon` + `MainWindow.Icon` 双挂），由
-`wpf/tools/gen-ico.mjs` 生成（BMP 16/24/32/48/64 + PNG 128/256，共 7 尺寸），并输出 `InkRead-preview.png` 供肉眼核对。
+任务栏/资源管理器图标走 `Assets/InkLadder.ico`（`ApplicationIcon` + `MainWindow.Icon` 双挂），由
+`wpf/tools/gen-ico.mjs` 生成（BMP 16/24/32/48/64 + PNG 128/256，共 7 尺寸），并输出 `InkLadder-preview.png` 供肉眼核对。
 
 ---
 
@@ -126,11 +127,15 @@ InkRead.exe
         huawei:{ak,sk,projectId,region}, volcano:{accessKey,secretKey,region},
         proxy:{on,url} },
   reader:{fontSize,lineHeight,fontFamily,autoTranslate},
-  shelf:{groups:[{id,name,createdAt}]}, storageDir, tocPinned }
+  shelf:{groups:[{id,name,createdAt}]}, storageDir, tocPinned,
+  ai:{ models:[{id,name,provider,protocol,baseUrl,apiKey,model,contextWindow,strategy}], activeId } }
 ```
-> 加载时 `IR.settings.load()` 对 `api.*` **逐家深合并**，缺字段用默认补齐（老配置升级不炸）。
+> 加载时 `IR.settings.load()` 对 `api.*` **逐家深合并**，缺字段用默认补齐（老配置升级不炸）；`ai` 缺省为 `{models:[],activeId:''}`。
+> 品牌/数据目录迁移：`%LOCALAPPDATA%\InkRead` → `%LOCALAPPDATA%\InkLadder`（`MainWindow.GetUserDataFolder()`），
+> `Documents\InkRead` → `Documents\InkLadder`（`LocalServer.DefaultStoreRoot()` / `serve.py default_store_root()`），仅旧目录存在且新目录不存在时移动，失败回退旧目录。
+> 底层兼容标识保持不变：IndexedDB 名 `inkread`、localStorage `ir.settings`、导出 JSON `app:'inkread'`、`data-inkread-blocked`。
 
-### 磁盘存档（默认 `我的文档\InkRead`）
+### 磁盘存档（默认 `我的文档\InkLadder`）
 `settings.json`（＝配置文件格式）、`vocab.csv`（UTF-8 BOM 表格）、`vocab.json`、`books/<id>.json`、`logs/import-error-*.txt`。
 
 ---
@@ -157,7 +162,7 @@ InkRead.exe
    状态存在 `s.api.<name>._testOk`，保存配置时失效）；已配置卡片自动展开但用户手动收起过
    （`_collapsed`）就不再自动展开；密码框有「显示/隐藏」切换（`.pw-box` + `data-pw-eye`）。
 2. **磁盘存档 `GET/POST /__store/{ping,read,write,list,open}`**
-   - `root` 参数为空 → 默认「我的文档\InkRead」；相对路径禁止 `..`、盘符。
+   - `root` 参数为空 → 默认「我的文档\InkLadder」；相对路径禁止 `..`、盘符。
    - 前端 `filestore.js` 通过**挂钩**实现自动存档：包装 `IR.settings.save`、`IR.vocab.mark/removeWord/bulkMark/bulkRemove`、
      `IR.bookStore.put`。新增写库入口时务必也走这几个函数，否则不会被存档。
 3. **WebView2 必须显式初始化**——`CreationProperties` 的隐式初始化在部分运行时（Edge 154 + SDK 1.0.2792.45）
@@ -185,7 +190,18 @@ InkRead.exe
     阅读状态用 `.seg` 分段控件；滚动条已全局细圆角化（`*::-webkit-scrollbar`）。
 13. **样式全部走 CSS 变量**（`--text/--bg-panel/--accent/--success/--danger` 等），不要写死颜色，
    否则主题切换会破。
-14. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
+14. **大模型层 `web/js/ai.js`（`IR.ai`）**：
+    - 预设：`PROVIDERS`（openai/deepseek/aliyun/volcano/moonshot/zhipu/siliconflow/openrouter/anthropic/gemini/ollama/lmstudio/custom）、
+      `PROTOCOLS`（openai=`chat/completions`、anthropic=`messages`、gemini=`generateContent`）、`CONTEXT_PRESETS`（8K–1M）、
+      `STRATEGIES`（engaging 默认 / graded / literary / concise / balanced，带中文说明）。
+    - `listModels()` 支持三协议（OpenAI `/models`、Anthropic `x-api-key`+`anthropic-version`、Gemini `?key=` 过滤 generateContent）；
+      `chat()` 统一三协议请求与错误提示，遇 403 白名单提示写入 `<存档目录>/proxy-allow.txt`。请求走 `apiFetch`（`opts.signal` 已透传）。
+    - AI 翻译：阅读器每段 `.para-tr`（译）与 `.para-tr.para-ai`（AI，同 min-width）并列，独立缓存 `_paraAiTrans`；`toggleParaTrans(..., 'ai')`。
+    - AI 找书：`openFindBook()` 双标签（站点搜索 / ✨ AI 找书）；`vocabProfile()` 生成词库画像 → `recommendBooks()` 解析 JSON → `lookupBook()`（Gutendex + Open Library 核验）→ `importGutenberg()` 抓 Gutenberg 正文去头尾、建 blocks/toc/封面、存 `IR.bookStore`。**不需要 MCP**，公版检索与提示词全部内置。
+    - AI 生成书：`#btnAiBook` 紧邻「导入电子书」左侧；`generateBook()` 先生成大纲 JSON，再按上下文承接逐章生成，带进度/取消，产出 `{title,author,blocks,toc,cover,wordCount,aiMeta}` 并入库。章节数 0=自动（约每 700 词一章），字数与难度（自动匹配词库 i+1）可调。
+    - 模型配置存在 `settings.ai`，随设置存档导出/恢复；API Key 同其他 Key 一样只在本机。
+    - 新模型服务商域名需同步三处白名单（`LocalServer.cs` / `serve.py` / `desktop-bridge.js`）；当前已放行 OpenAI、DeepSeek、Moonshot、智谱、SiliconFlow、OpenRouter、Anthropic、Gemini、Groq、Mistral、xAI、Perplexity、Gutendex、Gutenberg、Open Library 等。
+15. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
 
 ---
 
@@ -199,9 +215,9 @@ node --check web/js/reader.js
 python web/tools/serve.py 8642          # 或双击 web/start-server.bat
 
 # 桌面版
-dotnet build wpf/InkRead.slnx -c Release
-wpf/bin/Release/net8.0-windows/InkRead.exe
-dotnet publish wpf/InkRead.slnx -c Release -p:PublishSingleFile=true   # 单文件发布
+dotnet build wpf/InkLadder.slnx -c Release
+wpf/bin/Release/net8.0-windows/InkLadder.exe
+dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true   # 单文件发布
 
 # 无 GUI 冒烟测试内置服务（复用 LocalServer.cs）
 cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web" "port.txt"
@@ -209,10 +225,10 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 # 全部测试（见 §7）
 ```
 
-**开发时改前端即时生效**：设 `INKREAD_WEB_DIR=<repo>\web` 再启动 exe，桌面壳会优先读磁盘文件；
+**开发时改前端即时生效**：设 `INKLADDER_WEB_DIR=<repo>\web` 再启动 exe，桌面壳会优先读磁盘文件；
 不设则读内嵌资源（需重新 `dotnet build` 才会更新）。
 
-**日志位置**：exe 同级 `InkRead.log`（不可写 → `%LOCALAPPDATA%\InkRead\inkread-desktop.log`），
+**日志位置**：exe 同级 `InkLadder.log`（不可写 → `%LOCALAPPDATA%\InkLadder\inkladder-desktop.log`），
 含运行时版本 / 端口 / 内嵌资源数 / 导航结果 / 前端启动自检（`dataset.boot`）。
 导入失败详情写入 `<存档目录>\logs\import-error-*.txt`。
 
@@ -239,7 +255,9 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 | `node web/tests/test-importers.mjs` | TXT 编码 / EPUB / MOBI（PalmDOC 回溯、尾随裁剪、多字节重叠）/ 词表 / 词形还原 / 签名 |
 | `node web/tests/test-shelf.mjs` | 阅读状态推断、分组增删改与图标、阅读时长累计、进度节流、分组框/网格渲染、词频统计与阶梯档位 |
 | `node web/tests/test-web.mjs`（需先起 serve.py） | **web 端完整性**：index.html 引用资源可达性与 MIME、关键脚本齐全、转发/存档可用、转发白名单、页面结构、新特性就位、CSS 对齐规则 |
-| `node web/tests/test-engines.mjs` | 6 引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
+| `node web/tests/test-engines.mjs` | 翻译引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
+| `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、三协议 listModels&chat、白名单与 401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
+| `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、白名单拦截、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文） |
@@ -247,7 +265,7 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 | `node web/tests/mobi-repro.mjs [文件]` | 用真实 MOBI 复现导入问题（诊断工具） |
 | `node plugin/tests/test-core.mjs` | **扩展核心**：分词/词形还原/覆盖率/等级档位/词频分层/站点识别/字幕解析（json3+srv3）/词表解析/三端词库合并回写 |
 | `node plugin/tests/test-integration.mjs` | **扩展集成**：两份 manifest 字段与资源存在性、import 依赖图、HTML 资源、离屏文档接线、端到端分析管线、商店资料与品牌图 |
-| `node plugin/tests/e2e-browser.mjs` | **扩展真机 E2E**：Edge + CDP 假视频页 + 假墨读本地服务，跑通「注入→抓字幕→比对词库→面板→存档目录直连→胶囊拖动与位置记忆（视频页 + 文章页）→晚渲染正文重试」 |
+| `node plugin/tests/e2e-browser.mjs` | **扩展真机 E2E**：Edge + CDP 假视频页 + 假墨阶本地服务，跑通「注入→抓字幕→比对词库→面板→存档目录直连→胶囊拖动与位置记忆（视频页 + 文章页）→晚渲染正文重试」 |
 | `node plugin/tools/check-syntax.mjs` | 扩展源码语法检查（把 .js 按 ESM 解析） |
 
 ---
@@ -273,17 +291,17 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 
 ---
 
-## 10. 浏览器扩展 `plugin/`（InkRead Video）
+## 10. 浏览器扩展 `plugin/`（InkLadder Video）
 
-把墨读的「词汇分级」能力延伸到**视频**：在哔哩哔哩 / YouTube 上算一个视频的**生词量、等级、i+1 推荐**。
+把墨阶的「词汇分级」能力延伸到**视频**：在哔哩哔哩 / YouTube 上算一个视频的**生词量、等级、i+1 推荐**。
 
 - **词库来源四选一，优先级从高到低**：
   1. **存档目录直连（推荐，v1.3.0 起）**：用 File System Access 绑定 `存档目录`（就是桌面/网页版写的那个
      `vocab.json` 所在目录），**不需要启动桌面版**，也不依赖任何本地服务。选中目录后句柄存进 IndexedDB
      （`inkread-video` 库 `h` store），Service Worker / 选项页 / 离屏文档三处共用。
   2. **本地服务**：复用本项目 `/__store`（已带 `Access-Control-Allow-Origin: *`），探测 17890（桌面版）/
-     8642（网页版）起始端口 → 读 `settings.json` 拿自定义 `storageDir` → 读 `vocab.json`。墨读没开就没有这条。
-  3. **导入文件**：墨读没开时的兜底 —— 导入「导出备份 JSON / vocab.json / vocab.csv / 纯词表 txt」。
+     8642（网页版）起始端口 → 读 `settings.json` 拿自定义 `storageDir` → 读 `vocab.json`。墨阶没开就没有这条。
+  3. **导入文件**：墨阶没开时的兜底 —— 导入「导出备份 JSON / vocab.json / vocab.csv / 纯词表 txt」。
   4. **旧版导入快照**：更早语法的导入结果直接当词库用。
 - **MV3 取目录的坑 & 解**：Service Worker 没有 DOM，`showDirectoryPicker` 只能在有 UI 的上下文调。
   因此：选项页负责 `showDirectoryPicker` 拿句柄 → 写 IndexedDB；后台/离屏要读文件时，**通过离屏文档
@@ -336,14 +354,14 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 
 ## English TL;DR
 
-**InkRead** is a local-first intensive English reading app. One front-end (`web/`, plain
+**InkLadder** is a local-first intensive English reading app. One front-end (`web/`, plain
 HTML/CSS/JS, no build step) runs in two shells: a browser, and a WPF + WebView2 desktop app
-(`wpf/`) that embeds the entire front-end into `InkRead.dll`.
+(`wpf/`) that embeds the entire front-end into `InkLadder.dll`.
 
 Key facts:
 - **Desktop**: `LocalServer.cs` serves embedded assets on `http://127.0.0.1:17890` and provides
   `/__proxy` (CORS bypass for translation APIs — whitelist mirrored in `web/tools/serve.py`) and
-  `/__store` (on-disk archive under `Documents\InkRead`: `settings.json`, `vocab.csv`, `books/*.json`).
+  `/__store` (on-disk archive under `Documents\InkLadder`: `settings.json`, `vocab.csv`, `books/*.json`).
 - **WebView2 must be initialised explicitly** (`EnsureCoreWebView2Async`) — implicit init silently
   fails on some runtimes and shows a blank window. The port is fixed so `localStorage`/IndexedDB
   survive restarts.

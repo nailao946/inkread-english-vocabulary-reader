@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /* gen-icons.mjs —— 生成扩展图标 PNG（零依赖：手写 PNG 编码 + 4× 超采样抗锯齿）
  *
- * 设计：深墨圆角方块 + 金色翻开的书页 + 朱红「生词」+ 墨滴（绘图见 icon-art.mjs）。
+ * 图标与 PC 桌面版 / 网页版同一套（墨阶 InkLadder：深纸底 + 琥珀阶梯书页 + 光点，绘图见 icon-art.mjs）。
  *   node plugin/tools/gen-icons.mjs
  */
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { iconShade } from './icon-art.mjs';
+import { iconShade, detailForSize } from './icon-art.mjs';
 
 const OUT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'icons');
 const SIZES = [16, 32, 48, 128];
@@ -59,17 +59,24 @@ const shade = iconShade;
 function render(size) {
   const N = size * SS;
   const acc = new Float64Array(size * size * 4);
+  const detail = detailForSize(size);
   for (let sy = 0; sy < N; sy++) {
     for (let sx = 0; sx < N; sx++) {
-      const c = shade((sx + 0.5) / N, (sy + 0.5) / N);
-      const di = ((sy / SS) | 0) * size + ((sx / SS) | 0);
-      acc[di * 4] += c[0]; acc[di * 4 + 1] += c[1]; acc[di * 4 + 2] += c[2]; acc[di * 4 + 3] += c[3];
+      const c = shade((sx + 0.5) / N, (sy + 0.5) / N, detail);
+      const di = Math.min(size - 1, (sy / SS) | 0) * size + Math.min(size - 1, (sx / SS) | 0);
+      const w = c[3] / 255;                           // 先乘 alpha 再平均，边缘不发黑
+      acc[di * 4] += c[0] * w; acc[di * 4 + 1] += c[1] * w; acc[di * 4 + 2] += c[2] * w; acc[di * 4 + 3] += c[3];
     }
   }
   const n = SS * SS;
   const out = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
-    for (let k = 0; k < 4; k++) out[i * 4 + k] = Math.max(0, Math.min(255, Math.round(acc[i * 4 + k] / n)));
+    const a = acc[i * 4 + 3] / n;
+    const cov = a / 255;
+    out[i * 4] = cov > 0 ? Math.max(0, Math.min(255, Math.round(acc[i * 4] / n / cov))) : 0;
+    out[i * 4 + 1] = cov > 0 ? Math.max(0, Math.min(255, Math.round(acc[i * 4 + 1] / n / cov))) : 0;
+    out[i * 4 + 2] = cov > 0 ? Math.max(0, Math.min(255, Math.round(acc[i * 4 + 2] / n / cov))) : 0;
+    out[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(a)));
   }
   return out;
 }

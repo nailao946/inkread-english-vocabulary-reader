@@ -1,4 +1,4 @@
-# InkLadder 墨阶 · 浏览器扩展上架资料（Chrome / Edge / Firefox）
+# 墨阶 InkLadder · 浏览器扩展上架资料（Chrome / Edge / Firefox）
 
 > 本文是**可直接复制粘贴**的上架材料包。所有字段都按各商店的硬限制校对过（名称 21 字符、简介 ≤132 字符）。
 > 简介改动务必**同步 `manifest.json` 与 `manifest.firefox.json`**——集成测试会校验两处都 ≤132 字符。
@@ -27,7 +27,7 @@
 ### 1.1 名称（Name）
 | 场景 | 文案 | 长度 |
 |---|---|---|
-| manifest / Chrome / Firefox | `InkLadder 墨阶 — 视频与文章生词量` | 21 |
+| manifest / Chrome / Firefox | `墨阶 InkLadder` | 11 |
 | Edge 备用（若超限） | `InkLadder 墨阶 — 生词量分析` | 16 |
 
 ### 1.2 一句话简介（Short description，≤132 字符）
@@ -44,7 +44,7 @@ Score Bilibili/YouTube subtitles and web articles for new words. Inline colourin
 
 **中文**
 ```
-InkLadder 墨阶 · 视频与文章生词量
+墨阶 InkLadder · 浏览器扩展
 
 看视频、读文章之前，先知道「这对我的词汇量到底难不难」。
 
@@ -138,7 +138,7 @@ PRIVACY
 | 字段 | 值 / 位置 |
 |---|---|
 | 上传包 | `dist/chrome-<version>.zip`（或 `plugin/` 目录手动打包） |
-| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
+| 名称 | `墨阶 InkLadder` |
 | 简短说明 | §1.2 中文（99 字符） |
 | 详细说明 | §1.3 中文 |
 | 类别 | Productivity |
@@ -162,7 +162,7 @@ PRIVACY
 | 字段 | 值 / 位置 |
 |---|---|
 | 上传包 | `dist/edge-<version>.zip`（Edge 用 Chromium 包，无需单独构建） |
-| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
+| 名称 | `墨阶 InkLadder` |
 | 简短说明 | §1.2 中文（99 字符） |
 | 详细说明 | §1.3 中文 |
 | 类别 | Productivity |
@@ -188,7 +188,7 @@ PRIVACY
 | 字段 | 值 |
 |---|---|
 | 上传包 | `dist/firefox-<version>.zip`（或 `.xpi`） |
-| 名称 | `InkLadder 墨阶 — 视频与文章生词量` |
+| 名称 | `墨阶 InkLadder` |
 | 摘要（Summary，≤250） | §1.2 中文 |
 | 描述 | §1.3 中文（Markdown 可用） |
 | 分类 | Other / Education |
@@ -291,12 +291,12 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>InkLadder 墨阶 浏览器扩展 · 隐私政策</title>
+  <title>墨阶 InkLadder 浏览器扩展 · 隐私政策</title>
   <style>body{max-width:720px;margin:48px auto;padding:0 20px;font:16px/1.75 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#222}
   code{background:#f3f4f6;padding:1px 5px;border-radius:4px}h2{margin-top:1.8em}</style>
 </head>
 <body>
-  <h1>InkLadder 墨阶 浏览器扩展 · 隐私政策</h1>
+  <h1>墨阶 InkLadder 浏览器扩展 · 隐私政策</h1>
   <p>最后更新：<strong>2026-10-10</strong></p>
 
   <h2>我们收集什么</h2>
@@ -489,6 +489,12 @@ The "InkLadder" desktop/web app is an optional local companion. Everything works
 ---
 
 ## 11. 版本更新说明模板（What's new）
+
+**1.6.4**
+```
+· 统一品牌：扩展名称改为「墨阶 InkLadder」，图标改用 PC 桌面版 / 网页版同一套（深纸底 + 琥珀阶梯书页 + 光点）
+· 设置页与弹出面板的品牌图标同步换成该图标
+```
 
 **1.6.3**
 ```

@@ -1,4 +1,4 @@
-# InkLadder 墨阶 — 视频与文章生词量（浏览器扩展）
+# 墨阶 InkLadder — 浏览器扩展（视频与文章生词量）
 
 给**哔哩哔哩 / YouTube 的视频**和**普通网页的英文文章**算一笔账：
 **这段材料对我（你的墨阶词库）来说，有多难？值不值得读？**
@@ -372,7 +372,7 @@ plugin/
    ├─ calibrate.mjs           客观难度 L1–L5 阈值校准
    ├─ calibrate-rating.mjs    ★ CEFR 阈值与蓝思锚点校准
    ├─ sync-dict.mjs           ★ 把 web/dict/*.json 同步进 data/dict/（build.mjs 打包前自动调用）
-   ├─ icon-art.mjs            ★ 扩展图标矢量绘制（深墨底 + 金色书页 + 朱红生词；gen-icons / gen-store 共用）
+   ├─ icon-art.mjs            ★ 扩展图标矢量绘制（与 PC 端 / 网页版同一套：深纸底 + 琥珀阶梯书页 + 光点；gen-icons / gen-store 共用）
    ├─ gen-icons.mjs           生成扩展图标 PNG
    ├─ gen-store.mjs           ★ 生成商店品牌图（300 店标 / 440×280 / 1400×560）
    ├─ gen-screens.mjs         ★ 用真实截图合成 1280×800 商店宣传图

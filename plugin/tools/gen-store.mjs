@@ -105,7 +105,7 @@ function promoShade(px, py, W, H, L) {
   /* ---- 品牌图标（左侧方块） ---- */
   const S = L.icon, ix0 = L.iconX, iy0 = (H - S) / 2;
   if (px >= ix0 && px < ix0 + S && py >= iy0 && py < iy0 + S) {
-    const c = iconShade((px - ix0) / S, (py - iy0) / S);
+    const c = iconShade((px - ix0) / S, (py - iy0) / S, 2);
     if (c[3] > 0) return c;
   }
 
@@ -198,7 +198,7 @@ function renderIcon(size) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let sy = 0; sy < N; sy++) {
         for (let sx = 0; sx < N; sx++) {
-          const c = iconShade((x + (sx + 0.5) / N) / size, (y + (sy + 0.5) / N) / size);
+          const c = iconShade((x + (sx + 0.5) / N) / size, (y + (sy + 0.5) / N) / size, 2);
           r += c[0]; g += c[1]; b += c[2]; a += c[3];
         }
       }

@@ -24,10 +24,9 @@ body {
 /* ---------- 顶栏 ---------- */
 .top { display: flex; align-items: center; justify-content: space-between; padding: 13px 14px 11px; }
 .brand { display: flex; align-items: center; gap: 9px; }
-.mark {
-  width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
-  background: linear-gradient(140deg, #f5c451, #d97706); color: #1a1407;
-  font-weight: 800; font-size: 15px; box-shadow: 0 3px 12px rgba(240, 180, 41, .28);
+.brand img.mark {
+  width: 30px; height: 30px; border-radius: 8px; display: block; object-fit: contain; flex: none;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .35);
 }
 .brand-t { display: flex; flex-direction: column; line-height: 1.25; }
 .brand-t b { font-size: 13.5px; letter-spacing: .01em; }

@@ -1290,12 +1290,20 @@
     showWordCard(word, st, { left: rect.left, top: rect.top, bottom: rect.bottom });
   }
 
-  /* 单词卡片：先出壳（含状态），再异步补释义 —— 全程不阻塞点击响应 */
+  /* 当前打开着的单词卡片（阅读模式）：{ seq, word, st, at, entry } —— 标记后要就地重绘 */
+  let _wordCard = null;
+  let _cardSeq = 0;
+
+  /* 单词卡片：先出壳（含状态 + 标记按钮），再异步补释义 —— 全程不阻塞点击响应 */
   async function showWordCard(word, st, at) {
     const card = readerRefs.card;
     const lower = String(word).toLowerCase();
+    const seq = ++_cardSeq;
+    _phraseCard = null;
+    _wordCard = { seq, word, st, at, entry: null };
     card.hidden = false;
     card.innerHTML = cardHtml(word, st, null);
+    bindWordCard(card, word);
     place(card, at);
     let entry = dictCache.get(lower);
     if (entry === undefined) {
@@ -1303,8 +1311,53 @@
       catch (err) { entry = { ok: false, message: '通信失败：' + (err && err.message || err) }; }
       dictCache.set(lower, entry || { ok: false, message: '未查到释义' });
     }
+    if (!_wordCard || _wordCard.seq !== seq) return;     /* 等词典期间用户已经点了别的词 / 收起卡片 */
+    _wordCard.entry = entry || null;
     card.innerHTML = cardHtml(word, st, entry);
+    bindWordCard(card, word);
     place(card, at);
+  }
+
+  /* 阅读模式卡片上的「生词本 / 在学 / 已学」：写入标记 → 重算文章 → 刷新正文词色与卡片 */
+  function bindWordCard(card, word) {
+    card.querySelectorAll('[data-mk]').forEach(b => b.addEventListener('click', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      markWordInReader(word, b.dataset.mk || null);
+    }));
+    card.addEventListener('click', ev => ev.stopPropagation());
+  }
+
+  function restyleReaderWord(lower, fallback) {
+    if (!readerRefs || !readerRefs.content) return;
+    const st = statusMap().get(lower) || fallback || 'unknown';
+    let list;
+    try { list = readerRefs.content.querySelectorAll('.w'); } catch (e) { return; }
+    for (const s of list) {
+      if (String(s.dataset.w || '').toLowerCase() !== lower) continue;
+      s.className = 'w w-' + st;
+    }
+  }
+
+  async function markWordInReader(word, status) {
+    const lower = String(word || '').toLowerCase();
+    const cur = (marksWords[lower] || {}).status || null;
+    const next = (status == null) ? null : (cur === status ? null : status);   /* 再点一次 = 取消 */
+    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, urlKey: pageKey() }); } catch (e) { /* 忽略 */ }
+    if (next) marksWords[lower] = { status: next, at: Date.now() }; else delete marksWords[lower];
+    restyleReaderWord(lower, next || 'unknown');
+    /* 后台已失效文章缓存 → 重新分析拿最新 statuses / report（顶部统计跟着变） */
+    await probe(true);
+    restyleReaderWord(lower, next || 'unknown');
+    renderReaderChrome();
+    const wc = _wordCard;
+    if (wc && String(wc.word).toLowerCase() === lower && readerRefs && !readerRefs.card.hidden) {
+      const card = readerRefs.card;
+      wc.st = statusMap().get(lower) || next || 'unknown';
+      card.innerHTML = cardHtml(wc.word, wc.st, wc.entry || dictCache.get(lower) || null);
+      bindWordCard(card, wc.word);
+      place(card, wc.at);
+    }
+    if (open) renderPanel();
   }
 
   /* ---------- 词组卡片（点词组 → 整组中文 + 「分开看」） ---------- */
@@ -1317,6 +1370,7 @@
     const off = ph.dataset.phm || '';
     const rect = ph.getBoundingClientRect();
     const at = { left: rect.left, top: rect.top, bottom: rect.bottom };
+    _wordCard = null;
     _phraseCard = { surface, base, el: ph, at };
     const card = readerRefs.card;
     card.hidden = false;
@@ -1384,6 +1438,14 @@
     });
   }
 
+  /* 释义卡片的「生词本 / 在学 / 已学」标记行（阅读模式与内联模式共用） */
+  function mkRowHtml(word) {
+    const cur = (marksWords[String(word || '').toLowerCase()] || {}).status || null;
+    const btn = (id, label) => `<button data-mk="${id}" data-on="${cur === id ? 1 : 0}">${label}</button>`;
+    const clr = cur ? `<button class="clr" data-mk="" title="取消标记">✕</button>` : '';
+    return `<div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>`;
+  }
+
   /* 一次性渲染整张卡片——避免「先插音标再删掉」这类残留节点 bug */
   function cardHtml(word, st, entry) {
     const ok = !!(entry && entry.ok);
@@ -1399,6 +1461,7 @@
         <span class="st" data-s="${esc(st)}">${esc(STATUS_TXT[st] || st)}</span>
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
+      ${mkRowHtml(word)}
       <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
@@ -1413,6 +1476,7 @@
 
   function hideCard() {
     _phraseCard = null;
+    _wordCard = null;
     if (readerRefs) readerRefs.card.hidden = true;
   }
 
@@ -1859,18 +1923,12 @@
       if (ok) meaning = entry.meaning || '(无释义)';
       else meaning = (entry.message || '未查到释义') + ((entry.word && entry.word !== word.toLowerCase()) ? `（原形 ${entry.word}）` : '');
     }
-    const cur = (marksWords[word.toLowerCase()] || {}).status || null;
-    const btn = (id, label, cls) =>
-      `<button data-mk="${id}" data-on="${cur === id ? 1 : 0}"${cls ? ' class="' + cls + '"' : ''}>${label}</button>`;
-    const clr = cur ? `<button class="clr" data-mk="" title="取消标记">✕</button>` : '';
     return `<div class="hd">
         <span class="wd">${esc(word)}</span>${phon}
         <span class="st" data-s="${esc(st)}">${esc(STATUS_TXT[st] || st)}</span>
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
-      <div class="mk">
-        ${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}
-      </div>
+      ${mkRowHtml(word)}
       <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 

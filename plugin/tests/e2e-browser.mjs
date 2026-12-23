@@ -637,6 +637,66 @@ try {
   check('阅读模式：卡片标注词库状态（生词本）', /生词本/.test(cardText), cardText);
   check('阅读模式：卡片带音标（ECDICT 内置词典）', /v[əә]'?kæb|vəˈkæb/.test(cardText), cardText);
 
+  /* 阅读模式卡片的标记按钮：生词本 / 在学 / 已学，点完立刻改词色并保留卡片 */
+  const rdMk = await page.eval(`(() => {
+    const h = document.getElementById('inkread-reader-root');
+    const c = h.shadowRoot.querySelector('.card');
+    if (!c) return null;
+    const q = id => c.querySelector('[data-mk="' + id + '"]');
+    const btnTexts = ['new', 'learning', 'known'].map(id => (q(id) ? q(id).textContent.trim() : ''));
+    return { new: !!q('new'), learning: !!q('learning'), known: !!q('known'), texts: btnTexts,
+      on: q('new') ? q('new').getAttribute('data-on') : '',
+      allHaveOn: ['new', 'learning', 'known'].every(id => q(id) && q(id).hasAttribute('data-on')) };
+  })()`);
+  check('阅读模式：卡片带标记按钮（生词本/在学/已学）',
+    !!rdMk && rdMk.new && rdMk.learning && rdMk.known && /生词本/.test(rdMk.texts[0]) && /在学/.test(rdMk.texts[1]) && /已学/.test(rdMk.texts[2]),
+    JSON.stringify(rdMk));
+  check('阅读模式：标记按钮带高亮状态属性（data-on）', !!rdMk && rdMk.allHaveOn, JSON.stringify(rdMk));
+
+  const rdVocabCls = () => page.eval(`(() => {
+    const h = document.getElementById('inkread-reader-root');
+    const r = h && h.shadowRoot ? h.shadowRoot.querySelector('.reader') : null;
+    const el = r ? Array.from(r.querySelectorAll('.rd-content .w')).find(w => w.textContent === 'vocabulary') : null;
+    return el ? ((el.className.match(/w-(\\w+)/) || [])[1] || '') : '(missing)';
+  })()`);
+  const rdCardSnap = () => page.eval(`(() => {
+    const h = document.getElementById('inkread-reader-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    if (!c || c.hidden) return null;
+    const st = c.querySelector('.st');
+    const k = c.querySelector('[data-mk="known"]');
+    return { text: c.innerText, st: st ? st.getAttribute('data-s') : '', knownOn: k ? k.getAttribute('data-on') : '' };
+  })()`);
+
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-mk="known"]'); if (b) b.click(); return 1; })()`);
+  let rdAfterMark = null;
+  for (let i = 0; i < 20; i++) {
+    await sleep(300);
+    const cls = await rdVocabCls();
+    const cs = await rdCardSnap();
+    rdAfterMark = { cls, card: cs };
+    if (cls === 'known' && cs) break;
+  }
+  check('阅读模式标记：点「已学」→ 正文词色变为已学（w-known）', !!rdAfterMark && rdAfterMark.cls === 'known', JSON.stringify(rdAfterMark && rdAfterMark.cls));
+  check('阅读模式标记：点完卡片仍打开且状态同步（已学 / 按钮高亮）',
+    !!rdAfterMark && !!rdAfterMark.card && rdAfterMark.card.st === 'known' && rdAfterMark.card.knownOn === '1',
+    JSON.stringify(rdAfterMark && rdAfterMark.card && { st: rdAfterMark.card.st, knownOn: rdAfterMark.card.knownOn }));
+
+  /* 再点一次同一个按钮 = 取消标记 → 回到词库原本的「生词本」 */
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-mk="known"]'); if (b) b.click(); return 1; })()`);
+  let rdAfterCancel = null;
+  for (let i = 0; i < 20; i++) {
+    await sleep(300);
+    const cls = await rdVocabCls();
+    const cs = await rdCardSnap();
+    rdAfterCancel = { cls, card: cs };
+    if (cls === 'new' && cs) break;
+  }
+  check('阅读模式标记：再点「已学」取消标记 → 回到生词本（w-new）', !!rdAfterCancel && rdAfterCancel.cls === 'new', JSON.stringify(rdAfterCancel && rdAfterCancel.cls));
+  check('阅读模式标记：取消后卡片状态回到生词本', !!rdAfterCancel && !!rdAfterCancel.card && rdAfterCancel.card.st === 'new', JSON.stringify(rdAfterCancel && rdAfterCancel.card && rdAfterCancel.card.st));
+
   /* 只看生词 / 退出 */
   await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
     h.shadowRoot.querySelector('[data-act="dim"]').click(); return 1; })()`);

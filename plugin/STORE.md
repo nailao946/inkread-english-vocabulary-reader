@@ -217,7 +217,7 @@ PRIVACY
 | `*://*.bilibili.com/*`<br>`*://*.hdslb.com/*` | 读取 B 站页面数据与字幕文件（`aisubtitle.hdslb.com` 等 CDN） | 仅在这些域发起请求 |
 | `*://*.youtube.com/*` | 读取 YouTube 页面数据与公开字幕（`/api/timedtext`） | 仅在该域发起请求 |
 | `http://127.0.0.1/*`<br>`http://localhost/*` | **可选**联动：探测本机墨阶服务（`/__store`）读取词库 / 一次性读取翻译配置 | 探测失败即静默跳过，不影响任何功能 |
-| 翻译引擎域名（有道 / 腾讯 / 阿里 / 火山 / DeepL / 微软 / 谷歌 / 必应 / MyMemory / LibreTranslate 等 20 余条） | **v1.6.0 起**「在线翻译 / 段落翻译」由扩展后台**直连**各引擎接口（不再经本机 `/__proxy` 转发），没配 Key 时不会发任何请求 | 只有你开启在线翻译时才发请求；自定义 LibreTranslate 域名走**可选权限**，点「连通性测试」时才申请 |
+| 翻译引擎域名（有道 / 腾讯 / 阿里 / 火山 / DeepL / 微软 / 谷歌 / 必应 / MyMemory / LibreTranslate 等 20 余条）+ `http://*/*` / `https://*/*` | **v1.6.0 起**「在线翻译 / 段落翻译」由扩展后台**直连**各引擎接口（不再经本机 `/__proxy` 转发），没配 Key 时不会发任何请求；**v1.7.0 起**同时支持直连你导入的大模型（OpenAI 兼容 / Anthropic / Gemini，含自定义中转站与本地模型），因此需通配的 http/https 权限；只在你点「AI」/「译」时才发请求 | 只有你开启在线翻译或点段落 AI 翻译时才发请求；自定义 LibreTranslate 域名走**可选权限**，点「连通性测试」时才申请 |
 
 > 已知移除项：`*://*.googlevideo.com/*` 已在 v1.4.1 删除 —— 该域只承载视频流，本扩展从不下载视频，属无关权限。
 >
@@ -262,9 +262,9 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 主机权限只覆盖四类目标，每条都对应一个具体功能：
 1) *://*.youtube.com/*、*://*.bilibili.com/*、*://*.hdslb.com/*：读取这两个视频网站的公开字幕（YouTube 走 /api/timedtext；B 站的字幕文件存放在 hdslb.com 的 CDN 上），用于统计生词量。
 2) http://127.0.0.1/*、http://localhost/*：可选功能，联动本机运行的墨阶桌面版/网页版，读取用户自己的词库文件，并可一次性读取用户自己的翻译接口配置；探测不到就静默跳过。
-3) 翻译引擎接口域名（有道 openapi.youdao.com、腾讯 tmt.tencentcloudapi.com、阿里云 dashscope/mt、火山方舟与机器翻译、DeepL、微软翻译、谷歌翻译、必应翻译、MyMemory、LibreTranslate 公共实例等）：仅在用户开启「在线翻译 / 段落翻译」时，由扩展后台把用户自己配置的文本发给用户自己选择的翻译引擎并取回译文。不配置 Key 时不会发出任何翻译请求。
-4) 为了让「网页文章分析 / 逐词上色」能工作在用户实际阅读的任意网站上，内容脚本声明了 http://*/* 与 https://*/*。因此安装时会提示「读取和更改你访问的所有网站上的数据」。实际行为是：页面加载后只读取正文可见文本，在本地统计生词量并做上色标注，不与任何服务器通信，数据不离开浏览器，且可在设置页按站点一键关闭；搜索引擎结果页与超链接内的词不启用，避免影响点击链接。
-另声明了 optional_host_permissions: https://*/* 与 http://*/*，仅用于用户自行填写自定义 LibreTranslate 地址后、点击「连通性测试 / 翻译」时按需申请该域名，不填则不会申请。
+3) 翻译引擎接口域名（有道 openapi.youdao.com、腾讯 tmt.tencentcloudapi.com、阿里云 dashscope/mt、火山方舟与机器翻译、DeepL、微软翻译、谷歌翻译、必应翻译、MyMemory、LibreTranslate 公共实例等）+ http://*/*、https://*/*：仅在用户开启「在线翻译 / 段落翻译」或点击段落「AI」时，由扩展后台把用户自己配置的文本发给用户自己选择的翻译引擎 / 大模型（OpenAI 兼容、Anthropic、Gemini，可含自定义中转站或本地 Ollama / LM Studio）并取回译文。不配置 Key、不点翻译时不会发出任何翻译请求。
+4) 为了让「网页文章分析 / 逐词上色」能工作在用户实际阅读的任意网站上，内容脚本声明了 http://*/* 与 https://*/*（v1.7.0 起同两条也写入 host_permissions，供后台直连用户自定义的大模型地址）。因此安装时会提示「读取和更改你访问的所有网站上的数据」。实际行为是：页面加载后只读取正文可见文本，在本地统计生词量并做上色标注，不与任何服务器通信，数据不离开浏览器，且可在设置页按站点一键关闭；搜索引擎结果页与超链接内的词不启用，避免影响点击链接。
+另保留 optional_host_permissions: https://*/* 与 http://*/* 以兼容旧版本升级路径。
 扩展未申请 <all_urls> 主机权限，也未申请 tabs、webRequest、cookies、history、downloads、management 等权限。v1.4.1 起已移除与功能无关的 googlevideo.com（该域只承载视频流，本扩展不下载视频）。
 ```
 
@@ -489,6 +489,14 @@ The "InkLadder" desktop/web app is an optional local companion. Everything works
 ---
 
 ## 11. 版本更新说明模板（What's new）
+
+**1.7.0**
+
+· 修复：三端词库双向同步 —— 网页版/桌面版写盘前先合并磁盘且每 2 秒实时拉取，不再用旧缓存覆盖插件刚写的词（修「插件 194 词 / PC 183 词」）
+· 新增：插件写回词库时带上卡片释义（新词写入 `meaning`、旧词为空时补全），下次不再耗 API 翻译
+· 新增：取消标记用墓碑文件 `vocab-tombstones.json`，不会被他端旧缓存回弹；插件每分钟静默对齐词库
+· 新增：阅读模式每段「译」旁增加小「AI」按钮（大模型段落翻译，随 `settings.json → settings.ai` 一次性导入，支持 OpenAI 兼容 / Anthropic / Gemini）
+· 其它：后台新增 `alarms` 权限；直连大模型补通配 http/https 主机权限
 
 **1.6.4**
 ```

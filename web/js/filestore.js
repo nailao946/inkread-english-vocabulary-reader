@@ -11,6 +11,10 @@ IR.filestore = {
   _restoring: false,  /* 恢复过程中不回写 */
   _timers: {},
   _lastMsg: '',
+  _chain: null,       /* 词库同步串行锁（避免存档/拉取/保存并发互相覆盖） */
+  _lastDiskText: null,/* 最近一次读到/写入的 vocab.json 原文，用来判断磁盘是否被其它端改动 */
+  _watchStarted: false,
+  _watchBusy: false,
 
   /* ---------- 基础请求 ---------- */
   dir() {
@@ -94,45 +98,166 @@ IR.filestore = {
      合并规则（不会用「另一端的旧数据」覆盖掉较新的编辑）：
        · 逐词比 updatedAt（缺则用 addedAt），谁改得晚听谁的；
        · 磁盘有、本机没有的词 → 并入本机；
-       · 本机有、磁盘没有的词，或本机更新 → 保留本机并写回磁盘。
-     返回 { ok, added, updated, pushed, total } */
-  async mergeVocab() {
+       · 本机有、磁盘没有的词，或本机更新 → 保留本机并写回磁盘；
+       · 两端同时间戳但字段不同 → 收敛成同一份（状态取磁盘，释义优先保留非空）；
+       · 取消标记（插件把词从词库删掉）通过 vocab-tombstones.json 墓碑生效，
+         时间戳早于墓碑的词会被移除，避免「本机旧缓存又把词写回磁盘」。
+     返回 { ok, added, updated, pushed, total, disk } */
+  _keyOf(e) { return String((e && (e.word || e.display)) || '').trim().toLowerCase(); },
+  _tsOf(e) { return Number((e && (e.updatedAt || e.addedAt)) || 0) || 0; },
+  _withLock(fn) {
+    const prev = this._chain || Promise.resolve();
+    let release;
+    this._chain = new Promise(r => { release = r; });
+    return prev.catch(() => {}).then(fn).finally(() => release());
+  },
+  _parseTombstones(txt) {
+    if (!txt) return [];
+    try {
+      const a = JSON.parse(txt);
+      if (!Array.isArray(a)) return [];
+      const out = [];
+      for (const t of a) {
+        const w = String((t && t.word) || '').trim().toLowerCase();
+        if (w) out.push({ word: w, at: Number(t && t.at) || 0 });
+      }
+      return out;
+    } catch (e) { return []; }
+  },
+  /* 纯合并：返回并集词条 + 需要写入本机的词条 + 需要从本机删除的词 */
+  _mergeLists(local, disk, tombMap) {
+    const keyOf = e => this._keyOf(e), tsOf = e => this._tsOf(e);
+    const tombAt = w => (tombMap && tombMap.get(w)) || 0;
+    const out = new Map();
+    const picked = new Map();       /* 磁盘更晚 / 磁盘新增 → 写回本机 IndexedDB */
+    const removedLocal = [];
+    let added = 0, updated = 0, pushed = 0, removed = 0;
+
+    for (const e of (local || [])) {
+      const k = keyOf(e);
+      if (!k) continue;
+      if (tombAt(k) >= tsOf(e)) { removedLocal.push(k); removed++; continue; }
+      out.set(k, e);
+    }
+    for (const de of (disk || [])) {
+      const k = keyOf(de);
+      if (!k) continue;
+      if (tombAt(k) >= tsOf(de)) continue;          /* 墓碑更新 → 磁盘这份也算过期 */
+      const cur = out.get(k);
+      if (!cur) { out.set(k, de); picked.set(k, de); added++; continue; }
+      const dt = tsOf(de), ct = tsOf(cur);
+      if (dt > ct) {
+        const merged = { ...de };
+        if (!String(merged.meaning || '').trim() && String(cur.meaning || '').trim()) merged.meaning = cur.meaning;
+        if (!String(merged.display || '').trim() && cur.display) merged.display = cur.display;
+        merged.addedAt = merged.addedAt || cur.addedAt;
+        out.set(k, merged); picked.set(k, merged); updated++;
+      } else if (ct > dt) {
+        pushed++;                                   /* 本机较新：写盘时带出去 */
+      } else {
+        /* 同时间戳：收敛，避免两端永远各执一份 */
+        const merged = { ...cur };
+        if (!String(merged.meaning || '').trim() && String(de.meaning || '').trim()) merged.meaning = de.meaning;
+        if (!String(de.status || '') && merged.status) { /* 保留本机状态 */ }
+        else if (merged.status !== de.status) merged.status = de.status;
+        if (String(de.display || '').trim() && String(de.display) !== String(cur.display || '')) merged.display = de.display;
+        if (merged.status !== cur.status || merged.meaning !== cur.meaning || merged.display !== cur.display) {
+          out.set(k, merged); picked.set(k, merged); updated++;
+        }
+      }
+    }
+    return { entries: Array.from(out.values()), picked, removedLocal, added, updated, pushed, removed };
+  },
+  _diskDiffers(disk, entries) {
+    if (!Array.isArray(disk) || disk.length !== entries.length) return true;
+    const dm = new Map();
+    for (const d of disk) { const k = this._keyOf(d); if (!k) continue; dm.set(k, d); }
+    if (dm.size !== entries.length) return true;
+    for (const e of entries) {
+      const d = dm.get(this._keyOf(e));
+      if (!d) return true;
+      if ((d.status || '') !== (e.status || '')) return true;
+      if (String(d.meaning || '') !== String(e.meaning || '')) return true;
+      if (String(d.display || '') !== String(e.display || '')) return true;
+    }
+    return false;
+  },
+  async _syncVocabInner(opts) {
+    opts = opts || {};
     if (!await this.probe()) return { ok: false, reason: 'no-store' };
     const txt = await this.read('vocab.json');
     if (!txt) return { ok: false, reason: 'no-file' };
+    if (opts.onlyIfChanged && txt === this._lastDiskText) {
+      return { ok: true, unchanged: true, added: 0, updated: 0, pushed: 0, removed: 0, total: (IR.vocab.cache || []).length };
+    }
     let disk = null;
     try { disk = JSON.parse(txt); } catch (e) { return { ok: false, reason: 'bad-json' }; }
     if (!Array.isArray(disk)) disk = [];
+    const tombstones = this._parseTombstones(await this.read('vocab-tombstones.json'));
+    const tombMap = new Map(tombstones.map(t => [t.word, t.at]));
 
-    const keyOf = e => String((e && (e.word || e.display)) || '').trim().toLowerCase();
-    const tsOf = e => Number((e && (e.updatedAt || e.addedAt)) || 0) || 0;
-
-    const picked = new Map();        /* 需要写回本机存储的记录 */
-    const byWord = new Map();
-    for (const e of (IR.vocab.cache || [])) { const k = keyOf(e); if (k) byWord.set(k, e); }
-
-    let added = 0, updated = 0;
-    const pushBack = [];
-    for (const de of disk) {
-      const k = keyOf(de);
-      if (!k) continue;
-      const cur = byWord.get(k);
-      if (!cur) { byWord.set(k, de); picked.set(k, de); added++; continue; }
-      const dt = tsOf(de), ct = tsOf(cur);
-      if (dt > ct) { byWord.set(k, de); picked.set(k, de); updated++; }
-      else if (ct > dt) pushBack.push(cur);
-    }
-
-    let pushed = 0;
-    if (picked.size) {
-      await IR.vocabStore.bulkPut(Array.from(picked.values()));
+    const res = this._mergeLists(IR.vocab.cache || [], disk, tombMap);
+    if (res.picked.size) {
+      await IR.vocabStore.bulkPut(Array.from(res.picked.values()));
       await IR.vocab.reload();
     }
-    if (pushBack.length) {
-      const ok = await this.saveVocab();
-      if (ok) pushed = pushBack.length;
+    if (res.removedLocal.length) {
+      for (const w of res.removedLocal) {
+        try { await IR.vocabStore.remove(w); } catch (e) { /* 忽略单个删除失败 */ }
+      }
+      await IR.vocab.reload();
     }
-    return { ok: true, added, updated, pushed, total: byWord.size, disk: disk.length };
+    const entries = IR.vocab.cache || [];
+
+    /* 已重新标记（更新时间晚于墓碑）的词 → 墓碑作废；其余保留，防止别的端的旧缓存把词加回来 */
+    const liveTomb = tombstones.filter(t => {
+      const e = entries.find(x => this._keyOf(x) === t.word);
+      return !(e && this._tsOf(e) > t.at);
+    });
+    const tombOut = liveTomb.map(t => ({ word: t.word, at: t.at }));
+    const tombChanged = tombOut.length !== tombstones.length ||
+      tombOut.some((t, i) => t.word !== tombstones[i].word || t.at !== tombstones[i].at);
+
+    if (opts.write !== false && !this._restoring) {
+      if (this._diskDiffers(disk, entries)) {
+        const jsonText = JSON.stringify(entries, null, 1);
+        await this.write('vocab.csv', this.csvVocab(entries));
+        await this.write('vocab.json', jsonText);
+        this._lastDiskText = jsonText;
+      } else {
+        this._lastDiskText = txt;
+      }
+      if (tombChanged && (tombOut.length || tombstones.length)) {
+        await this.write('vocab-tombstones.json', JSON.stringify(tombOut, null, 1));
+      }
+    }
+    return {
+      ok: true, added: res.added, updated: res.updated, pushed: res.pushed,
+      removed: res.removed, total: entries.length, disk: disk.length
+    };
+  },
+  async mergeVocab() {
+    return this._withLock(() => this._syncVocabInner({ write: true }));
+  },
+
+  /* 实时对齐：网页/桌面版开着时，插件写回的词立刻出现在词库里；
+     先比对原文，磁盘没变就不解析、不碰 IndexedDB。 */
+  watchVocab() {
+    if (this._watchStarted || this._noWatch) return;
+    this._watchStarted = true;
+    const tick = () => {
+      if (this._watchBusy || this._restoring) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this._watchBusy = true;
+      this._withLock(() => this._syncVocabInner({ write: true, onlyIfChanged: true }))
+        .catch(() => null)
+        .finally(() => { this._watchBusy = false; });
+    };
+    try {
+      setInterval(tick, 2000);
+      window.addEventListener('focus', tick);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
+    } catch (e) { /* 非浏览器环境忽略 */ }
   },
 
   /* ---------- 存档动作 ---------- */
@@ -142,10 +267,31 @@ IR.filestore = {
   },
   async saveVocab() {
     if (this._restoring) return false;
-    const entries = IR.vocab.cache || [];
-    const okCsv = await this.write('vocab.csv', this.csvVocab(entries));
-    const okJson = await this.writeJson('vocab.json', entries);
-    return okCsv || okJson;
+    return this._withLock(async () => {
+      if (this._restoring) return false;
+      /* 关键：写盘前先吸收磁盘上更新的词（插件新增/修改/删除），
+         否则本机旧缓存整份覆盖会把插件刚标进 vocab.json 的词冲掉（194 → 183 的根因）。 */
+      try { await this._syncVocabInner({ write: false }); } catch (e) { /* 合并失败仍尝试保存本机 */ }
+      const entries = IR.vocab.cache || [];
+      const okCsv = await this.write('vocab.csv', this.csvVocab(entries));
+      const okJson = await this.writeJson('vocab.json', entries);
+      if (okCsv || okJson) {
+        this._lastDiskText = JSON.stringify(entries, null, 1);
+        /* 重新标记（时间晚于墓碑）的词 → 顺手清理墓碑，避免墓碑文件越积越大 */
+        try {
+          const tombTxt = await this.read('vocab-tombstones.json');
+          if (tombTxt) {
+            const tomb = this._parseTombstones(tombTxt);
+            const live = tomb.filter(t => {
+              const e = entries.find(x => this._keyOf(x) === t.word);
+              return !(e && this._tsOf(e) > t.at);
+            });
+            if (live.length !== tomb.length) await this.write('vocab-tombstones.json', JSON.stringify(live, null, 1));
+          }
+        } catch (e) { /* 忽略 */ }
+      }
+      return okCsv || okJson;
+    });
   },
   async saveBook(book) {
     if (this._restoring || !book || !book.id) return false;
@@ -266,6 +412,9 @@ IR.filestore = {
     window.addEventListener('pagehide', () => {
       try { IR.filestore.saveSettings(); } catch (e) { /* 忽略 */ }
     });
+
+    /* 插件/另一端的修改实时拉取：不用重启网页版 / 再点「并入磁盘词库」 */
+    this.watchVocab();
 
     return ok;
   }

@@ -50,20 +50,26 @@ export function marksToChanges(words) {
 
 /**
  * 把 {word: status} 的改动合并进墨阶词条数组（原地不动，返回新数组）。
- *   · 已存在的词：只改 status + updatedAt（保留 meaning / display / addedAt 等原字段）
- *   · 新词：追加 {word, display, meaning:'', status, source:'inkread-plugin', addedAt, updatedAt}
- * 状态未变化的词会被跳过，因此「重复推送同一批标记」不会造成文件抖动。
+ *   · 已存在的词：改 status + updatedAt；若原词条没有释义且本次带了释义 → 顺带补全（不覆盖已有释义）
+ *   · 新词：追加 {word, display, meaning: meanings[word] || '', status, source:'inkread-plugin', addedAt, updatedAt}
+ * 状态未变化、释义也没补上的词会被跳过，因此「重复推送同一批标记」不会造成文件抖动。
  *
  * @param {Array} list      现有 vocab.json 内容（可为 null）
  * @param {object} changes  {word: status}
  * @param {number} now      时间戳
+ * @param {object} [meanings] {word: 释义}（可选：卡片里查到的离线词典/在线翻译结果，写回词库后下次不再消耗 API）
  * @returns {{entries:Array, added:number, updated:number, changed:number}}
  */
-export function upsertEntries(list, changes, now) {
+export function upsertEntries(list, changes, now, meanings) {
   const src = Array.isArray(list) ? list.filter(e => e && typeof e === 'object') : [];
   const at = now || Date.now();
   const idx = new Map();
   src.forEach((e, i) => { const w = entryWord(e); if (w && !idx.has(w)) idx.set(w, i); });
+  const meanOf = (raw, w) => {
+    if (!meanings || typeof meanings !== 'object') return '';
+    const v = (meanings[w] != null ? meanings[w] : (meanings[raw] != null ? meanings[raw] : ''));
+    return String(v == null ? '' : v).trim();
+  };
 
   let added = 0, updated = 0;
   for (const raw of Object.keys(changes || {})) {
@@ -71,20 +77,47 @@ export function upsertEntries(list, changes, now) {
     if (!w || !WORD_RE.test(w)) continue;
     const st = statusStrict(changes[raw], '');
     if (!st) continue;
+    const mean = meanOf(raw, w);
     const i = idx.get(w);
     if (i == null) {
       idx.set(w, src.length);
       src.push({
-        word: w, display: w, meaning: '', status: st,
+        word: w, display: w, meaning: mean, status: st,
         source: PLUGIN_SOURCE, addedAt: at, updatedAt: at
       });
       added++;
-    } else if (statusStrict(src[i].status, '') !== st) {
-      src[i] = { ...src[i], status: st, updatedAt: at };
-      updated++;
+    } else {
+      const cur = src[i];
+      const stChanged = statusStrict(cur.status, '') !== st;
+      const needMean = !!mean && !String(cur.meaning || '').trim();
+      if (stChanged || needMean) {
+        const next = { ...cur, status: st, updatedAt: at };
+        if (needMean) next.meaning = mean;
+        src[i] = next;
+        updated++;
+      }
     }
   }
   return { entries: src, added, updated, changed: added + updated };
+}
+
+/** 墓碑：把被取消标记、且词库原本没有的词记下来（带时间戳），防止别的端旧缓存把它加回来 */
+export function addTombstones(list, words, at) {
+  const src = Array.isArray(list) ? list.filter(t => t && t.word) : [];
+  const map = new Map(src.map(t => [String(t.word).toLowerCase(), Number(t.at) || 0]));
+  for (const raw of (words || [])) {
+    const w = String(raw || '').trim().toLowerCase();
+    if (!w || !WORD_RE.test(w)) continue;
+    map.set(w, at || Date.now());
+  }
+  return Array.from(map, ([word, t]) => ({ word, at: t }));
+}
+
+/** 重新标记了某个词 → 把它的墓碑清掉（新标记的时间更新，不再受旧墓碑约束） */
+export function clearTombstones(list, words) {
+  const set = new Set((words || []).map(w => String(w || '').trim().toLowerCase()).filter(Boolean));
+  if (!set.size) return Array.isArray(list) ? list.slice() : [];
+  return (Array.isArray(list) ? list : []).filter(t => t && t.word && !set.has(String(t.word).toLowerCase()));
 }
 
 /**

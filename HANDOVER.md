@@ -346,6 +346,9 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
   - 网页/桌面版在**每次启动 `restore()`** 时调 `web/js/filestore.js#mergeVocab()`：按每词 `updatedAt` 双向合并，
     磁盘更新→并入本地，本地更新→回写磁盘；没变化不写。设置页另给手动「并入磁盘词库」按钮。
   - 合并口径以 `updatedAt` 新旧为准（新的赢），因此三端任一处改动，其它两端下次启动/手动同步即对齐。
+  - **v1.7.0 实时双向同步 + 释义 + 墓碑**：`filestore.saveVocab()` 写盘前先调 `_syncVocabInner({write:false})` 吸收磁盘新增/更新（修「插件新增词被 PC 旧缓存整份覆盖」的 194 vs 183）；`watchVocab()` 每 2s（可见时）比对 `vocab.json` 原文，变了就合并并 `IR.vocab.reload()`（`app.js` 的 `ir:vocabchange` 监听现在会重渲染词库/生词本列表）。同时间戳字段不同时收敛（状态取磁盘、释义优先非空）。插件侧 `sw.js#refreshVocabQuiet()` 在 `alarms`（1 分钟）、弹窗 `vocabStatus`、`analyzeArticle`（5s 节流）时静默拉最新词库并对账。`marks.js` 词标记新增 `meaning`，`markSet` 接收内容脚本卡片查到的释义，`upsertEntries(list, changes, now, meanings)` 新词写入 `meaning`、已有词为空时补全（不覆盖已有释义）；`reconcileMarksWithVocab` / `dirPushMarks` 用 `marksMeanings()` 带释义推送。
+  - **取消标记防回弹**：插件删除「词库原本没有」的词时写 `<存档目录>/vocab-tombstones.json`（`[{word,at}]`，`addTombstones/clearTombstones`）；两端合并时 `tombAt >= ts` 的词被移除，重新标记（时间晚于墓碑）自动清墓碑。`vocab-tombstones.json` 是内部同步文件，不影响 `vocab.json` 格式。
+  - **AI 段落翻译（v1.7.0）**：`options`/`store.DEFAULT_SETTINGS.ai` 与 `settings.json → settings.ai` 同形，`importConfigFromDir`/`pcImportApiFromBase` 一并导入（`saveImportedAi`/`normalizeAiCfg`）；`sw.js#runAiTranslate` 支持 OpenAI 兼容 / Anthropic / Gemini 三协议直连（`ai.models` 中 `activeId` 对应的模型），`manifest*.json` 的 `host_permissions` 加了 `http://*/*`、`https://*/*`、`permissions` 加 `alarms`。`content/article.js` 每段末尾「译」旁加 `.para-tr.para-ai`（小「AI」），`toggleParaTrans(btn, 'ai')` 走 `_paraAiTrans` 独立缓存与 `{type:'aiTranslate'}` 消息；未导入大模型时错误提示引导去 PC 端配置后「立即同步」。
 - **写回开关**：选项里 `link.writeBack`（默认开）。关掉就退回只读行为，只读不写。
 - **翻译配置一次性直读（v1.6.0）**：`sw.js#importConfigFromDir()` 从绑定目录读 `settings.json → settings.api`
   （与 `store.DEFAULT_SETTINGS.api` 同形，写入 `api.importedAt`）；首次从目录/本地服务读到词库时自动导入一次，

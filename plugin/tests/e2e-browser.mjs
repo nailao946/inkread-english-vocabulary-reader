@@ -181,6 +181,7 @@ const ART_LATE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 /* ================= 2. 假墨阶本地服务 ================= */
 /* 假服务里的 vocab.json 是可写的：用于验证「插件标记 → 写回共享词库（本地服务 /__store/write）→ 多端同步」 */
 let LIVE_VOCAB = FIXTURE_VOCAB.map(x => ({ ...x }));
+let LIVE_TOMB = [];
 let VOCAB_WRITES = 0;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -192,6 +193,7 @@ const server = http.createServer((req, res) => {
     const p = u.searchParams.get('path');
     if (p === 'settings.json') return json({ app: 'inkread', version: 2, kind: 'config', settings: { storageDir: '' } });
     if (p === 'vocab.json') return json(LIVE_VOCAB);
+    if (p === 'vocab-tombstones.json') return json(LIVE_TOMB);
     res.statusCode = 404; return res.end('not found');
   }
   if (u.pathname === '/__store/write') {
@@ -199,16 +201,31 @@ const server = http.createServer((req, res) => {
     req.on('data', c => { body += c; });
     req.on('end', () => {
       try {
-        if (u.searchParams.get('path') !== 'vocab.json') { res.statusCode = 404; return res.end('not found'); }
+        const p = u.searchParams.get('path');
         const arr = JSON.parse(body);
         if (!Array.isArray(arr)) { res.statusCode = 400; return res.end('not array'); }
-        LIVE_VOCAB = arr; VOCAB_WRITES++;
-        return json({ ok: true });
+        if (p === 'vocab.json') { LIVE_VOCAB = arr; VOCAB_WRITES++; return json({ ok: true }); }
+        if (p === 'vocab-tombstones.json') { LIVE_TOMB = arr; return json({ ok: true }); }
+        res.statusCode = 404; return res.end('not found');
       } catch (e) { res.statusCode = 400; return res.end('bad json'); }
     });
     return;
   }
-  if (u.pathname === '/__debug/vocab') return json({ writes: VOCAB_WRITES, vocab: LIVE_VOCAB });
+  if (u.pathname === '/__debug/vocab') return json({ writes: VOCAB_WRITES, vocab: LIVE_VOCAB, tombstones: LIVE_TOMB });
+  /* 假大模型（OpenAI 兼容）：验证「AI 段落翻译」按钮 → 后台直连用户的模型配置 */
+  if (u.pathname === '/fake-ai/v1/chat/completions') {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      let q = '';
+      try {
+        const j = JSON.parse(body); const m = (j.messages || []).find(x => x.role === 'user');
+        q = String((m && m.content) || '');
+      } catch (e) { /* 忽略 */ }
+      return json({ choices: [{ message: { role: 'assistant', content: '假AI译文：' + q } }] });
+    });
+    return;
+  }
   /* 假 LibreTranslate：验证「离线词典没收录 → 自动调在线翻译 API」 */
   if (u.pathname === '/fake-libre/translate') {
     let body = '';
@@ -668,6 +685,24 @@ try {
   check('阅读模式：顶部显示三套评级摘要', !!readerState && /阶梯/.test(readerState.sum) && /CEFR/.test(readerState.sum) && /蓝思/.test(readerState.sum), readerState && readerState.sum);
   check('阅读模式：顶部摘要不出现字面 HTML 标签', !!readerState && !/</.test(readerState.sum), readerState && readerState.sum);
 
+  /* 每段末尾：翻译平台「译」+ 大模型「AI」两个小按钮（与网页版一致）；没导入大模型时点 AI 给明确提示 */
+  const aiBtn = await page.eval(`(async () => {
+    const h = document.getElementById('inkread-reader-root');
+    const r = h.shadowRoot.querySelector('.reader');
+    const btn = r.querySelector('.rd-content .para-tr.para-ai');
+    const tr = r.querySelector('.rd-content .para-tr:not(.para-ai)');
+    if (!btn) return { n: 0 };
+    btn.click();
+    await new Promise(x => setTimeout(x, 350));
+    const box = btn.closest('p').querySelector('.para-trans');
+    return { n: r.querySelectorAll('.rd-content .para-tr.para-ai').length, txt: btn.textContent, hasTr: !!tr,
+      title: btn.getAttribute('title') || '', note: box ? box.innerText : '' };
+  })()`);
+  check('阅读模式：段落末尾有小「AI」翻译按钮（与「译」并排）',
+    aiBtn.n > 0 && aiBtn.txt === 'AI' && aiBtn.hasTr && /大模型/.test(aiBtn.title || ''), JSON.stringify({ n: aiBtn.n, hasTr: aiBtn.hasTr }));
+  check('阅读模式：未导入大模型时点 AI 给出明确提示（不静默失败）',
+    /还没有导入大模型/.test(aiBtn.note || ''), aiBtn.note);
+
   /* 点一个「生词本」的词 → 查离线词典 */
   const clicked = await page.eval(`(() => {
     const h = document.getElementById('inkread-reader-root');
@@ -1060,6 +1095,8 @@ try {
     const lv0 = (live0.vocab || []).find(e => String(e.word).toLowerCase() === 'vocabulary');
     check('三端同步：未绑定目录时，文章页标的 vocabulary=已学 已自动写回共享 vocab.json（经墨阶本地服务）',
       !!lv0 && lv0.status === 'known' && live0.writes > 0, JSON.stringify({ v: lv0 && lv0.status, writes: live0.writes }));
+    check('三端同步：写回词库时带上卡片里查到的释义（词库原本 meaning 为空也能补全，不再重耗 API）',
+      !!lv0 && /词汇|vocab/i.test(String(lv0.meaning || '')), JSON.stringify({ meaning: lv0 && lv0.meaning }));
     check('目录直连：未绑定目录时 dirPushMarks 走墨阶本地服务写回（不再报「未绑定目录」）',
       dp0.ok === true && dp0.via === 'server', JSON.stringify(dp0));
 
@@ -1113,6 +1150,29 @@ try {
       JSON.stringify(fb.hit));
     check('在线词典兜底：离线词典已有的词仍走内置词典（不误调 API）',
       !!(fb.miss && fb.miss.ok && !fb.miss.fromApi && /词汇/.test(fb.miss.meaning || '')), JSON.stringify(fb.miss).slice(0, 180));
+
+    /* AI 段落翻译：后台用从墨阶 settings.ai 导入的大模型配置直连（假 OpenAI 兼容端点），不需要桌面版 */
+    const aiTr = JSON.parse(await page.eval(`(async () => {
+      const r = await chrome.storage.local.get('iv.settings');
+      const s = r['iv.settings'];
+      const oldAi = JSON.parse(JSON.stringify(s.ai || {}));
+      s.ai = { models: [{ id: 'e2e-ai', name: 'E2E 模型', provider: 'custom', protocol: 'openai',
+        baseUrl: 'http://127.0.0.1:${PORT}/fake-ai/v1', apiKey: 'sk-e2e', model: 'fake-model', contextWindow: 8192 }],
+        activeId: 'e2e-ai', importedAt: Date.now() };
+      await chrome.storage.local.set({ 'iv.settings': s });
+      await chrome.runtime.sendMessage({ type: 'settingsChanged' });
+      const ok = await chrome.runtime.sendMessage({ type: 'aiTranslate', q: 'Hello ladder' });
+      const st = await chrome.runtime.sendMessage({ type: 'translateStatus' });
+      s.ai = oldAi;
+      await chrome.storage.local.set({ 'iv.settings': s });
+      await chrome.runtime.sendMessage({ type: 'settingsChanged' });
+      return JSON.stringify({ ok, ai: st && st.ai });
+    })()`));
+    check('AI 翻译：插件后台可调用已导入的大模型配置（OpenAI 兼容端点）',
+      !!(aiTr.ok && aiTr.ok.ok && /假AI译文：Hello ladder/.test(aiTr.ok.text || '') && /E2E 模型/.test(aiTr.ok.engine || '')),
+      JSON.stringify(aiTr.ok));
+    check('AI 翻译：翻译状态里能报出已导入的大模型数量与名称',
+      !!(aiTr.ai && aiTr.ai.configured && aiTr.ai.count === 1 && /E2E 模型/.test(aiTr.ai.model || '')), JSON.stringify(aiTr.ai));
 
     /* 离屏文档：FSA 在 service worker 里不保证可用，这条通道必须真的通 */
     const probe = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'dirProbe'})))()`));

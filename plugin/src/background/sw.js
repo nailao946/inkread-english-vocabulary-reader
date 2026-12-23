@@ -10,7 +10,7 @@ import * as store from '../shared/store.js';
 import { analyze, vocabSummary, ratingOf } from '../shared/analyze.js';
 import { parseFreq } from '../shared/freq.js';
 import { analyzeArticlePage, articleKey, articleStatuses } from '../shared/article.js';
-import { mergeWordMarks, setWordMark, clearWordMark, addHighlight, delHighlight, listHighlights, marksSummary, normalizeMarks } from '../shared/marks.js';
+import { mergeWordMarks, setWordMark, clearWordMark, addHighlight, delHighlight, listHighlights, marksSummary, normalizeMarks, marksMeanings } from '../shared/marks.js';
 import * as vs from '../shared/vocab-source.js';
 import * as vc from '../shared/vocab-sync.js';
 import * as fsx from '../shared/fssync.js';
@@ -95,9 +95,10 @@ async function refreshCachedVocabFromEntries(source, entries) {
   _articles.clear();
 }
 
-/** 把一批 {word: status} 写回共享 vocab.json（读 → 合并 → 写）。走「已绑定的存档目录」。
- *  removes：要删除的词（取消标记恢复「词库原本没有」）；可省略。 */
-async function pushMarksToDir(changes, removes) {
+/** 把一批 {word: status}（以及 {word: meaning}）写回共享 vocab.json（读 → 合并 → 写）。走「已绑定的存档目录」。
+ *  removes：要删除的词（取消标记恢复「词库原本没有」）；可省略。
+ *  meanings：卡片里查到的释义，新词写入 meaning、已有词释义为空时补全（下次不再耗 API 翻译）。 */
+async function pushMarksToDir(changes, removes, meanings) {
   const list = Object.keys(changes || {});
   const rms = Array.isArray(removes) ? removes : [];
   if (!list.length && !rms.length) return { ok: false, skipped: 'empty' };
@@ -110,25 +111,39 @@ async function pushMarksToDir(changes, removes) {
   }
   let arr = [];
   try { arr = vc.parseVocabText(cur.text); } catch (e) { arr = []; }
+  let tombs = [];
+  try {
+    const rt = await fsx.dirRead('vocab-tombstones.json');
+    if (rt && rt.ok && rt.text) { const a = JSON.parse(rt.text); if (Array.isArray(a)) tombs = a; }
+  } catch (e) { tombs = []; }
 
-  const r = vc.upsertEntries(arr, changes || {}, Date.now());
+  const now = Date.now();
+  const r = vc.upsertEntries(arr, changes || {}, now, meanings);
   const rm = rms.length ? vc.removeEntries(r.entries, rms) : { entries: r.entries, removed: 0 };
+  let tombs2 = vc.clearTombstones(tombs, Object.keys(changes || {}));
+  if (rms.length) tombs2 = vc.addTombstones(tombs2, rms, now);
+  const tombChanged = JSON.stringify(tombs2) !== JSON.stringify(tombs);
   const changed = r.changed + rm.removed;
-  if (!changed) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'dir' };
+  if (!changed && !tombChanged) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'dir' };
 
-  const w = await fsx.dirWrite('vocab.json', vc.stringifyVocab(rm.entries));
-  if (!w || !w.ok) return { ok: false, error: (w && w.error) || '写入失败' };
+  if (changed) {
+    const w = await fsx.dirWrite('vocab.json', vc.stringifyVocab(rm.entries));
+    if (!w || !w.ok) return { ok: false, error: (w && w.error) || '写入失败' };
+  }
+  if (tombChanged) {
+    try { await fsx.dirWrite('vocab-tombstones.json', JSON.stringify(tombs2, null, 1)); } catch (e) { /* 墓碑写失败不阻塞词库写回 */ }
+  }
 
   /* 文件变了 → 下次分析重读，保证插件自己看到的状态立刻一致 */
   _vocab = { map: null, rec: null, link: null, at: 0 };
-  await refreshCachedVocabFromEntries('dir', rm.entries);
+  if (changed) await refreshCachedVocabFromEntries('dir', rm.entries);
   return { ok: true, changed, added: r.added, updated: r.updated, removed: rm.removed, via: 'dir' };
 }
 
 /** 把一批 {word: status} 写回共享 vocab.json —— 走「墨阶本地服务」（桌面版 17890 / 网页版 8642）。
  *  解决「没绑定目录、但开着墨阶」时，插件里标的词到客户端看不到的问题：
  *  本地服务自带 /__store/read|write，和桌面版 / 网页版读写的是同一份 vocab.json。 */
-async function pushMarksToServer(changes, removes) {
+async function pushMarksToServer(changes, removes, meanings) {
   const list = Object.keys(changes || {});
   const rms = Array.isArray(removes) ? removes : [];
   if (!list.length && !rms.length) return { ok: false, skipped: 'empty' };
@@ -154,34 +169,55 @@ async function pushMarksToServer(changes, removes) {
   } catch (e) {
     return { ok: false, error: '读取 vocab.json 失败：' + String((e && e.message) || e) };
   }
-
-  const up = vc.upsertEntries(arr, changes || {}, Date.now());
-  const rm = rms.length ? vc.removeEntries(up.entries, rms) : { entries: up.entries, removed: 0 };
-  const changed = up.changed + rm.removed;
-  if (!changed) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'server' };
-
+  let tombs = [];
   try {
-    const w = await fetchWithTimeout(`${pc.base}/__store/write?path=vocab.json${rq}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: vc.stringifyVocab(rm.entries),
-      cache: 'no-store'
-    }, 5000);
-    if (!w.ok) return { ok: false, error: '写入 vocab.json 失败：HTTP ' + w.status };
-  } catch (e) {
-    return { ok: false, error: '写入 vocab.json 失败：' + String((e && e.message) || e) };
+    const rt = await fetchWithTimeout(`${pc.base}/__store/read?path=vocab-tombstones.json${rq}`, { cache: 'no-store' }, 3000);
+    if (rt.ok) { const a = JSON.parse(await rt.text()); if (Array.isArray(a)) tombs = a; }
+  } catch (e) { tombs = []; }
+
+  const now = Date.now();
+  const up = vc.upsertEntries(arr, changes || {}, now, meanings);
+  const rm = rms.length ? vc.removeEntries(up.entries, rms) : { entries: up.entries, removed: 0 };
+  let tombs2 = vc.clearTombstones(tombs, Object.keys(changes || {}));
+  if (rms.length) tombs2 = vc.addTombstones(tombs2, rms, now);
+  const tombChanged = JSON.stringify(tombs2) !== JSON.stringify(tombs);
+  const changed = up.changed + rm.removed;
+  if (!changed && !tombChanged) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'server' };
+
+  if (changed) {
+    try {
+      const w = await fetchWithTimeout(`${pc.base}/__store/write?path=vocab.json${rq}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: vc.stringifyVocab(rm.entries),
+        cache: 'no-store'
+      }, 5000);
+      if (!w.ok) return { ok: false, error: '写入 vocab.json 失败：HTTP ' + w.status };
+    } catch (e) {
+      return { ok: false, error: '写入 vocab.json 失败：' + String((e && e.message) || e) };
+    }
+  }
+  if (tombChanged) {
+    try {
+      await fetchWithTimeout(`${pc.base}/__store/write?path=vocab-tombstones.json${rq}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tombs2, null, 1),
+        cache: 'no-store'
+      }, 5000);
+    } catch (e) { /* 墓碑写失败不阻塞词库写回 */ }
   }
 
-  await refreshCachedVocabFromEntries('local', rm.entries);
+  if (changed) await refreshCachedVocabFromEntries('local', rm.entries);
   return { ok: true, changed, added: up.added, updated: up.updated, removed: rm.removed, via: 'server' };
 }
 
 /** 写回共享词库的统一入口：优先存档目录（可离线），没绑定目录时走墨阶本地服务。 */
-async function pushMarksToShared(changes, removes) {
-  const dirR = await pushMarksToDir(changes, removes);
+async function pushMarksToShared(changes, removes, meanings) {
+  const dirR = await pushMarksToDir(changes, removes, meanings);
   if (dirR && dirR.ok) return dirR;
   if (dirR && dirR.skipped === 'writeback-off') return dirR;
-  const srvR = await pushMarksToServer(changes, removes);
+  const srvR = await pushMarksToServer(changes, removes, meanings);
   if (srvR && srvR.ok) return srvR;
   if (srvR && srvR.skipped === 'writeback-off') return srvR;
   /* 两边都不行：给一个明确的原因（优先报目录侧，若目录已绑定却没读到再报服务侧） */
@@ -225,7 +261,7 @@ async function reconcileMarksWithVocab(rawEntries) {
 
   let pushed = 0, changed = 0, pushOk = false;
   if (Object.keys(toPush).length) {
-    const pr = await pushMarksToShared(toPush);
+    const pr = await pushMarksToShared(toPush, null, marksMeanings(m));
     if (pr && pr.ok) { pushOk = true; pushed = Object.keys(toPush).length; changed = pr.changed || 0; }
   }
   if (toDrop.length) {
@@ -235,6 +271,48 @@ async function reconcileMarksWithVocab(rawEntries) {
   }
   if (pushed || toDrop.length) _articles.clear();
   return { checked: keys.length, pushed, changed, dropped: toDrop.length, pushOk, pushFailed: Object.keys(toPush).length && !pushOk };
+}
+
+let _vocabRefreshAt = 0;
+/** 静默拉取最新词库（存档目录优先，其次墨阶本地服务），与插件本地标记对账。
+ *  PC / 网页版里标记、改状态的词，插件这边不用等 30 分钟缓存过期就能看到；
+ *  由定时器（alarms）/ 打开弹窗 / 分析文章时触发，读不到来源就安静返回 null。 */
+async function refreshVocabQuiet(force) {
+  if (!force && Date.now() - _vocabRefreshAt < 5000) return null;
+  _vocabRefreshAt = Date.now();
+  const s = await store.getSettings();
+  if (!s.link || s.link.mode === 'off') return null;
+  let got = null, source = '';
+  if (fsx.dirSupported()) {
+    try { const g = await readVocabFromDir(); if (g) { got = g; source = 'dir'; } } catch (e) { /* 未绑定目录 / 读失败 */ }
+  }
+  if (!got) {
+    const pc = await pcServer(false);
+    if (pc.base) {
+      try {
+        const g = await vs.readVocabFromServer(pc.base, 3000);
+        if (g) { got = g; source = 'local'; }
+      } catch (e) { /* 服务不可用 */ }
+    }
+  }
+  if (!got) return null;
+
+  const oldRec = await store.getVocab();
+  const sig = arr => (arr || []).map(p => p[0] + '\u0000' + p[1]).join('|');
+  const oldSig = oldRec && Array.isArray(oldRec.entries) ? sig(oldRec.entries) : '';
+  const newSig = sig(got.entries);
+  const rec = await store.setVocab(source, got.label, got.entries);
+  let reconcile = null;
+  try { reconcile = await reconcileMarksWithVocab(got.raw || []); } catch (e) { reconcile = null; }
+  const changed = oldSig !== newSig || (oldRec && oldRec.source !== source);
+  if (changed) {
+    _vocab = { map: null, rec: null, link: null, at: 0 };
+    _articles.clear();
+  } else if (_vocab && _vocab.rec) {
+    _vocab.rec = rec;
+    _vocab.at = Date.now();
+  }
+  return { count: rec.count, source, changed, reconcile };
 }
 
 async function ensureVocab(force) {
@@ -258,9 +336,9 @@ async function ensureVocab(force) {
             link.source = 'dir';
             link.ok = true;
             done = true;
-            /* 第一次连上目录时，顺手把桌面端的翻译接口配置（settings.json → settings.api）读进来，
-               之后桌面版不用开着，插件也能直接联网翻译。 */
-            if (!s.api.importedAt) {
+            /* 第一次连上目录时，顺手把桌面端的翻译接口 + 大模型配置（settings.json → api / ai）读进来，
+               之后桌面版不用开着，插件也能直接联网翻译 / AI 翻译。 */
+            if (!s.api.importedAt || !(s.ai && s.ai.importedAt)) {
               try { await importConfigFromDir(); } catch (e) { /* 没有 settings.json 也不影响词库 */ }
             }
           }
@@ -279,8 +357,8 @@ async function ensureVocab(force) {
             const got = await vs.readVocabFromServer(hit.base, 3000);
             rec = await store.setVocab('local', got.label, got.entries);
             link.ok = true;
-            /* 首次连上本地服务：把墨阶 settings.json 里的翻译接口配置一次性拷进扩展 */
-            if (!s.api.importedAt) {
+            /* 首次连上本地服务：把墨阶 settings.json 里的翻译接口 + 大模型配置一次性拷进扩展 */
+            if (!s.api.importedAt || !(s.ai && s.ai.importedAt)) {
               try { await pcImportApiFromBase(hit.base); } catch (e) { /* 忽略：没配 Key 也正常 */ }
             }
           } catch (e) {
@@ -722,6 +800,9 @@ async function analyzeArticle(msg) {
   const key = articleKey(href);
   const text = Array.isArray(msg.paras) ? msg.paras.join('\n\n') : String(msg.text || '');
 
+  /* 网页版/桌面版刚标过的词，进文章时优先拿最新一份（有 5 秒节流，不会每次重复读盘） */
+  try { await refreshVocabQuiet(false); } catch (e) { /* 读不到来源用现有缓存 */ }
+
   if (!msg.force) {
     const hit = _articles.get(key);
     if (hit && Date.now() - hit.at < ARTICLE_TTL_MS && hit.payload.ok) {
@@ -943,15 +1024,58 @@ async function saveImportedApi(src) {
   return { ok: true, api: next.api, configured: tr.engineConfigured(next.api), engine: next.api.engine, importedAt: next.api.importedAt };
 }
 
-/** 从本地服务的 settings.json 导入翻译接口配置 */
+/** 把一份 settings.ai（大模型配置）规整后存进扩展设置 —— 只留翻译需要的字段 */
+function normalizeAiCfg(src) {
+  const models = [];
+  if (src && Array.isArray(src.models)) {
+    for (const m of src.models) {
+      if (!m || typeof m !== 'object') continue;
+      const baseUrl = String(m.baseUrl || '').trim();
+      const model = String(m.model || '').trim();
+      if (!baseUrl && !model) continue;
+      const protocol = m.protocol === 'anthropic' || m.protocol === 'gemini' ? m.protocol : 'openai';
+      models.push({
+        id: String(m.id || ('ai_' + models.length)),
+        name: String(m.name || model || 'AI 模型'),
+        provider: String(m.provider || 'custom'),
+        protocol,
+        baseUrl,
+        apiKey: String(m.apiKey || '').trim(),
+        model,
+        contextWindow: Math.max(1024, Number(m.contextWindow) || 128000)
+      });
+    }
+  }
+  let activeId = String((src && src.activeId) || '');
+  if (!models.some(m => m.id === activeId)) activeId = models[0] ? models[0].id : '';
+  return { models, activeId, importedAt: Date.now() };
+}
+async function saveImportedAi(src) {
+  const ai = normalizeAiCfg(src);
+  const next = await store.saveSettings({ ai });
+  const active = ai.models.find(m => m.id === ai.activeId) || ai.models[0] || null;
+  return { ok: true, count: ai.models.length, activeId: ai.activeId, model: active ? (active.name || active.model) : '', importedAt: ai.importedAt };
+}
+
+/** 从本地服务的 settings.json 导入翻译接口 + 大模型配置 */
 async function pcImportApiFromBase(base) {
   const ps = await readPcSettings(base);
   const src = (ps && ps.api) || null;
-  if (!src) return { ok: false, error: 'no-api', message: '墨阶的设置里还没有翻译接口配置（先在墨阶设置页填好 Key）' };
-  return await saveImportedApi(src);
+  const aiSrc = (ps && ps.ai) || null;
+  if (!src && !aiSrc) return { ok: false, error: 'no-api', message: '墨阶的设置里还没有翻译接口配置（先在墨阶设置页填好 Key）' };
+  let out;
+  if (src) out = await saveImportedApi(src);
+  else {
+    const cur = await store.getSettings();
+    out = { ok: true, api: cur.api, configured: tr.engineConfigured(cur.api), engine: cur.api.engine, importedAt: cur.api.importedAt || 0 };
+  }
+  if (aiSrc && typeof aiSrc === 'object') {
+    try { out.ai = await saveImportedAi(aiSrc); } catch (e) { out.ai = { ok: false, message: String(e && e.message || e) }; }
+  }
+  return out;
 }
 
-/** 从已绑定的存档目录里读 settings.json，把桌面端/网页版配好的翻译接口一次性拷进扩展。
+/** 从已绑定的存档目录里读 settings.json，把桌面端/网页版配好的翻译接口（含大模型）一次性拷进扩展。
  *  绑定目录（dirSync / 首次读词库）时自动调用；桌面版此后不必再打开。 */
 async function importConfigFromDir() {
   const res = await fsx.dirRead('settings.json');
@@ -964,9 +1088,22 @@ async function importConfigFromDir() {
   }
   let data = null;
   try { data = JSON.parse(res.text); } catch (e) { return { ok: false, error: 'bad-json', message: 'settings.json 不是合法 JSON' }; }
-  const src = (data && data.settings && data.settings.api) || null;
-  if (!src || typeof src !== 'object') return { ok: false, error: 'no-api', message: 'settings.json 里没有翻译接口配置（先在墨阶设置页填好 Key）' };
-  return await saveImportedApi(src);
+  const ps = (data && data.settings) || {};
+  const src = ps.api || null;
+  const aiSrc = ps.ai || null;
+  if ((!src || typeof src !== 'object') && (!aiSrc || typeof aiSrc !== 'object')) {
+    return { ok: false, error: 'no-api', message: 'settings.json 里没有翻译接口配置（先在墨阶设置页填好 Key）' };
+  }
+  let out;
+  if (src && typeof src === 'object') out = await saveImportedApi(src);
+  else {
+    const cur = await store.getSettings();
+    out = { ok: true, api: cur.api, configured: tr.engineConfigured(cur.api), engine: cur.api.engine, importedAt: cur.api.importedAt || 0 };
+  }
+  if (aiSrc && typeof aiSrc === 'object') {
+    try { out.ai = await saveImportedAi(aiSrc); } catch (e) { out.ai = { ok: false, message: String(e && e.message || e) }; }
+  }
+  return out;
 }
 
 /** 真正执行一次翻译：后台直连翻译接口（host_permissions 覆盖全部内置引擎），无需桌面版/本地服务 */
@@ -982,6 +1119,83 @@ async function runTranslate(q, engine) {
     root: s.link.pcRoot || '',
     fetchImpl: (u, o) => fetch(u, o)
   });
+}
+
+/** AI 段落翻译：用从墨阶 settings.json 导入的大模型（OpenAI 兼容 / Anthropic / Gemini）翻译整段。
+ *  直接由扩展后台带 host_permissions 请求，不依赖桌面版开着。 */
+async function runAiTranslate(q, opts) {
+  const text = String(q == null ? '' : q).trim();
+  if (!text) throw new Error('没有要翻译的内容');
+  const s = await store.getSettings();
+  const ai = (s && s.ai) || {};
+  const models = Array.isArray(ai.models) ? ai.models : [];
+  const cfg = models.find(m => m.id === ai.activeId) || models[0];
+  if (!cfg) throw new Error('还没有导入大模型：请先在墨阶 PC 端「设置 → 大模型」导入并选择模型，再到插件设置页点「立即同步」');
+  if (!cfg.baseUrl) throw new Error('大模型配置缺少 Base URL（在墨阶设置里补全后再同步一次）');
+  if (!cfg.model) throw new Error('大模型配置缺少模型名（在墨阶设置里补全后再同步一次）');
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cfg.baseUrl);
+  if (!cfg.apiKey && !isLocal && cfg.protocol !== 'gemini') throw new Error('大模型配置缺少 API Key');
+  const protocol = cfg.protocol === 'anthropic' || cfg.protocol === 'gemini' ? cfg.protocol : 'openai';
+  let base = String(cfg.baseUrl || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) base = 'https://' + base;
+  let url = '';
+  if (protocol === 'anthropic') url = base.replace(/\/messages$/i, '') + '/messages';
+  else if (protocol === 'gemini') url = base.replace(/\/models(?:\/.*)?$/i, '') + '/models/' + encodeURIComponent(cfg.model) + ':generateContent';
+  else url = base.replace(/\/chat\/completions$/i, '') + '/chat/completions';
+
+  const sys = '你是专业英汉翻译。把用户给出的英文翻译成准确、自然、流畅的简体中文；保持原意、语气与段落节奏。只输出译文本身，不要解释、不要加引号、不要任何前后缀。';
+  const maxTokens = Math.min(4096, Math.max(512, Math.ceil(text.length * 1.3)));
+  const headers = { 'Content-Type': 'application/json' };
+  let body;
+  if (protocol === 'anthropic') {
+    headers['x-api-key'] = cfg.apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+    body = { model: cfg.model, max_tokens: maxTokens, temperature: 0.2, system: sys, messages: [{ role: 'user', content: text }] };
+  } else if (protocol === 'gemini') {
+    if (cfg.apiKey) { headers['x-goog-api-key'] = cfg.apiKey; }
+    body = {
+      contents: [{ role: 'user', parts: [{ text }] }],
+      systemInstruction: { parts: [{ text: sys }] },
+      generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens }
+    };
+  } else {
+    if (cfg.apiKey) headers['Authorization'] = 'Bearer ' + cfg.apiKey;
+    body = { model: cfg.model, messages: [{ role: 'system', content: sys }, { role: 'user', content: text }], temperature: 0.2, max_tokens: maxTokens };
+  }
+
+  let r, txt, j;
+  try {
+    r = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store' }, (opts && opts.timeoutMs) || 120000);
+  } catch (e) {
+    throw new Error('AI 请求失败（网络不通、地址填错或超时）：' + String((e && e.message) || e));
+  }
+  txt = await r.text();
+  try { j = txt ? JSON.parse(txt) : {}; } catch (e) { j = null; }
+  const label = 'AI（' + (cfg.name || cfg.model) + '）';
+  if (!r.ok || (j && j.error)) {
+    let msg = '';
+    if (j && j.error) msg = typeof j.error === 'string' ? j.error : (j.error.message || j.error.code || JSON.stringify(j.error));
+    else if (j && j.message) msg = String(j.message);
+    else msg = String(txt || '').slice(0, 200) || ('HTTP ' + r.status);
+    const hint = r.status === 401 ? '（API Key 无效或没有权限）' : r.status === 404 ? '（模型名或 Base URL 填错了）'
+      : r.status === 429 ? '（请求过于频繁或额度不足）' : r.status >= 500 ? '（服务商暂时异常）' : '';
+    throw new Error(label + '：' + msg + hint);
+  }
+  let out = '';
+  if (j && Array.isArray(j.choices) && j.choices[0]) {
+    const c = j.choices[0].message && j.choices[0].message.content;
+    if (typeof c === 'string') out = c;
+    else if (Array.isArray(c)) out = c.map(p => (p && (p.text || p.content)) || '').join('');
+  } else if (j && Array.isArray(j.content)) {
+    out = j.content.map(p => (p && p.text) || '').join('');
+  } else if (j && Array.isArray(j.candidates) && j.candidates[0]) {
+    const parts = (j.candidates[0].content && j.candidates[0].content.parts) || [];
+    out = parts.map(p => (p && p.text) || '').join('');
+  }
+  out = String(out || '').trim().replace(/^["“]|["”]$/g, '');
+  if (!out) throw new Error(label + '：没有返回译文');
+  return { text: out, engine: 'AI · ' + (cfg.name || cfg.model), model: cfg.model };
 }
 
 /* ================= 消息路由 ================= */
@@ -1040,7 +1254,7 @@ onMessage(async (msg, sender, reply) => {
             try {
               const c = await importConfigFromDir();
               out.config = c && c.ok
-                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'dir' }
+                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'dir', ai: c.ai || null }
                 : { ok: false, message: (c && (c.message || c.error)) || '' };
             } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
           }
@@ -1059,7 +1273,7 @@ onMessage(async (msg, sender, reply) => {
             try {
               const c = await pcImportApiFromBase(pc.base);
               out.config = c && c.ok
-                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'local' }
+                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'local', ai: c.ai || null }
                 : { ok: false, message: (c && (c.message || c.error)) || '' };
             } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
           }
@@ -1091,6 +1305,8 @@ onMessage(async (msg, sender, reply) => {
 
     case 'translateStatus': {
       const s = await store.getSettings();
+      const aiModels = (s.ai && Array.isArray(s.ai.models)) ? s.ai.models : [];
+      const aiActive = aiModels.find(m => m.id === s.ai.activeId) || aiModels[0] || null;
       return {
         ok: true,
         enabled: !!s.translate.enabled,
@@ -1100,13 +1316,19 @@ onMessage(async (msg, sender, reply) => {
         configured: tr.engineConfigured(s.api),
         labels: tr.ENGINE_LABELS,
         autoEngines: tr.AUTO_ENGINES,
-        importedAt: s.api.importedAt || 0
+        importedAt: s.api.importedAt || 0,
+        ai: { configured: aiModels.length > 0, count: aiModels.length, model: aiActive ? (aiActive.name || aiActive.model) : '' }
       };
     }
 
     case 'translate': {
       try { const r = await runTranslate(msg.q, msg.engine); return { ok: true, engine: r.engine, text: r.text }; }
       catch (e) { return { ok: false, error: 'translate-failed', message: String(e && e.message || e) }; }
+    }
+
+    case 'aiTranslate': {
+      try { const r = await runAiTranslate(msg.q); return { ok: true, engine: r.engine, text: r.text, model: r.model || '' }; }
+      catch (e) { return { ok: false, error: 'ai-translate-failed', message: String(e && e.message || e) }; }
     }
 
     case 'wordStatuses': {
@@ -1173,6 +1395,8 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'vocabStatus': {
+      /* 打开弹窗时顺手拉一次最新词库，保证「已联动词库 · N 词」和 PC/网页端一致 */
+      try { await refreshVocabQuiet(true); } catch (e) { /* 忽略：用缓存兜底 */ }
       const v = await ensureVocab(!!msg.force);
       const s = v.rec ? store.vocabToMap(v.rec) : new Map();
       const st = v.link.source === 'dir' ? { ok: true, name: String(v.link.label || '').replace(/^存档目录 · /, '') } : await fsx.dirStatus();
@@ -1207,17 +1431,19 @@ onMessage(async (msg, sender, reply) => {
         const v = await ensureVocab(false);
         prev = (v && v.map && v.map.get(word)) || '';   /* 覆盖前这个词在共享词库里的状态（空 = 词库原本没有） */
       }
+      const meaning = String(msg.meaning == null ? '' : msg.meaning).trim().slice(0, 500);
       const next = msg.status
-        ? setWordMark(m, word, msg.status, Date.now(), prev)
+        ? setWordMark(m, word, msg.status, Date.now(), prev, meaning)
         : clearWordMark(m, word);
       await saveMarks(next);
 
-      /* 标记写回共享 vocab.json：存档目录直连优先；没绑定目录时走墨阶本地服务（桌面版 / 网页版）。
-         取消标记（再点一次）→ 把词库恢复成覆盖前的状态（原本没这个词就删掉）。 */
+      /* 标记写回共享 vocab.json（带释义）：存档目录直连优先；没绑定目录时走墨阶本地服务（桌面版 / 网页版）。
+         取消标记（再点一次）→ 把词库恢复成覆盖前的状态（原本没这个词就删掉并记墓碑）。 */
+      const meanMap = meaning ? { [word]: meaning } : (before && before.meaning ? { [word]: before.meaning } : null);
       let shared = null;
-      if (msg.status) shared = await pushMarksToShared({ [word]: msg.status });
+      if (msg.status) shared = await pushMarksToShared({ [word]: msg.status }, null, meanMap);
       else if (before) {
-        if (before.prev) shared = await pushMarksToShared({ [word]: before.prev });
+        if (before.prev) shared = await pushMarksToShared({ [word]: before.prev }, null, meanMap);
         else shared = await pushMarksToShared({}, [word]);
       }
       return {
@@ -1324,7 +1550,7 @@ onMessage(async (msg, sender, reply) => {
       /* 把本地全部词标记一次性推回共享词库（存档目录优先，其次墨阶本地服务） */
       const m = await ensureMarks(false);
       const changes = msg.changes && typeof msg.changes === 'object' ? msg.changes : vc.marksToChanges(m.words);
-      const r = await pushMarksToShared(changes);
+      const r = await pushMarksToShared(changes, null, marksMeanings(m));
       return { ok: !!r.ok, via: r.via || '', changed: r.changed || 0, added: r.added || 0, updated: r.updated || 0, skipped: r.skipped || '', error: r.error || '' };
     }
 
@@ -1350,6 +1576,20 @@ onMessage(async (msg, sender, reply) => {
 });
 
 /* ================= 生命周期 ================= */
+/* 词库定时静默同步：PC / 网页版里改的词，插件端最多 1 分钟自动拿到（设置页「立即同步」/ 打开弹窗也会即时拉） */
+const SYNC_ALARM = 'iv.vocabSync';
+function setupSyncAlarm() {
+  try { if (api.alarms && api.alarms.create) api.alarms.create(SYNC_ALARM, { periodInMinutes: 1 }); } catch (e) { /* 忽略 */ }
+}
+if (api.alarms && api.alarms.onAlarm) {
+  api.alarms.onAlarm.addListener(a => {
+    if (a && a.name === SYNC_ALARM) {
+      _vocabRefreshAt = 0;                 /* 定时任务强制拉一次 */
+      refreshVocabQuiet(true).catch(() => null);
+    }
+  });
+}
+if (api.runtime.onStartup) api.runtime.onStartup.addListener(() => { setupSyncAlarm(); });
 /* 扩展被重新加载 / 更新后，已打开标签页里**旧的**内容脚本会被孤立：
    `chrome.runtime` 变成 undefined，胶囊会报「与扩展后台通信失败：Cannot read properties
    of undefined (reading 'sendMessage')」，而点扩展图标（弹窗是新上下文）却能评估。
@@ -1370,6 +1610,7 @@ async function reinjectContentScripts() {
 
 api.runtime.onInstalled.addListener(async d => {
   await store.getSettings();                 /* 写入默认值 */
+  setupSyncAlarm();
   if (d && d.reason === 'install' && api.runtime.openOptionsPage) {
     /* 首次安装打开选项页，引导联动设置 */
     try { api.runtime.openOptionsPage(); } catch (e) { /* 忽略 */ }

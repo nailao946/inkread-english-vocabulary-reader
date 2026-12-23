@@ -54,7 +54,8 @@ const storeMap = new Map();
 globalThis.IR.vocabStore = {
   async put(e) { storeMap.set(e.word, e); },
   async bulkPut(arr) { for (const e of arr || []) storeMap.set(e.word, e); },
-  async getAll() { return Array.from(storeMap.values()); }
+  async getAll() { return Array.from(storeMap.values()); },
+  async remove(w) { storeMap.delete(w); }
 };
 IR.vocab.cache.forEach(e => storeMap.set(e.word, e));
 IR.vocab.reload = async function () { this.cache = Array.from(storeMap.values()); };
@@ -62,6 +63,7 @@ globalThis.IR.reader = {};
 
 eval(read('filestore.js'));
 const FS = IR.filestore;
+FS._noWatch = true;      /* 测试里手动驱动合并，不跑 2s 后台轮询 */
 
 const results = [];
 const check = (name, cond, extra) => results.push((cond ? 'PASS' : 'FAIL') + ' ' + name + (extra ? ' | ' + String(extra).slice(0, 120) : ''));
@@ -166,6 +168,41 @@ check('restore 应用设置', localStorage.getItem('ir.settings') !== null || re
   const mv3 = await FS.mergeVocab();
   check('合并：磁盘无 vocab.json 时返回 no-file', mv3.ok === false && mv3.reason === 'no-file', JSON.stringify(mv3));
   await FS.write('vocab.json', JSON.stringify(back, null, 1));
+}
+
+/* 7c. 写盘前先吸收磁盘 + 墓碑：修「插件新增 11 词，PC 一次保存又覆盖回 183」的双向同步缺陷 */
+{
+  const t = Date.now();
+  const localOnly = { word: 'localonly', display: 'localonly', meaning: '', status: 'new', source: 'reader', addedAt: t, updatedAt: t };
+  IR.vocab.cache.push(localOnly);
+  storeMap.set('localonly', localOnly);
+  const disk = JSON.parse(fs.readFileSync(path.join(STORE, 'vocab.json'), 'utf8'));
+  disk.push({ word: 'planted', display: 'planted', meaning: '植入', status: 'learning', source: 'inkread-plugin', addedAt: t, updatedAt: t });
+  await FS.write('vocab.json', JSON.stringify(disk, null, 1));
+
+  await FS.saveVocab();
+  const after = JSON.parse(fs.readFileSync(path.join(STORE, 'vocab.json'), 'utf8'));
+  check('保存防覆盖：保存前先吸收磁盘新增（插件写的词不被旧缓存冲掉）', after.some(e => e.word === 'planted'), after.map(e => e.word).join(','));
+  check('保存防覆盖：本机新增词也写回磁盘', after.some(e => e.word === 'localonly'));
+  check('保存防覆盖：内存也合并成两端并集', IR.vocab.cache.some(e => e.word === 'planted') && IR.vocab.cache.some(e => e.word === 'localonly'));
+  check('保存防覆盖：插件词条释义原样保留', after.find(e => e.word === 'planted').meaning === '植入');
+
+  /* 取消标记（插件删除词）→ 墓碑；PC 旧缓存不能把词加回来 */
+  await FS.write('vocab-tombstones.json', JSON.stringify([{ word: 'planted', at: t + 1000 }], null, 1));
+  const mvT = await FS.mergeVocab();
+  const afterT = JSON.parse(fs.readFileSync(path.join(STORE, 'vocab.json'), 'utf8'));
+  check('墓碑删除：磁盘与本机都移除被取消标记的词', mvT.ok && mvT.removed === 1 && !afterT.some(e => e.word === 'planted') && !IR.vocab.cache.some(e => e.word === 'planted'), JSON.stringify(mvT));
+
+  /* 重新标记（更新时间晚于墓碑）→ 不再被墓碑拦截，正常写回 */
+  const re = { word: 'planted', display: 'planted', meaning: '植入', status: 'known', source: 'reader', addedAt: t + 2000, updatedAt: t + 2000 };
+  IR.vocab.cache.push(re);
+  storeMap.set('planted', re);
+  await FS.saveVocab();
+  const afterR = JSON.parse(fs.readFileSync(path.join(STORE, 'vocab.json'), 'utf8'));
+  const tombLeft = JSON.parse(fs.readFileSync(path.join(STORE, 'vocab-tombstones.json'), 'utf8'));
+  check('墓碑失效：重新标记（时间晚于墓碑）的词保留并写回磁盘', afterR.some(e => e.word === 'planted' && e.status === 'known'));
+  check('墓碑失效：已重新标记的词从墓碑文件清理', Array.isArray(tombLeft) && !tombLeft.some(x => x.word === 'planted'), JSON.stringify(tombLeft));
+  fs.rmSync(path.join(STORE, 'vocab-tombstones.json'), { force: true });
 }
 
 /* 8. 自动挂钩：settings.save 会触发存档 */

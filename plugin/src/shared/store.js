@@ -45,6 +45,13 @@ export const DEFAULT_SETTINGS = {
     proxy: { on: false, url: '' },
     importedAt: 0              /* 上次从墨阶 settings.json 导入的时间戳 */
   },
+  /* 大模型（AI 段落翻译）：形状与墨阶 settings.json 的 settings.ai 一致。
+     绑定存档目录 / 本地服务时从 settings.json 导入一次；之后不打开桌面版也能用「AI」按钮翻译。 */
+  ai: {
+    models: [],                /* [{ id, name, provider, protocol, baseUrl, apiKey, model, contextWindow }] */
+    activeId: '',
+    importedAt: 0
+  },
   translate: {
     enabled: true,             /* 在线翻译总开关 */
     viaLocal: false,           /* 旧字段（已废弃）：早期用来经本地服务转发；现在一律由后台直连，保留仅为兼容旧设置 */

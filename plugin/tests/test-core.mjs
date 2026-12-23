@@ -25,13 +25,14 @@ import {
 } from '../src/shared/article.js';
 import {
   MARKS_KEY, MARK_STATUS, DEFAULT_MARKS, normalizeMarks, urlKeyOf,
-  setWordMark, clearWordMark, wordMarkOf, countWordMarks, mergeWordMarks,
+  setWordMark, clearWordMark, wordMarkOf, countWordMarks, mergeWordMarks, marksMeanings,
   hlId, addHighlight, delHighlight, listHighlights, countHighlights,
   locateHighlights, marksSummary, HL_MAX_LEN, HL_MAX_PER_PAGE
 } from '../src/shared/marks.js';
 import {
   PLUGIN_SOURCE, entryWord, entriesToStatusMap, marksToChanges,
-  upsertEntries, wouldChange, stringifyVocab, parseVocabText, removeEntries
+  upsertEntries, wouldChange, stringifyVocab, parseVocabText, removeEntries,
+  addTombstones, clearTombstones
 } from '../src/shared/vocab-sync.js';
 import { buildPhraseIndex, createPhrases, tokenizeItems, scanPhrases } from '../src/shared/phrases.js';
 import {
@@ -539,6 +540,27 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   check('sync：无入参 → 空数组', upsertEntries(null, null, 1).entries.length === 0);
   check('sync：非法状态被忽略', upsertEntries([], { ',': 'known', ok: 'nope' }, 1).changed === 0);
   check('sync：空词被忽略', upsertEntries([], { '': 'known', '   ': 'new' }, 1).changed === 0);
+
+  /* 写回带释义：新词直接带 meaning；已有词 meaning 为空时补全（不覆盖已有释义） */
+  const rm = upsertEntries(V, { apple: 'known', zebra: 'new' }, 888, { apple: '苹果（新译）', zebra: '斑马' });
+  check('sync：新词写回带释义', rm.entries.find(e => e.word === 'zebra').meaning === '斑马', JSON.stringify(rm.entries.find(e => e.word === 'zebra')));
+  check('sync：已有词释义非空时保留原释义（不被覆盖）', rm.entries[0].meaning === '苹果');
+  const emptyM = [{ word: 'quiet', display: 'quiet', meaning: '', status: 'new', addedAt: 1, updatedAt: 1 }];
+  const rf = upsertEntries(emptyM, { quiet: 'new' }, 900, { quiet: '安静的' });
+  check('sync：已有词 meaning 为空 → 补全并计入 updated', rf.entries[0].meaning === '安静的' && rf.updated === 1 && rf.entries[0].updatedAt === 900, JSON.stringify(rf));
+  const rf2 = upsertEntries(rf.entries, { quiet: 'new' }, 999, { quiet: '安静的' });
+  check('sync：释义补齐后再次推送幂等（changed=0）', rf2.changed === 0);
+  check('sync：无释义参数时保持旧行为', upsertEntries(V, { zebra: 'new' }, 1).entries[2].meaning === '');
+
+  /* marks 带 meaning + 墓碑（取消标记防旧缓存回弹） */
+  const mm = setWordMark(DEFAULT_MARKS(), 'Zebra', 'new', 10, '', '斑马');
+  check('marks：标记记录释义（小写归一）', mm.words.zebra.meaning === '斑马');
+  check('marks：再次标记不传释义时沿用旧释义', setWordMark(mm, 'zebra', 'known', 20, 'new').words.zebra.meaning === '斑马');
+  check('marks：marksMeanings 只导出有释义的词', eq(marksMeanings(mm), { zebra: '斑马' }));
+  const tb1 = addTombstones([], ['zebra', 'ghost'], 500);
+  check('sync：addTombstones 去重记时间戳', tb1.length === 2 && tb1.find(t => t.word === 'zebra').at === 500);
+  const tb2 = clearTombstones(tb1, ['zebra']);
+  check('sync：clearTombstones 清掉重新标记的词', tb2.length === 1 && tb2[0].word === 'ghost');
 
   /* marks.words → changes */
   const ch = marksToChanges(setWordMark(DEFAULT_MARKS(), 'Apple', 'new', 1).words);

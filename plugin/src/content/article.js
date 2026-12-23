@@ -384,6 +384,7 @@
   }
   .rd-page p:hover .para-tr { opacity: 1; }
   .para-tr:hover, .para-tr.on { color: #f0b429; border-color: rgba(240,180,41,.6); opacity: 1; }
+  .para-tr.para-ai { font-weight: 600; letter-spacing: .01em; }
   .para-trans {
     display: block; margin: .5rem 0 .2rem; padding: .5rem .7rem;
     font-size: .88em; line-height: 1.75; color: #cfd4de;
@@ -1135,15 +1136,28 @@
       const el = document.createElement('p');
       el.dataset.src = p;                       /* 供「译」按钮取原文 */
       colorize(p, mapStatus, el, spans[i]);
-      /* 段落末尾的「译」：一键翻译本段（与墨阶 PC 端同一个交互） */
-      if (settings.translate && settings.translate.enabled !== false && settings.translate.paraTrans !== false) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'para-tr';
-        btn.title = '翻译本段';
-        btn.textContent = '译';
-        btn.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); toggleParaTrans(btn); });
-        el.appendChild(btn);
+      /* 段落末尾的「译」+ 小「AI」：一键翻译本段（与墨阶 PC 端同一个交互：译=翻译平台，AI=大模型） */
+      const canTr = settings.translate && settings.translate.enabled !== false && settings.translate.paraTrans !== false;
+      const canAi = !settings.translate || settings.translate.paraTrans !== false;
+      if (canTr || canAi) {
+        if (canTr) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'para-tr';
+          btn.title = '用翻译平台翻译本段';
+          btn.textContent = '译';
+          btn.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); toggleParaTrans(btn, 'platform'); });
+          el.appendChild(btn);
+        }
+        if (canAi) {
+          const aiBtn = document.createElement('button');
+          aiBtn.type = 'button';
+          aiBtn.className = 'para-tr para-ai';
+          aiBtn.title = '用我的大模型翻译本段（AI 翻译）';
+          aiBtn.textContent = 'AI';
+          aiBtn.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); toggleParaTrans(aiBtn, 'ai'); });
+          el.appendChild(aiBtn);
+        }
       }
       frag.appendChild(el);
     }
@@ -1234,8 +1248,9 @@
     return _phSpans;
   }
 
-  /* ---------- 段落翻译（每段末尾的「译」） ---------- */
+  /* ---------- 段落翻译（每段末尾的「译」与「AI」） ---------- */
   const _paraTrans = new Map();         /* 段落文本 → { ok, engine, text }：本会话内不重复调接口 */
+  const _paraAiTrans = new Map();       /* 段落文本 → { ok, engine, text }：AI 翻译独立缓存 */
   async function translatePara(text) {
     const k = String(text).slice(0, 512);
     const hit = _paraTrans.get(k);
@@ -1246,6 +1261,15 @@
     _paraTrans.set(k, r);
     return r;
   }
+  async function translateParaAi(text) {
+    const k = String(text).slice(0, 512);
+    const hit = _paraAiTrans.get(k);
+    if (hit) return hit;
+    const r = await api.runtime.sendMessage({ type: 'aiTranslate', q: text });
+    if (_paraAiTrans.size > 120) _paraAiTrans.clear();
+    _paraAiTrans.set(k, r);
+    return r;
+  }
 
   /* 译文按句分行（译文里的换行都当断句，一行一句更好读） */
   function sentHtml(t) {
@@ -1254,28 +1278,33 @@
     return lines.map(s => `<span class="pt-line">${esc(s)}</span>`).join('');
   }
 
-  async function toggleParaTrans(btn) {
+  async function toggleParaTrans(btn, modeArg) {
     const p = (btn.closest && btn.closest('p')) || btn.parentElement;
     if (!p) return;
+    const mode = modeArg === 'ai' ? 'ai' : 'platform';
     let box = p.querySelector('.para-trans');
-    if (box) {                                   /* 已译过：展开 / 收起 */
+    if (box && box.dataset.mode === mode) {      /* 同一种翻译已展开：收起 / 展开 */
       box.hidden = !box.hidden;
       btn.classList.toggle('on', !box.hidden);
       return;
     }
+    if (box) box.remove();                       /* 切换到另一种翻译：替换译文框 */
+    p.querySelectorAll('.para-tr').forEach(b => b.classList.toggle('on', b === btn));
     box = document.createElement('span');
     box.className = 'para-trans';
-    box.innerHTML = '<span class="pt-note">翻译中…</span>';
+    box.dataset.mode = mode;
+    box.innerHTML = `<span class="pt-note">${mode === 'ai' ? 'AI 翻译中…' : '翻译中…'}</span>`;
     p.appendChild(box);
     btn.classList.add('on');
     const text = String(p.dataset.src || '').trim();
     if (!text) { box.innerHTML = '<span class="pt-note">本段没有可翻译的文本</span>'; return; }
     try {
-      const r = await translatePara(text);
+      const r = mode === 'ai' ? await translateParaAi(text) : await translatePara(text);
       if (!r || !r.ok) throw new Error((r && (r.message || r.error)) || '翻译失败');
       box.innerHTML = `<span class="pt-src">${esc(r.engine || '')}</span>${sentHtml(r.text)}`;
     } catch (err) {
       box.innerHTML = `<span class="pt-note" style="color:#e58">${esc(String((err && err.message) || err))}</span>`;
+      btn.classList.remove('on');
     }
   }
 
@@ -1352,8 +1381,11 @@
     const lower = String(word || '').toLowerCase();
     const cur = (marksWords[lower] || {}).status || null;
     const next = (status == null) ? null : (cur === status ? null : status);   /* 再点一次 = 取消 */
-    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, urlKey: pageKey() }); } catch (e) { /* 忽略 */ }
-    if (next) marksWords[lower] = { status: next, at: Date.now() }; else delete marksWords[lower];
+    const ent = (_wordCard && String(_wordCard.word || '').toLowerCase() === lower && _wordCard.entry)
+      ? _wordCard.entry : dictCache.get(lower);
+    const meaning = (ent && ent.ok) ? String(ent.meaning || '') : '';
+    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, meaning, urlKey: pageKey() }); } catch (e) { /* 忽略 */ }
+    if (next) marksWords[lower] = { status: next, at: Date.now(), meaning }; else delete marksWords[lower];
     restyleReaderWord(lower, next || 'unknown');
     /* 后台已失效文章缓存 → 重新分析拿最新 statuses / report（顶部统计跟着变） */
     await probe(true);
@@ -1961,8 +1993,10 @@
     const lower = String(word || '').toLowerCase();
     const cur = (marksWords[lower] || {}).status || null;
     const next = (status == null) ? null : (cur === status ? null : status);   /* 再点一次 = 取消 */
-    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, urlKey: pageKey() }); } catch (e) { /* 忽略 */ }
-    if (next) marksWords[lower] = { status: next, at: Date.now() }; else delete marksWords[lower];
+    const ent = dictCache.get(lower);
+    const meaning = (ent && ent.ok) ? String(ent.meaning || '') : '';
+    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, meaning, urlKey: pageKey() }); } catch (e) { /* 忽略 */ }
+    if (next) marksWords[lower] = { status: next, at: Date.now(), meaning }; else delete marksWords[lower];
     restyleWord(word);
     /* 让面板/胶囊的统计跟上（后台已失效文章缓存 → 这次会重算） */
     await probe(true);
@@ -2065,6 +2099,7 @@
     pageHighlights = [];
     _phSpans = null; _phScanKey = '';        /* 换页：词组区间与段落译文缓存一起作废 */
     _paraTrans.clear();
+    _paraAiTrans.clear();
     retryN = 0; moRuns = 0;
     try { clearTimeout(retryTimer); } catch (e) { /* 忽略 */ }
     retryTimer = 0;

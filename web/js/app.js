@@ -77,9 +77,14 @@ window.IR = window.IR || {};
   window.addEventListener('hashchange', applyHash);
   applyHash();
 
-  /* 词库变化时同步统计 */
+  /* 词库变化时同步统计与列表（含插件/磁盘实时拉取进来的新词） */
   document.addEventListener('ir:vocabchange', () => {
-    /* 阅读中的着色通过 statusMap 实时生效，这里只刷新列表页 */
+    try {
+      ['#vocabMount', '#studyMount'].forEach(sel => {
+        const el = IR.$(sel);
+        if (el && el._state && IR.vocab && typeof IR.vocab.renderList === 'function') IR.vocab.renderList(el._state);
+      });
+    } catch (e) { /* 列表未挂载时忽略 */ }
   });
 
   console.log('%c墨阶 InkLadder 就绪', 'color:#FAC775;font-weight:bold');

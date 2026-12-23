@@ -1092,7 +1092,9 @@
     const lower = String(word).toLowerCase();
     const cur = _sm.cache.get(lower) || null;
     const next = (status == null) ? null : (cur === status ? null : status);   /* 再点一次 = 取消 */
-    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next }); } catch (e) { /* 忽略 */ }
+    const ent = _dictCache.get(lower);
+    const meaning = (ent && ent.ok) ? String(ent.meaning || '') : '';
+    try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, meaning }); } catch (e) { /* 忽略 */ }
     if (next) _sm.cache.set(lower, next); else _sm.cache.delete(lower);
     subsRepaint();
     if (_wc && String(_wc.word).toLowerCase() === lower) {

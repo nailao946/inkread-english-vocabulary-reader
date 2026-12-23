@@ -396,6 +396,9 @@ async function syncAllNow() {
       let cfg = '';
       if (r.config && r.config.ok) {
         cfg = r.config.configured ? ' · 翻译配置已更新（' + (r.config.engine || 'auto') + '）' : ' · 已读翻译配置（还没填 Key）';
+        if (r.config.ai && r.config.ai.ok) {
+          cfg += r.config.ai.count ? ' · 大模型 ' + r.config.ai.count + ' 个（' + (r.config.ai.model || 'AI') + '）' : ' · 未配置大模型';
+        }
       } else if (r.config && r.config.message) {
         cfg = ' · 翻译配置未读取：' + r.config.message;
       }

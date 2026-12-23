@@ -212,6 +212,47 @@ try {
   let ord1 = []; try { ord1 = JSON.parse(orderAfter); } catch (e) {}
   check('刚点开的书回到分组后自动排第一（按阅读顺序）', JSON.stringify(ord1) === JSON.stringify(['Group Beta', 'Group Alpha', 'Group Gamma']), orderAfter);
 
+  /* 10. 分组文件夹卡：1/2/5 本书都按固定 2×2 四格展示，格子尺寸一致且只取排最前的 4 本 */
+  const gridLayoutInfo = await evl(`(async () => {
+    const mk = (id, title, grpId, addedAt, lastOpenedAt) => IR.bookStore.put({
+      id, title, author: '', fmt: 'TXT', cover: '', description: '', grpId,
+      blocks: [{ t: 'p', text: 'One small paragraph for folder layout test.' }],
+      toc: [], text: '', wordCount: 7, addedAt, lastOpenedAt, progress: 0, mode: 'scroll'
+    });
+    await mk('one_a', 'Only', 'g_one', 100, 100);
+    await mk('two_a', 'Yak', 'g_two', 100, 200);
+    await mk('two_b', 'Zebra', 'g_two', 200, 100);
+    await mk('f_a', 'Alpha', 'g_four', 100, 100);
+    await mk('f_b', 'Bravo', 'g_four', 200, 200);
+    await mk('f_c', 'Charlie', 'g_four', 300, 300);
+    await mk('f_d', 'Delta', 'g_four', 400, 400);
+    await mk('f_e', 'Echo', 'g_four', 500, 500);
+    IR.settings.data.shelf.groups = [{ id: 'g_one', name: 'One' }, { id: 'g_two', name: 'Two' }, { id: 'g_four', name: 'Four' }];
+    IR.reader.shelfFilter = 'all';
+    await IR.reader.initShelf();
+    const out = {};
+    for (const gid of ['g_one', 'g_two', 'g_four']) {
+      const cell = document.querySelector('.folder-cell[data-goto="' + gid + '"]');
+      const icons = cell ? [...cell.querySelectorAll('.folder-icons > *')] : [];
+      const rects = icons.map(el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; });
+      const ws = rects.map(r => r.w), hs = rects.map(r => r.h);
+      const near = (a, b) => Math.abs(a - b) <= 1;
+      const equal = rects.length === 4 && near(rects[0].t, rects[1].t) && near(rects[2].t, rects[3].t) &&
+        near(rects[0].l, rects[2].l) && near(rects[1].l, rects[3].l) &&
+        Math.max(...ws) - Math.min(...ws) <= 1 && Math.max(...hs) - Math.min(...hs) <= 1 &&
+        rects[0].t < rects[2].t - 2 && rects[0].l < rects[1].l - 2;
+      out[gid] = { n: icons.length, text: icons.map(el => (el.textContent || '').trim()).join(''), equal, w: Math.round(ws[0] || 0), h: Math.round(hs[0] || 0), empty: cell ? cell.querySelectorAll('.folder-tile.empty').length : -1 };
+    }
+    const allEqual = ['g_one', 'g_two', 'g_four'].every(k => out[k].equal && out[k].n === 4);
+    const sameAcross = out.g_one.w === out.g_two.w && out.g_two.w === out.g_four.w && out.g_one.h === out.g_two.h && out.g_two.h === out.g_four.h;
+    return JSON.stringify({ out, allEqual, sameAcross });
+  })()`);
+  let gl = {}; try { gl = JSON.parse(gridLayoutInfo); } catch (e) {}
+  check('书架分组文件夹卡：1/2/5 本均为固定 2×2 四格且格子同尺寸不拉伸',
+    gl.allEqual === true && gl.sameAcross === true && gl.out && gl.out.g_one.empty === 3 && gl.out.g_two.empty === 2 && gl.out.g_four.empty === 0, gridLayoutInfo);
+  check('分组文件夹只展示排最前的 4 本（按最近阅读排序，第 5 本 Alpha 不显示）',
+    gl.out && gl.out.g_one.text === 'O' && gl.out.g_two.text === 'YZ' && gl.out.g_four.text === 'EDCB', JSON.stringify(gl.out));
+
   const hudInfo = await evl(`(async () => {
     const cache = [];
     for (let i = 0; i < 139; i++) cache.push({ word: 'known' + i, status: 'known', updatedAt: i });

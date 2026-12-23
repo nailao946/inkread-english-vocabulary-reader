@@ -326,6 +326,10 @@ check('可选图标列表含"无图标"项', R.GROUP_ICONS[0] === '' && R.GROUP_
   const one = R._folderCellHtml(g, [{ id: 'b1', title: 'A' }]);
   check('一本书的分组卡也是四宫格（补 3 个空位）',
     (one.match(/folder-tile empty/g) || []).length === 3);
+  const css = readFileSync(path.join(ROOT, 'css/app.css'), 'utf8');
+  check('分组四宫格固定 2×2 等分行列（1/2/3 本的格子与 4 本同尺寸，不会被拉长）',
+    /\.folder-icons\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)[^}]*grid-template-rows:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s.test(css) &&
+    /\.folder-icons > \*\s*\{[^}]*min-width:\s*0[^}]*min-height:\s*0/s.test(css));
 }
 
 /* 14. 数据驱动词组识别：词典索引优先，启发式兜底 */

@@ -978,11 +978,16 @@ body.toc-open .toc-panel { transform: translateX(0); }
 /* 分组文件夹卡（手机桌面式）：封面区改为 2×2 迷你封面预览 */
 .folder-cell .folder-cover { display: flex; align-items: center; justify-content: center; }
 .folder-icons {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 4px;
   width: 78%; aspect-ratio: 3 / 4; padding: 6px;
   border-radius: 7px; background: var(--bg); border: 1px solid var(--border-soft);
 }
-.folder-icons img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; }
+/* 不管组内是 1 / 2 / 3 本还是 4 本以上，四格尺寸永远一致（只展示排最前的 4 本，其余补空位） */
+.folder-icons > * { min-width: 0; min-height: 0; width: 100%; height: 100%; }
+.folder-icons img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
 .folder-tile {
   display: flex; align-items: center; justify-content: center;
   font-size: 1.1rem; font-weight: 600; color: var(--text-2);

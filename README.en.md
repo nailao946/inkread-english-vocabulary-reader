@@ -185,6 +185,12 @@ Writes happen when you mark a word, run batch operations, import a book or chang
 (debounced 0.7 s), plus a final flush on exit. On startup, if local storage is empty, the archive is
 restored automatically.
 
+**Browser extension:** after binding the same archive folder under *Settings → Vocabulary sync → Archive folder*,
+the `plugin/` extension reads `vocab.json` without the desktop app running, and writes your marks back.
+It also reads `settings.json` **once** (translation API keys etc.), so translation works directly
+**without opening the desktop app**. The popup has a **"Disable on this site"** button; search-engine
+result pages and words inside links are never coloured and never block clicks.
+
 ---
 
 ## 🧪 Tests

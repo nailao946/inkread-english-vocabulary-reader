@@ -318,6 +318,18 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
     磁盘更新→并入本地，本地更新→回写磁盘；没变化不写。设置页另给手动「并入磁盘词库」按钮。
   - 合并口径以 `updatedAt` 新旧为准（新的赢），因此三端任一处改动，其它两端下次启动/手动同步即对齐。
 - **写回开关**：选项里 `link.writeBack`（默认开）。关掉就退回只读行为，只读不写。
+- **翻译配置一次性直读（v1.6.0）**：`sw.js#importConfigFromDir()` 从绑定目录读 `settings.json → settings.api`
+  （与 `store.DEFAULT_SETTINGS.api` 同形，写入 `api.importedAt`）；首次从目录/本地服务读到词库时自动导入一次，
+  设置页「从存档目录读取配置」可手动重读。`runTranslate` 改为后台直连（`proxyBase: ''`，不再走 `/__proxy`），
+  翻译引擎域名写进 `manifest*.json` 的 `host_permissions`，自定义 LibreTranslate 走 `optional_host_permissions`
+  （用户点「连通性测试」时才申请）。
+- **站点排除（v1.6.0）**：纯函数在 `src/shared/sites.js`（`normalizeHost` / `isSearchHost` / `isRedirectLinkUrl` /
+  `matchBlockedSite` / `isSiteExcluded`）；`content/article.js` 里有一份**同口径内联副本**（内容脚本不能 import ESM，
+  改规则两边同步）。搜索引擎结果页与搜索/广告跳转页整页 `bail()`；`SKIP_TAGS` 加了 `A`，链接内词不上色、
+  `onPageClick` 遇到 `span.closest('a[href]')` 放行。`store.js` 新增 `blockedSites: []`：popup 的「此网站不启用」
+  切换后 `settingsChanged` + `tabs.reload`，options 显示「已停用的网站」并可一键清空；视频内容脚本同样受它约束（`stopForSite`）。
+- **图标（v1.6.0）**：`tools/icon-art.mjs` 统一绘制（深墨圆角方块 + 金色翻开书页 + 朱红生词 + 墨滴），
+  `gen-icons.mjs` / `gen-store.mjs` 都 import 它，改图标只改这一处。
 - **权限与手势限制**：FSA 目录句柄的读写权限需要**用户手势**里 `requestPermission`；Firefox 无 FSA，
   直连那条不可用（离屏文档也不支持），自动降级到本地服务/导入。
 - **口径必须一致**：`plugin/src/shared/text.js` 的分词正则、`lemmas()`、覆盖率公式、

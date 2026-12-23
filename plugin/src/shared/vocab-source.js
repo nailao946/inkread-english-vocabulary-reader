@@ -62,8 +62,9 @@ export async function readVocabFromServer(base, timeoutMs) {
   if (!r.ok) throw new Error('读取 vocab.json 失败：HTTP ' + r.status);
   const txt = await r.text();
   const arr = JSON.parse(txt);
-  const entries = toEntryPairs(Array.isArray(arr) ? arr : []);
-  return { entries, count: entries.length, root, label: root ? `墨阶 · ${root}` : '墨阶 · 默认存档目录' };
+  const raw = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.vocab) ? arr.vocab : []);
+  const entries = toEntryPairs(raw);
+  return { entries, raw, count: entries.length, root, label: root ? `墨阶 · ${root}` : '墨阶 · 默认存档目录' };
 }
 
 /* ---------- 状态归一化 ---------- */

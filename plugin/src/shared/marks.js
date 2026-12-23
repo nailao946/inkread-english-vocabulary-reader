@@ -38,7 +38,8 @@ export function normalizeMarks(m) {
       const e = m.words[k];
       const st = e && MARK_STATUS.indexOf(e.status) >= 0 ? e.status : null;
       if (!st) continue;
-      out.words[w] = { status: st, at: (e && e.at) || 0, note: (e && e.note) || '' };
+      out.words[w] = { status: st, at: (e && e.at) || 0, note: (e && e.note) || '',
+        prev: (e && MARK_STATUS.indexOf(e.prev) >= 0) ? e.prev : '' };
     }
   }
   if (m.highlights && typeof m.highlights === 'object') {
@@ -76,13 +77,14 @@ export function urlKeyOf(href) {
 
 /* ===================== 词级标记 ===================== */
 
-/** 设置/更新一个词的标记；status 传空则删除该标记 */
-export function setWordMark(marks, word, status, at) {
+/** 设置/更新一个词的标记；status 传空则删除该标记。
+ *  prev：覆盖前词库里的原始状态（可为空 = 词库原本没有这个词），用于「取消标记」时写回词库恢复原状。 */
+export function setWordMark(marks, word, status, at, prev) {
   const w = String(word || '').toLowerCase().trim();
   const next = normalizeMarks(clone(marks));
   if (!w) return next;
   if (!status || MARK_STATUS.indexOf(status) < 0) { delete next.words[w]; return next; }
-  next.words[w] = { status, at: at || 0, note: '' };
+  next.words[w] = { status, at: at || 0, note: '', prev: (prev && MARK_STATUS.indexOf(prev) >= 0) ? prev : '' };
   return next;
 }
 

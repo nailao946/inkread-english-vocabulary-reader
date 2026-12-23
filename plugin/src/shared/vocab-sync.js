@@ -87,6 +87,20 @@ export function upsertEntries(list, changes, now) {
   return { entries: src, added, updated, changed: added + updated };
 }
 
+/**
+ * 从词条数组里删掉若干词（用于「取消手动标记」且该词原本并不在词库里 → 恢复原样）。
+ * @param {Array}  list   现有 vocab.json 内容
+ * @param {Array}  words  要删除的词（小写）
+ * @returns {{entries:Array, removed:number}}
+ */
+export function removeEntries(list, words) {
+  const src = Array.isArray(list) ? list.filter(e => e && typeof e === 'object') : [];
+  const set = new Set((words || []).map(w => String(w || '').trim().toLowerCase()).filter(Boolean));
+  if (!set.size) return { entries: src, removed: 0 };
+  const out = src.filter(e => !set.has(entryWord(e)));
+  return { entries: out, removed: src.length - out.length };
+}
+
 /** 只做比对，不产出新数组：判断一次推送会不会真的改文件 */
 export function wouldChange(list, changes) {
   return upsertEntries(list, changes, 0).changed > 0;

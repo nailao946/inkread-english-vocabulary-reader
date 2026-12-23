@@ -179,6 +179,9 @@ const ART_LATE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
    用来验证内容脚本的换行渲染（escLines）确实把它变成了 <br>，而不是原样显示。 */
 
 /* ================= 2. 假墨阶本地服务 ================= */
+/* 假服务里的 vocab.json 是可写的：用于验证「插件标记 → 写回共享词库（本地服务 /__store/write）→ 多端同步」 */
+let LIVE_VOCAB = FIXTURE_VOCAB.map(x => ({ ...x }));
+let VOCAB_WRITES = 0;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -188,8 +191,34 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/__store/read') {
     const p = u.searchParams.get('path');
     if (p === 'settings.json') return json({ app: 'inkread', version: 2, kind: 'config', settings: { storageDir: '' } });
-    if (p === 'vocab.json') return json(FIXTURE_VOCAB);
+    if (p === 'vocab.json') return json(LIVE_VOCAB);
     res.statusCode = 404; return res.end('not found');
+  }
+  if (u.pathname === '/__store/write') {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      try {
+        if (u.searchParams.get('path') !== 'vocab.json') { res.statusCode = 404; return res.end('not found'); }
+        const arr = JSON.parse(body);
+        if (!Array.isArray(arr)) { res.statusCode = 400; return res.end('not array'); }
+        LIVE_VOCAB = arr; VOCAB_WRITES++;
+        return json({ ok: true });
+      } catch (e) { res.statusCode = 400; return res.end('bad json'); }
+    });
+    return;
+  }
+  if (u.pathname === '/__debug/vocab') return json({ writes: VOCAB_WRITES, vocab: LIVE_VOCAB });
+  /* 假 LibreTranslate：验证「离线词典没收录 → 自动调在线翻译 API」 */
+  if (u.pathname === '/fake-libre/translate') {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      let q = '';
+      try { q = String((JSON.parse(body) || {}).q || ''); } catch (e) { /* 忽略 */ }
+      return json({ translatedText: '假翻译：' + q });
+    });
+    return;
   }
   if (u.pathname === '/sub.json') {
     /* 哔哩哔哩字幕体：body[{from,to,content}] */
@@ -581,6 +610,33 @@ try {
     const el = h && h.shadowRoot ? h.shadowRoot.querySelector('.sec-h b') : null; return el ? el.innerText : ''; })()`);
   check('文章：客观难度一行显示三套评级且无字面标签',
     /阶梯/.test(artSecH) && /CEFR/.test(artSecH) && /蓝思/.test(artSecH) && !/</.test(artSecH), artSecH);
+
+  /* 胶囊里的二字评价（困难/适中/轻松…）必须单行显示，不能被挤得换行 */
+  const pillStyle = JSON.parse(await page.eval(`(() => {
+    const h = document.getElementById('inkread-article-root');
+    const p = h.shadowRoot.querySelector('.pill');
+    const lv = p.querySelector('.lv');
+    const cs = getComputedStyle(p);
+    const r = lv ? lv.getBoundingClientRect() : { height: 0 };
+    return JSON.stringify({
+      ws: cs.whiteSpace, fw: cs.flexWrap, text: lv ? lv.textContent : '', lvs: lv ? lv.getClientRects().length : 0,
+      lh: Math.round(r.height), h: Math.round(p.getBoundingClientRect().height)
+    });
+  })()`));
+  check('文章：悬浮胶囊的二字评价单行显示（nowrap、不换行、高度 34）',
+    pillStyle.ws === 'nowrap' && pillStyle.fw === 'nowrap' && pillStyle.lvs === 1 && pillStyle.h <= 36 && pillStyle.lh <= 22,
+    JSON.stringify(pillStyle));
+
+  /* 点网页空白处 → 面板自动收起（不必非要点右上角 ✕） */
+  await page.eval(`document.body.click()`);
+  await sleep(350);
+  const closedByOutside = await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    const w = h.shadowRoot.querySelector('.wrap'); return w ? w.getAttribute('data-open') : ''; })()`);
+  check('文章：点网页空白处面板自动收起', closedByOutside === '0', String(closedByOutside));
+  /* 重新点开面板，供后面「进入阅读模式」按钮使用 */
+  await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    h.shadowRoot.querySelector('.pill').click(); return 1; })()`);
+  await sleep(350);
 
   /* 进入阅读模式 */
   await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
@@ -999,7 +1055,64 @@ try {
     const ds0 = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'dirSync'})))()`));
     check('目录直连：未绑定时 dirSync 给明确原因', ds0.ok === false && !!ds0.error, JSON.stringify(ds0));
     const dp0 = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'dirPushMarks'})))()`));
-    check('目录直连：未绑定时 dirPushMarks 优雅失败', dp0.ok === false && !!dp0.error, JSON.stringify(dp0));
+    /* 未绑定目录但墨阶本地服务在线：标记写回自动走本地服务（/__store/write）改共享 vocab.json */
+    const live0 = await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`);
+    const lv0 = (live0.vocab || []).find(e => String(e.word).toLowerCase() === 'vocabulary');
+    check('三端同步：未绑定目录时，文章页标的 vocabulary=已学 已自动写回共享 vocab.json（经墨阶本地服务）',
+      !!lv0 && lv0.status === 'known' && live0.writes > 0, JSON.stringify({ v: lv0 && lv0.status, writes: live0.writes }));
+    check('目录直连：未绑定目录时 dirPushMarks 走墨阶本地服务写回（不再报「未绑定目录」）',
+      dp0.ok === true && dp0.via === 'server', JSON.stringify(dp0));
+
+    /* 设置页：下拉框深色、手动 Key 卡片、左侧目录顺序与滚动高亮 */
+    await page.eval(`window.scrollTo(0, 0)`);
+    const optUi = JSON.parse(await page.eval(`(() => {
+      const sel = document.querySelector('select');
+      const cs = getComputedStyle(document.documentElement).colorScheme || '';
+      return JSON.stringify({
+        cs, selBg: sel ? getComputedStyle(sel).backgroundColor : '',
+        cards: document.querySelectorAll('#trKeys .kg-card').length,
+        tabOrder: Array.from(document.querySelectorAll('.settings-tabs button')).map(b => b.dataset.tab).join(','),
+        secOrder: Array.from(document.querySelectorAll('.settings-body .settings-section')).map(s => s.dataset.sec).join(',')
+      });
+    })()`));
+    check('设置页下拉框：深色 color-scheme + 非白底（不再白底白字）',
+      /dark/.test(optUi.cs) && !!optUi.selBg && optUi.selBg !== 'rgb(255, 255, 255)', JSON.stringify({ cs: optUi.cs, bg: optUi.selBg }));
+    check('设置页手动 Key：每个引擎一张卡片（宽松排布）', optUi.cards >= 10, String(optUi.cards));
+    check('设置页左侧目录顺序与分区顺序一致', optUi.tabOrder === optUi.secOrder, JSON.stringify({ tabs: optUi.tabOrder, secs: optUi.secOrder }));
+
+    const spy = JSON.parse(await page.eval(`(async () => {
+      const act = () => { const b = document.querySelector('.settings-tabs button.active'); return b ? b.dataset.tab : ''; };
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      window.scrollTo(0, 0); await wait(350);
+      const top = act();
+      const art = document.querySelector('.settings-body [data-sec="article"]');
+      if (art) art.scrollIntoView(); await wait(350);
+      const mid = act();
+      window.scrollTo(0, 0); await wait(250);
+      return JSON.stringify({ top, mid });
+    })()`));
+    check('设置页目录滚动高亮：页面顶部高亮第一栏，滚到网页文章高亮「网页文章」', spy.top === 'link' && spy.mid === 'article', JSON.stringify(spy));
+
+    /* 离线词典未收录 → 自动调用在线翻译 API（假 LibreTranslate），词典有的词仍走内置词典 */
+    const fb = JSON.parse(await page.eval(`(async () => {
+      const r = await chrome.storage.local.get('iv.settings');
+      const s = r['iv.settings'];
+      const oldApi = JSON.parse(JSON.stringify(s.api || {}));
+      s.api = Object.assign({}, s.api, { enabled: true, engine: 'libre', libre: { url: 'http://127.0.0.1:${PORT}/fake-libre', apiKey: '' } });
+      await chrome.storage.local.set({ 'iv.settings': s });
+      await chrome.runtime.sendMessage({ type: 'settingsChanged' });
+      const hit = await chrome.runtime.sendMessage({ type: 'dictLookup', word: 'qwertyuiopx' });
+      const miss = await chrome.runtime.sendMessage({ type: 'dictLookup', word: 'vocabulary' });
+      s.api = oldApi;
+      await chrome.storage.local.set({ 'iv.settings': s });
+      await chrome.runtime.sendMessage({ type: 'settingsChanged' });
+      return JSON.stringify({ hit, miss });
+    })()`));
+    check('在线词典兜底：离线词典没收录的词 → 自动调在线翻译 API 并标注来源',
+      !!(fb.hit && fb.hit.ok && fb.hit.fromApi === true && /假翻译/.test(fb.hit.meaning || '') && /LibreTranslate/i.test(fb.hit.engine || '')),
+      JSON.stringify(fb.hit));
+    check('在线词典兜底：离线词典已有的词仍走内置词典（不误调 API）',
+      !!(fb.miss && fb.miss.ok && !fb.miss.fromApi && /词汇/.test(fb.miss.meaning || '')), JSON.stringify(fb.miss).slice(0, 180));
 
     /* 离屏文档：FSA 在 service worker 里不保证可用，这条通道必须真的通 */
     const probe = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'dirProbe'})))()`));
@@ -1146,6 +1259,13 @@ try {
     return w.getAttribute('data-open');
   })()`);
   check('点击（未拖动）仍能展开面板', openAfterClick === '1', String(openAfterClick));
+  await page.eval(`document.body.click()`);
+  await sleep(250);
+  const closedAfterClick = await page.eval(`(() => {
+    const h = document.getElementById('inkread-video-root');
+    return h && h.shadowRoot ? h.shadowRoot.querySelector('.wrap').getAttribute('data-open') : '';
+  })()`);
+  check('视频：点网页空白处面板自动收起', closedAfterClick === '0', String(closedAfterClick));
 
   check('位置回归页无未捕获异常', pageErrors.length === 0, pageErrors.join(';'));
 

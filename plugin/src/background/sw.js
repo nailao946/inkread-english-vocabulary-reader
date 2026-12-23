@@ -75,7 +75,7 @@ async function readVocabFromDir() {
   const arr = vc.parseVocabText(res.text);
   const entries = vs.toEntryPairs(arr);
   const root = _dirName || (await dirNameOf()) || '存档目录';
-  return { entries, count: entries.length, root, label: `存档目录 · ${root}` };
+  return { entries, raw: arr, count: entries.length, root, label: `存档目录 · ${root}` };
 }
 
 async function dirNameOf() {
@@ -84,10 +84,23 @@ async function dirNameOf() {
   return '';
 }
 
-/** 把一批 {word: status} 写回共享 vocab.json（读 → 合并 → 写）。 */
-async function pushMarksToDir(changes) {
+/** 写回成功后，把扩展缓存的词表也同步成刚写入的内容（不必再读一次文件） */
+async function refreshCachedVocabFromEntries(source, entries) {
+  try {
+    const pairs = vs.toEntryPairs(entries);
+    const rec = await store.getVocab();
+    await store.setVocab(source || (rec && rec.source) || 'dir', (rec && rec.label) || '共享词库 vocab.json', pairs);
+  } catch (e) { /* 缓存更新失败不影响已写入的词库 */ }
+  _vocab = { map: null, rec: null, link: null, at: 0 };
+  _articles.clear();
+}
+
+/** 把一批 {word: status} 写回共享 vocab.json（读 → 合并 → 写）。走「已绑定的存档目录」。
+ *  removes：要删除的词（取消标记恢复「词库原本没有」）；可省略。 */
+async function pushMarksToDir(changes, removes) {
   const list = Object.keys(changes || {});
-  if (!list.length) return { ok: false, skipped: 'empty' };
+  const rms = Array.isArray(removes) ? removes : [];
+  if (!list.length && !rms.length) return { ok: false, skipped: 'empty' };
   const s = await store.getSettings();
   if (s.link.writeBack === false) return { ok: false, skipped: 'writeback-off' };
 
@@ -98,15 +111,130 @@ async function pushMarksToDir(changes) {
   let arr = [];
   try { arr = vc.parseVocabText(cur.text); } catch (e) { arr = []; }
 
-  const r = vc.upsertEntries(arr, changes, Date.now());
-  if (!r.changed) return { ok: true, changed: 0, added: 0, updated: 0 };
+  const r = vc.upsertEntries(arr, changes || {}, Date.now());
+  const rm = rms.length ? vc.removeEntries(r.entries, rms) : { entries: r.entries, removed: 0 };
+  const changed = r.changed + rm.removed;
+  if (!changed) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'dir' };
 
-  const w = await fsx.dirWrite('vocab.json', vc.stringifyVocab(r.entries));
+  const w = await fsx.dirWrite('vocab.json', vc.stringifyVocab(rm.entries));
   if (!w || !w.ok) return { ok: false, error: (w && w.error) || '写入失败' };
 
   /* 文件变了 → 下次分析重读，保证插件自己看到的状态立刻一致 */
   _vocab = { map: null, rec: null, link: null, at: 0 };
-  return { ok: true, changed: r.changed, added: r.added, updated: r.updated };
+  await refreshCachedVocabFromEntries('dir', rm.entries);
+  return { ok: true, changed, added: r.added, updated: r.updated, removed: rm.removed, via: 'dir' };
+}
+
+/** 把一批 {word: status} 写回共享 vocab.json —— 走「墨阶本地服务」（桌面版 17890 / 网页版 8642）。
+ *  解决「没绑定目录、但开着墨阶」时，插件里标的词到客户端看不到的问题：
+ *  本地服务自带 /__store/read|write，和桌面版 / 网页版读写的是同一份 vocab.json。 */
+async function pushMarksToServer(changes, removes) {
+  const list = Object.keys(changes || {});
+  const rms = Array.isArray(removes) ? removes : [];
+  if (!list.length && !rms.length) return { ok: false, skipped: 'empty' };
+  const s = await store.getSettings();
+  if (s.link.writeBack === false) return { ok: false, skipped: 'writeback-off' };
+
+  const pc = await pcServer(false);
+  if (!pc.base) return { ok: false, skipped: 'no-server', error: '未连接墨阶（未绑定存档目录，本地服务也未运行）' };
+
+  /* 与读词库时同一套定位：先读 settings.json 拿用户的自定义存档目录 storageDir */
+  let root = '';
+  try {
+    const ps = await readPcSettings(pc.base, 3000);
+    root = (ps && ps.storageDir) || '';
+  } catch (e) { /* 用服务默认目录 */ }
+  const rq = root ? '&root=' + encodeURIComponent(root) : '';
+
+  let arr = [];
+  try {
+    const cur = await fetchWithTimeout(`${pc.base}/__store/read?path=vocab.json${rq}`, { cache: 'no-store' }, 3000);
+    if (!cur.ok) return { ok: false, error: '读取 vocab.json 失败：HTTP ' + cur.status };
+    arr = vc.parseVocabText(await cur.text());
+  } catch (e) {
+    return { ok: false, error: '读取 vocab.json 失败：' + String((e && e.message) || e) };
+  }
+
+  const up = vc.upsertEntries(arr, changes || {}, Date.now());
+  const rm = rms.length ? vc.removeEntries(up.entries, rms) : { entries: up.entries, removed: 0 };
+  const changed = up.changed + rm.removed;
+  if (!changed) return { ok: true, changed: 0, added: 0, updated: 0, removed: 0, via: 'server' };
+
+  try {
+    const w = await fetchWithTimeout(`${pc.base}/__store/write?path=vocab.json${rq}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: vc.stringifyVocab(rm.entries),
+      cache: 'no-store'
+    }, 5000);
+    if (!w.ok) return { ok: false, error: '写入 vocab.json 失败：HTTP ' + w.status };
+  } catch (e) {
+    return { ok: false, error: '写入 vocab.json 失败：' + String((e && e.message) || e) };
+  }
+
+  await refreshCachedVocabFromEntries('local', rm.entries);
+  return { ok: true, changed, added: up.added, updated: up.updated, removed: rm.removed, via: 'server' };
+}
+
+/** 写回共享词库的统一入口：优先存档目录（可离线），没绑定目录时走墨阶本地服务。 */
+async function pushMarksToShared(changes, removes) {
+  const dirR = await pushMarksToDir(changes, removes);
+  if (dirR && dirR.ok) return dirR;
+  if (dirR && dirR.skipped === 'writeback-off') return dirR;
+  const srvR = await pushMarksToServer(changes, removes);
+  if (srvR && srvR.ok) return srvR;
+  if (srvR && srvR.skipped === 'writeback-off') return srvR;
+  /* 两边都不行：给一个明确的原因（优先报目录侧，若目录已绑定却没读到再报服务侧） */
+  const bound = await fsx.dirStatus().then(st => !!(st && st.ok)).catch(() => false);
+  return bound ? (dirR || srvR) : (srvR || dirR);
+}
+
+/** 同步词库后与本地标记对账（多端同步的关键）：
+ *   · 共享 vocab.json 里已有且状态相同 → 保留本地标记（列表可见）
+ *   · 共享里状态不同：词库 updatedAt 更新（在桌面/网页端改过）→ 以词库为准，删本地标记
+ *   · 本地标记更新 / 词库没这个词 → 把本地标记补写回共享词库
+ *  @param {Array} rawEntries  vocab.json 原始词条数组（含 updatedAt） */
+async function reconcileMarksWithVocab(rawEntries) {
+  const s = await store.getSettings();
+  if (!s.link || s.link.writeBack === false) return null;
+  const m = await ensureMarks(false);
+  const words = (m && m.words) || {};
+  const keys = Object.keys(words);
+  if (!keys.length) return { checked: 0, pushed: 0, dropped: 0 };
+
+  const byWord = new Map();
+  for (const e of rawEntries || []) {
+    const w = vc.entryWord(e);
+    if (w && !byWord.has(w)) byWord.set(w, e);
+  }
+  const toPush = {};
+  const toDrop = [];
+  for (const w of keys) {
+    const mk = words[w];
+    const st = mk && mk.status;
+    if (!st) continue;
+    const ent = byWord.get(w);
+    if (!ent) { toPush[w] = st; continue; }
+    const est = vs.normalizeStatus(ent.status, 'new');
+    if (est === st) continue;                               /* 两端一致 */
+    const eat = Number(ent.updatedAt) || 0;
+    const mat = Number(mk.at) || 0;
+    if (eat > mat) toDrop.push(w);                          /* 桌面/网页端改得更晚 → 听词库的 */
+    else toPush[w] = st;                                    /* 插件标得更晚 → 补写回词库 */
+  }
+
+  let pushed = 0, changed = 0, pushOk = false;
+  if (Object.keys(toPush).length) {
+    const pr = await pushMarksToShared(toPush);
+    if (pr && pr.ok) { pushOk = true; pushed = Object.keys(toPush).length; changed = pr.changed || 0; }
+  }
+  if (toDrop.length) {
+    let next = m;
+    for (const w of toDrop) next = clearWordMark(next, w);
+    await saveMarks(next);
+  }
+  if (pushed || toDrop.length) _articles.clear();
+  return { checked: keys.length, pushed, changed, dropped: toDrop.length, pushOk, pushFailed: Object.keys(toPush).length && !pushOk };
 }
 
 async function ensureVocab(force) {
@@ -705,6 +833,22 @@ function lemmaCands(w) {
   return out;
 }
 
+/** 离线词典没收录（或未就绪）时的兜底：调用在线翻译 API 把英文词翻成中文。
+ *  返回 null 表示在线翻译总开关关着（调用方给「未收录」提示）。 */
+async function dictApiFallback(word) {
+  const settings = await store.getSettings();
+  if (!settings.translate || settings.translate.enabled === false) return null;
+  try {
+    const r = await runTranslate(word, '');
+    if (r && r.text) {
+      return { ok: true, fromApi: true, word, phonetic: '', meaning: r.text, engine: r.engine || '', base: 'api' };
+    }
+    return { ok: false, error: 'api-empty', word, message: '离线词典里没有这个词，在线翻译也没有返回结果' };
+  } catch (e) {
+    return { ok: false, error: 'api-failed', word, message: '离线词典里没有这个词，在线翻译失败：' + String((e && e.message) || e) };
+  }
+}
+
 async function dictLookup(msg) {
   const word = String((msg && msg.word) || '').trim().toLowerCase();
   if (!word) return { ok: false, error: 'empty' };
@@ -734,6 +878,9 @@ async function dictLookup(msg) {
       return { ok: true, word: c, phonetic: e.p || '', meaning: e.t || '', pos: e.pos || '', base };
     }
   }
+  /* ③ 离线词典未收录 → 自动调用在线翻译 API（若已开启在线翻译） */
+  const fb = await dictApiFallback(word);
+  if (fb) return fb;
   if (!shards.some(Boolean)) {
     return {
       ok: false,
@@ -741,7 +888,7 @@ async function dictLookup(msg) {
       message: '离线词典未就绪：扩展包里缺少 data/dict 词典文件（请运行 node plugin/tools/sync-dict.mjs 后重新打包 / 重新加载扩展）'
     };
   }
-  return { ok: false, error: 'not-found', word, message: '离线词典里没有这个词' };
+  return { ok: false, error: 'not-found', word, message: '离线词典里没有这个词（开启「在线翻译」后会自动调用 API 翻译）' };
 }
 
 /* ================= 角标 ================= */
@@ -918,6 +1065,15 @@ onMessage(async (msg, sender, reply) => {
           }
         }
 
+        /* 多端同步：拿刚读到的共享词库和插件本地标记对账 ——
+           桌面/网页端改得更晚 → 听词库的；插件本地还没写回的 → 顺手补写回 vocab.json。 */
+        if (out.ok) {
+          try {
+            const raw = (got && got.raw) || null;
+            if (raw) out.reconcile = await reconcileMarksWithVocab(raw);
+          } catch (e) { out.reconcile = { error: String((e && e.message) || e) }; }
+        }
+
         /* 让下一次 ensureVocab 重新按刚写入的词库构建 map / link */
         _vocab = { map: null, rec: null, link: null, at: 0 };
         _articles.clear();
@@ -1042,18 +1198,35 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'markSet': {
-      const m = await ensureMarks(false);
-      const next = msg.status
-        ? setWordMark(m, msg.word, msg.status, Date.now())
-        : clearWordMark(m, msg.word);
-      await saveMarks(next);
       const word = String(msg.word || '').toLowerCase();
-      /* 标记写回共享 vocab.json：桌面版 / 网页版随即看到同一个状态 */
-      const shared = msg.status ? await pushMarksToDir({ [word]: msg.status }) : null;
+      const m = await ensureMarks(false);
+      const before = (m.words && m.words[word]) || null;
+      let prev = '';
+      if (before) prev = before.prev || '';       /* 已在手动覆盖中 → 延续最初的词库状态 */
+      else if (msg.status) {
+        const v = await ensureVocab(false);
+        prev = (v && v.map && v.map.get(word)) || '';   /* 覆盖前这个词在共享词库里的状态（空 = 词库原本没有） */
+      }
+      const next = msg.status
+        ? setWordMark(m, word, msg.status, Date.now(), prev)
+        : clearWordMark(m, word);
+      await saveMarks(next);
+
+      /* 标记写回共享 vocab.json：存档目录直连优先；没绑定目录时走墨阶本地服务（桌面版 / 网页版）。
+         取消标记（再点一次）→ 把词库恢复成覆盖前的状态（原本没这个词就删掉）。 */
+      let shared = null;
+      if (msg.status) shared = await pushMarksToShared({ [word]: msg.status });
+      else if (before) {
+        if (before.prev) shared = await pushMarksToShared({ [word]: before.prev });
+        else shared = await pushMarksToShared({}, [word]);
+      }
       return {
         ok: true, word, status: msg.status || null,
         summary: marksSummary(next, msg.urlKey || ''),
-        shared: shared ? { ok: !!shared.ok, changed: shared.changed || 0, skipped: shared.skipped || '', error: shared.error || '' } : null
+        shared: shared ? {
+          ok: !!shared.ok, via: shared.via || '', changed: shared.changed || 0, removed: shared.removed || 0,
+          skipped: shared.skipped || '', error: shared.error || ''
+        } : null
       };
     }
 
@@ -1148,11 +1321,11 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'dirPushMarks': {
-      /* 把本地全部词标记一次性推回共享词库 */
+      /* 把本地全部词标记一次性推回共享词库（存档目录优先，其次墨阶本地服务） */
       const m = await ensureMarks(false);
       const changes = msg.changes && typeof msg.changes === 'object' ? msg.changes : vc.marksToChanges(m.words);
-      const r = await pushMarksToDir(changes);
-      return { ok: !!r.ok, changed: r.changed || 0, added: r.added || 0, updated: r.updated || 0, skipped: r.skipped || '', error: r.error || '' };
+      const r = await pushMarksToShared(changes);
+      return { ok: !!r.ok, via: r.via || '', changed: r.changed || 0, added: r.added || 0, updated: r.updated || 0, skipped: r.skipped || '', error: r.error || '' };
     }
 
     case 'dirForget': {

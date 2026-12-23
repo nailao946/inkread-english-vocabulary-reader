@@ -17,6 +17,7 @@
   .wrap {
     position: fixed; z-index: 2147483000;
     left: 0; top: 0;                 /* 实际位置由 JS 计算：默认「右侧垂直居中」，可拖动并记忆 */
+    width: max-content; max-width: 100vw;
     font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     color: #e8eaf0;
     --tone: #6b7280;
@@ -30,6 +31,7 @@
   .pill {
     display: inline-flex; align-items: center; gap: 7px;
     height: 34px; padding: 0 13px 0 11px; cursor: grab;
+    white-space: nowrap; flex-wrap: nowrap;
     border: 1px solid var(--line); border-radius: 999px;
     background: var(--bg); backdrop-filter: blur(14px) saturate(1.4);
     -webkit-backdrop-filter: blur(14px) saturate(1.4);
@@ -42,9 +44,9 @@
   .wrap[data-drag="1"] .pill { transition: none; }
   .pill:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(0,0,0,.42); border-color: rgba(255,255,255,.2); }
   .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 26%, transparent); flex: none; }
-  .pill .lv { color: var(--tone); letter-spacing: .02em; }
-  .pill .cov { font-variant-numeric: tabular-nums; color: #fff; }
-  .pill .sep { width: 1px; height: 14px; background: var(--line); }
+  .pill .lv { color: var(--tone); letter-spacing: .02em; white-space: nowrap; flex: none; }
+  .pill .cov { font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; flex: none; }
+  .pill .sep { width: 1px; height: 14px; background: var(--line); flex: none; }
   .pill .mini { font-weight: 500; color: #a8adba; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill[data-state="loading"] .dot { animation: pulse 1.1s ease-in-out infinite; }
   .pill[data-state="error"] { --tone: #d64545; }
@@ -1034,7 +1036,7 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${meaning}</div>
       <div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>
-      <div class="ft"><span>墨阶离线词典</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
+      <div class="ft"><span>${esc((entry && entry.fromApi) ? ('在线翻译' + (entry.engine ? ' · ' + entry.engine : '')) : '墨阶离线词典')}</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
   }
 
   function paintCard(word, st, entry) {
@@ -1079,7 +1081,7 @@
     if (entry === undefined) {
       try { entry = await api.runtime.sendMessage({ type: 'dictLookup', word }); }
       catch (err) { entry = { ok: false, message: '通信失败：' + (err && err.message || err) }; }
-      _dictCache.set(lower, entry || { ok: false, message: '未查到释义' });
+      if (entry && entry.ok) _dictCache.set(lower, entry);
     }
     if (!_wc || String(_wc.word).toLowerCase() !== lower) return;   /* 用户已经点了别的词 */
     paintCard(word, _sm.cache.get(lower) || st, entry);
@@ -1104,6 +1106,7 @@
   document.addEventListener('click', e => {
     const t = e.target;
     if (t === host) return;                       /* 点在自己的面板 / 卡片上 */
+    if (open) toggle(false);                      /* 点网页空白 / 其它地方 → 自动收起悬浮面板 */
     const el = (t && t.closest) ? t.closest('[data-ism="1"]') : null;
     if (!el) { if (_wc) hideCard(); return; }
     e.preventDefault();

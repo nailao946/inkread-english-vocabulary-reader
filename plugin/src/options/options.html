@@ -36,8 +36,8 @@
         <button data-tab="article">网页文章</button>
         <button data-tab="color">上色与标记</button>
         <button data-tab="translate">翻译接口</button>
-        <button data-tab="about">关于</button>
         <button data-tab="data">数据</button>
+        <button data-tab="about">关于</button>
       </nav>
       <div class="settings-body">
 
@@ -86,7 +86,7 @@
           <label>标记写回共享词库</label>
           <div class="row-c">
             <label class="switch"><input type="checkbox" id="linkWriteBack"><i></i></label>
-            <span class="hint">在插件里标记「已学 / 在学 / 生词本」时，同步改存档目录里的 <code>vocab.json</code>；桌面版与网页版打开即一致。</span>
+            <span class="hint">在插件里标记「已学 / 在学 / 生词本」时，自动写回共享的 <code>vocab.json</code>（已绑定存档目录就直接写目录；没绑定但开着墨阶桌面版 / 网页版 <code>start-server</code> 时，通过它的本地服务写回）。桌面版与网页版打开即一致。</span>
           </div>
         </div>
         <div class="kv" id="dirInfo"></div>
@@ -241,6 +241,43 @@
       <div class="kv" id="ratingDemo"></div>
     </section>
 
+    <!-- ============ 口径说明 ============ -->
+    <section class="card settings-section" data-sec="caliber">
+      <div class="card-h"><h2>等级口径</h2><p>三套体系各自衡量什么，以及它们之间怎么对应。</p></div>
+
+      <h3 class="subh">① 阶梯阅读法 L1–L4（看「对你」）</h3>
+      <div class="legend-table">
+        <div class="lt-row"><span class="pill lv1">L1 轻松</span><span>可理解度 ≥98% · 自由阅读区</span></div>
+        <div class="lt-row"><span class="pill lv2">L2 适中</span><span>95–98% · <b>i+1 理想区</b>（最值得看）</span></div>
+        <div class="lt-row"><span class="pill lv3">L3 偏难</span><span>90–95% · 教学挑战区</span></div>
+        <div class="lt-row"><span class="pill lv4">L4 困难</span><span>&lt;90% · 挫败区</span></div>
+      </div>
+
+      <h3 class="subh">② CEFR A1–C2（看文本）</h3>
+      <div class="legend-table">
+        <div class="lt-row"><span class="pill lv1">A1 / A2</span><span>前 2500 高频词覆盖率 ≥ 94% / ≥ 87% · 入门–基础</span></div>
+        <div class="lt-row"><span class="pill lv2">B1</span><span>≥ 75% · 中级（能读懂要点）</span></div>
+        <div class="lt-row"><span class="pill lv3">B2</span><span>≥ 62% · 中高级（抽象话题增多）</span></div>
+        <div class="lt-row"><span class="pill lv4">C1 / C2</span><span>≥ 46% / &lt; 46% · 高级–精通（术语与抽象密集）</span></div>
+      </div>
+
+      <h3 class="subh">③ 蓝思 Lexile（看文本）</h3>
+      <div class="legend-table">
+        <div class="lt-row"><span class="pill lv1">≤ 400L</span><span>启蒙–小学低段 · 极短句、绘本</span></div>
+        <div class="lt-row"><span class="pill lv2">400–800L</span><span>小学高段–初中 · 分级读物、青少年小说、日常 vlog</span></div>
+        <div class="lt-row"><span class="pill lv3">800–1000L</span><span>高中 · 新闻、传记、一般科普</span></div>
+        <div class="lt-row"><span class="pill lv4">&gt; 1000L</span><span>大学以上 · 社论、专业文章、学术论文</span></div>
+      </div>
+
+      <p class="fine">
+        「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨阶阅读端的书籍难度统计<b>完全同口径</b>，
+        所以视频、文章与电子书的 L1–L4 可以直接横向比较。
+        CEFR 与蓝思则<b>脱离你的词库</b>，只反映材料本身的用词难度——蓝思值用的是
+        「平均词频对数」近似法（MetaMetrics 的官方公式未公开），锚点与校验样本见
+        <code>plugin/tools/calibrate-rating.mjs</code>。
+      </p>
+    </section>
+
     <!-- ============ 网页文章 ============ -->
     <section class="card settings-section" data-sec="article">
       <div class="card-h">
@@ -344,59 +381,6 @@
       </div>
     </section>
 
-    <!-- ============ 数据 ============ -->
-    <section class="card settings-section" data-sec="data">
-      <div class="card-h">
-        <h2>数据</h2>
-        <p>词库缓存与分析结果都只存在本机浏览器里，不会上传。</p>
-      </div>
-      <div class="kv" id="dataInfo"></div>
-      <div class="row">
-        <label>清理</label>
-        <div class="row-c">
-          <button class="btn" id="btnClearReports">清除分析缓存</button>
-          <button class="btn danger" id="btnClearAll">清除词库缓存 + 分析缓存</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ 口径说明 ============ -->
-    <section class="card settings-section" data-sec="caliber">
-      <div class="card-h"><h2>等级口径</h2><p>三套体系各自衡量什么，以及它们之间怎么对应。</p></div>
-
-      <h3 class="subh">① 阶梯阅读法 L1–L4（看「对你」）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">L1 轻松</span><span>可理解度 ≥98% · 自由阅读区</span></div>
-        <div class="lt-row"><span class="pill lv2">L2 适中</span><span>95–98% · <b>i+1 理想区</b>（最值得看）</span></div>
-        <div class="lt-row"><span class="pill lv3">L3 偏难</span><span>90–95% · 教学挑战区</span></div>
-        <div class="lt-row"><span class="pill lv4">L4 困难</span><span>&lt;90% · 挫败区</span></div>
-      </div>
-
-      <h3 class="subh">② CEFR A1–C2（看文本）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">A1 / A2</span><span>前 2500 高频词覆盖率 ≥ 94% / ≥ 87% · 入门–基础</span></div>
-        <div class="lt-row"><span class="pill lv2">B1</span><span>≥ 75% · 中级（能读懂要点）</span></div>
-        <div class="lt-row"><span class="pill lv3">B2</span><span>≥ 62% · 中高级（抽象话题增多）</span></div>
-        <div class="lt-row"><span class="pill lv4">C1 / C2</span><span>≥ 46% / &lt; 46% · 高级–精通（术语与抽象密集）</span></div>
-      </div>
-
-      <h3 class="subh">③ 蓝思 Lexile（看文本）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">≤ 400L</span><span>启蒙–小学低段 · 极短句、绘本</span></div>
-        <div class="lt-row"><span class="pill lv2">400–800L</span><span>小学高段–初中 · 分级读物、青少年小说、日常 vlog</span></div>
-        <div class="lt-row"><span class="pill lv3">800–1000L</span><span>高中 · 新闻、传记、一般科普</span></div>
-        <div class="lt-row"><span class="pill lv4">&gt; 1000L</span><span>大学以上 · 社论、专业文章、学术论文</span></div>
-      </div>
-
-      <p class="fine">
-        「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨阶阅读端的书籍难度统计<b>完全同口径</b>，
-        所以视频、文章与电子书的 L1–L4 可以直接横向比较。
-        CEFR 与蓝思则<b>脱离你的词库</b>，只反映材料本身的用词难度——蓝思值用的是
-        「平均词频对数」近似法（MetaMetrics 的官方公式未公开），锚点与校验样本见
-        <code>plugin/tools/calibrate-rating.mjs</code>。
-      </p>
-    </section>
-
     <!-- ============ 翻译接口 ============ -->
     <section class="card settings-section" data-sec="translate">
       <div class="card-h">
@@ -459,6 +443,22 @@
         <summary>手动填写 Key（不依赖墨阶桌面端）</summary>
         <div class="acc-b" id="trKeys"></div>
       </details>
+    </section>
+
+    <!-- ============ 数据 ============ -->
+    <section class="card settings-section" data-sec="data">
+      <div class="card-h">
+        <h2>数据</h2>
+        <p>词库缓存与分析结果都只存在本机浏览器里，不会上传。</p>
+      </div>
+      <div class="kv" id="dataInfo"></div>
+      <div class="row">
+        <label>清理</label>
+        <div class="row-c">
+          <button class="btn" id="btnClearReports">清除分析缓存</button>
+          <button class="btn danger" id="btnClearAll">清除词库缓存 + 分析缓存</button>
+        </div>
+      </div>
     </section>
 
     <!-- ============ 关于 ============ -->

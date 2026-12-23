@@ -236,6 +236,7 @@
   .wrap {
     position: fixed; z-index: 2147483000;
     left: 0; top: 0;                 /* 实际位置由 JS 计算：默认「右下角」，可拖动并记忆 */
+    width: max-content; max-width: 100vw;   /* 不被页面可用宽度挤压 → 胶囊里的评价文字永远不会换行 */
     font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     color: #e8eaf0; --tone: #6b7280; --bg: rgba(20,23,29,.86); --line: rgba(255,255,255,.10);
   }
@@ -243,6 +244,7 @@
   .wrap[data-drag="1"] { user-select: none; -webkit-user-select: none; }
   .pill {
     display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px 0 11px;
+    white-space: nowrap; flex-wrap: nowrap;
     cursor: grab; border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
     backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
     box-shadow: 0 6px 22px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.06);
@@ -252,10 +254,10 @@
   .wrap[data-drag="1"] .pill { cursor: grabbing; transition: none; }
   .pill:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(0,0,0,.42); border-color: rgba(255,255,255,.2); }
   .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); flex: none; }
-  .pill .lv { color: var(--tone); letter-spacing: .02em; }
-  .pill .cov { font-variant-numeric: tabular-nums; color: #fff; }
-  .pill .sep { width: 1px; height: 14px; background: var(--line); }
-  .pill .mini { font-weight: 500; color: #a8adba; }
+  .pill .lv { color: var(--tone); letter-spacing: .02em; white-space: nowrap; flex: none; }
+  .pill .cov { font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; flex: none; }
+  .pill .sep { width: 1px; height: 14px; background: var(--line); flex: none; }
+  .pill .mini { font-weight: 500; color: #a8adba; white-space: nowrap; }
   .pill[data-state="loading"] .dot { animation: pulse 1.1s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
 
@@ -534,6 +536,13 @@
     };
     bindDrag(wrap, refs.pill);
     wrap.querySelector('.ph-x').addEventListener('click', () => toggle(false));
+    /* 点网页任何其它地方（空白 / 正文）都自动收起面板，不必非要点右上角的 ✕ */
+    document.addEventListener('click', e => {
+      if (!open) return;
+      const path = (e && e.composedPath && e.composedPath()) || [];
+      if (path.indexOf(wrap) >= 0) return;
+      toggle(false);
+    }, true);
     bindSelbar();
     root = sr;
   }
@@ -677,6 +686,7 @@
     refs.lv.textContent = ratingText(rating);
     refs.cov.textContent = Math.round(r.coverage * 100) + '%';
     refs.mini.textContent = rating.text || '文章';
+    if (!dragging) applyPrefs();      /* 文案变宽/变窄后重新贴齐右边缘，避免被挤换行 */
   }
 
   function switcherHtml() {
@@ -1309,7 +1319,7 @@
     if (entry === undefined) {
       try { entry = await api.runtime.sendMessage({ type: 'dictLookup', word }); }
       catch (err) { entry = { ok: false, message: '通信失败：' + (err && err.message || err) }; }
-      dictCache.set(lower, entry || { ok: false, message: '未查到释义' });
+      if (entry && entry.ok) dictCache.set(lower, entry);   /* 失败不缓存：换个网络/配好 Key 后再点还能重试 */
     }
     if (!_wordCard || _wordCard.seq !== seq) return;     /* 等词典期间用户已经点了别的词 / 收起卡片 */
     _wordCard.entry = entry || null;
@@ -1446,6 +1456,12 @@
     return `<div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>`;
   }
 
+  /* 释义来源标注：离线词典 vs 在线翻译 API */
+  function entrySource(e) {
+    if (e && e.fromApi) return '在线翻译' + (e.engine ? ' · ' + e.engine : '');
+    return '墨阶离线词典';
+  }
+
   /* 一次性渲染整张卡片——避免「先插音标再删掉」这类残留节点 bug */
   function cardHtml(word, st, entry) {
     const ok = !!(entry && entry.ok);
@@ -1462,7 +1478,7 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
       ${mkRowHtml(word)}
-      <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+      <div class="ft"><span>${esc(entrySource(entry))}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
   function place(card, rect) {
@@ -1906,8 +1922,9 @@
     if (entry === undefined) {
       try { entry = await api.runtime.sendMessage({ type: 'dictLookup', word }); }
       catch (err) { entry = { ok: false, message: '通信失败：' + (err && err.message || err) }; }
-      dictCache.set(lower, entry || { ok: false, message: '未查到释义' });
+      if (entry && entry.ok) dictCache.set(lower, entry);
     }
+    if (!pageCard || pageCard.word !== word) return;
     card.innerHTML = pageCardHtml(word, st, entry);
     bindCard(card, word);
     place(card, pageCard.rect);
@@ -1929,7 +1946,7 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
       ${mkRowHtml(word)}
-      <div class="ft"><span>墨阶离线词典</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+      <div class="ft"><span>${esc(entrySource(entry))}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
   }
 
   function bindCard(card, word) {
@@ -2028,7 +2045,7 @@
   document.addEventListener('mouseup', () => setTimeout(onSelectionChange, 10), true);
   document.addEventListener('keyup', e => { if (e.key !== 'Escape') setTimeout(onSelectionChange, 10); }, true);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { hidePageCard(); hideSelbar(); }
+    if (e.key === 'Escape') { hidePageCard(); hideSelbar(); if (open) toggle(false); }
   }, true);
   window.addEventListener('scroll', () => { hidePageCard(); hideSelbar(); }, true);
   window.addEventListener('resize', () => { hidePageCard(); hideSelbar(); });

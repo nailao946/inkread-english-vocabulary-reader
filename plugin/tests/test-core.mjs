@@ -31,7 +31,7 @@ import {
 } from '../src/shared/marks.js';
 import {
   PLUGIN_SOURCE, entryWord, entriesToStatusMap, marksToChanges,
-  upsertEntries, wouldChange, stringifyVocab, parseVocabText
+  upsertEntries, wouldChange, stringifyVocab, parseVocabText, removeEntries
 } from '../src/shared/vocab-sync.js';
 import { buildPhraseIndex, createPhrases, tokenizeItems, scanPhrases } from '../src/shared/phrases.js';
 import {
@@ -431,6 +431,12 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   check('marks：clearWordMark 移除', wordMarkOf(m, 'vocab') === null && countWordMarks(m) === 0);
   check('marks：非法状态不会写入', countWordMarks(setWordMark(DEFAULT_MARKS(), 'x', 'bogus')) === 0);
   check('marks：setWordMark 不修改入参（纯函数）', countWordMarks(setWordMark(DEFAULT_MARKS(), 'x', 'new')) === 1);
+  /* prev：记录覆盖前词库里的状态（取消标记要写回原状），经 normalizeMarks 保留 */
+  const mp = setWordMark(DEFAULT_MARKS(), 'vocab', 'known', 333, 'new');
+  check('marks：setWordMark 记录覆盖前的词库状态 prev', mp.words.vocab.prev === 'new');
+  check('marks：normalizeMarks 保留合法的 prev', normalizeMarks(mp).words.vocab.prev === 'new');
+  check('marks：非法 prev 被清空', normalizeMarks({ words: { a: { status: 'new', prev: 'bogus' } } }).words.a.prev === '');
+  check('marks：不传 prev 时为空（= 词库原本没有这个词）', setWordMark(DEFAULT_MARKS(), 'x', 'known', 1).words.x.prev === '');
 }
 
 {
@@ -538,6 +544,13 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
   const ch = marksToChanges(setWordMark(DEFAULT_MARKS(), 'Apple', 'new', 1).words);
   check('sync：marksToChanges 小写并只取 status', eq(ch, { apple: 'new' }));
   check('sync：marksToChanges 空输入', eq(marksToChanges(null), {}));
+
+  /* 删除词条（取消标记且词库原本没有这个词） */
+  const rm1 = removeEntries(r2.entries, ['zebra', 'nothing']);
+  check('sync：removeEntries 删掉指定词并计数', rm1.removed === 1 && rm1.entries.length === 2);
+  check('sync：removeEntries 保留其它词', rm1.entries.every(e => entryWord(e) !== 'zebra'));
+  check('sync：removeEntries 空输入不变', removeEntries(V, []).removed === 0 && removeEntries(null, ['a']).entries.length === 0);
+  check('sync：removeEntries 不改动入参数组', V.length === 2);
 
   /* 文本解析 / 序列化 */
   check('sync：parseVocabText 解数组', parseVocabText('[{"word":"a","status":"known"}]').length === 1);

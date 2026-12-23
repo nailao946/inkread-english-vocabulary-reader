@@ -280,9 +280,13 @@ MetaMetrics 的官方公式**未公开**，也没有可离线使用的官方计�
 
 - **插件 → 桌面 / 网页**：在网页文章里点词标记「已学 / 在学 / 生词本」时，后台会把这一条**写回**
   `vocab.json`（只改该词的 `status` + `updatedAt`，保留释义等原字段；新词按墨阶字段补全）。
+  **不必绑定存档目录**：只要墨阶桌面版或网页版 `start-server` 正在运行，就经它的本地服务
+  （`/__store/read|write`）写回同一个文件；绑定了存档目录则直接写目录（完全离线）。
+  再点一次同一个按钮取消标记时，词库会恢复成覆盖前的状态（原本没有这个词就从词库删掉）。
   桌面版 / 网页版重开或点「设置 → 存储与存档 → **并入磁盘词库**」即可看到。
-  这个写回可以用「标记写回共享词库」开关关掉。
-- **桌面 / 网页 → 插件**：桌面版里改的词，插件下次同步（30 分钟 TTL 过期，或点「立即同步」）就能读到。
+  这个写回可以用「标记写回共享词库」开关关掉；关掉或没开任何客户端时，标记只存在插件本机（默认一套上色规则）。
+- **桌面 / 网页 → 插件**：桌面版里改的词，插件下次同步（30 分钟 TTL 过期，或点「立即同步」）就能读到；
+  同步时会与插件本地标记对账——词库 `updatedAt` 更新（桌面/网页端改得更晚）就以词库为准，插件标得更晚则补写回词库。
 - **冲突规则**：两边都按 `updatedAt` 取较新的一份，**不会用旧数据覆盖较新的编辑**，也不会丢掉任一端独有的词。
 
 > 实现要点：MV3 的 service worker 没有 DOM，File System Access 在它里面不保证可用。
@@ -295,6 +299,9 @@ MetaMetrics 的官方公式**未公开**，也没有可离线使用的官方计�
 `node plugin/tools/sync-dict.mjs` 同步进 `plugin/data/dict/`，`build.mjs` 打包前会自动执行。
 词典只由后台 Service Worker 读取（不在 `web_accessible_resources` 里），查词完全离线，
 **不需要墨阶本地服务**。`plugin/data/dict/` 不入库（已 gitignore），`web/dict/` 仍是唯一真相源。
+
+**离线词典没收录这个词时**：只要「在线翻译」开着，后台会自动调用已配置的翻译接口（`runTranslate`）把词翻成中文，
+卡片底部会标注「在线翻译 · 引擎名」；离线词典里有的词仍然只走内置词典、不联网。
 
 ### 5.4 翻译接口：一次性读取墨阶的配置，之后直连（不再依赖桌面版）
 
@@ -357,9 +364,9 @@ plugin/
 │  ├─ popup/                  点扩展图标的弹出面板（视频 / 文章两种形态）
 │  └─ options/                ★ 设置页（左侧悬浮 tab 跳转：联动 / 目录直连 / 导入 / 评级体系 / 文章 / 上色与标记 / 翻译接口 / 关于 / 数据）
 ├─ tests/
-│  ├─ test-core.mjs           核心单测（271 项，含共享词库合并 + 字幕格式 + 词组匹配/区间 + 翻译引擎 + PoToken URL）
+│  ├─ test-core.mjs           核心单测（279 项，含共享词库合并 + 字幕格式 + 词组匹配/区间 + 翻译引擎 + PoToken URL）
 │  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（344 项，不需要浏览器）
-│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记，173 项）
+│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底，183 项）
 └─ tools/
    ├─ make-freq.mjs           生成 data/freq-bands.json（words + counts）
    ├─ calibrate.mjs           客观难度 L1–L5 阈值校准
@@ -377,9 +384,9 @@ plugin/
 ## 7. 开发与测试
 
 ```bash
-node plugin/tests/test-core.mjs                              # 271 项
+node plugin/tests/test-core.mjs                              # 279 项
 node plugin/tests/test-integration.mjs                       # 344 项
-node plugin/tests/e2e-browser.mjs --headless                 # 173 项（需要 Edge）
+node plugin/tests/e2e-browser.mjs --headless                 # 183 项（需要 Edge）
 node plugin/tools/check-syntax.mjs
 node plugin/tools/calibrate-rating.mjs                       # 评级公式自检
 node plugin/tools/make-freq.mjs                              # 优先用 tools/_cache/，缺失才联网

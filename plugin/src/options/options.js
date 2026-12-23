@@ -229,8 +229,9 @@ async function renderMarksInfo() {
     <div class="k"><span>标记为生词本</span><b>${by.new}</b></div>
     <div class="k"><span>文本划线</span><b>${sum.highlightsAll}</b></div>
     <div class="k"><span>写回共享词库</span><b class="small">${
-      !dirHandle ? '未绑定目录'
-        : (settings && settings.link && settings.link.writeBack === false) ? '已关闭' : '开启（标记即写 vocab.json）'
+      (settings && settings.link && settings.link.writeBack === false)
+        ? '已关闭（标记只存本机）'
+        : (dirHandle ? '开启（标记自动写 vocab.json：存档目录）' : '开启（标记自动写 vocab.json：墨阶本地服务）')
     }</b></div>`;
 }
 
@@ -398,9 +399,12 @@ async function syncAllNow() {
       } else if (r.config && r.config.message) {
         cfg = ' · 翻译配置未读取：' + r.config.message;
       }
-      toast(`已同步 ${r.count} 个词（${via}）${cfg}`, 'ok');
-      /* 存档目录直连时顺手把本地标记补写回共享词库 */
-      if (r.via === 'dir' && settings.link.writeBack !== false) await doPushMarks(true);
+      let extra = '';
+      const rc = r.reconcile;
+      if (rc && rc.pushed) extra += ' · 补写回标记 ' + rc.pushed + ' 个';
+      else if (rc && rc.dropped) extra += ' · 按桌面端词库更新 ' + rc.dropped + ' 个';
+      toast(`已同步 ${r.count} 个词（${via}）${cfg}${extra}`, 'ok');
+      await renderMarksInfo();
     } else {
       const cached = r && r.cached ? `（继续使用缓存：${r.cached.count} 词）` : '';
       toast('同步失败：' + ((r && r.error) || '没检测到墨阶，也未绑定存档目录') + cached, 'err');
@@ -473,7 +477,7 @@ async function renderDirState() {
   dirHandle = h;
 
   const bound = !!h;
-  const pushBtn = $('#btnPushMarks'); if (pushBtn) pushBtn.hidden = !bound;
+  const pushBtn = $('#btnPushMarks'); if (pushBtn) pushBtn.hidden = false;
   const unBtn = $('#btnUnbindDir'); if (unBtn) unBtn.hidden = !bound;
   const bindBtn = $('#btnBindDir');
   if (bindBtn) bindBtn.textContent = bound ? '重新绑定其他目录…' : '绑定存档目录…';
@@ -488,7 +492,10 @@ async function renderDirState() {
       + '不绑定也行：点最上面的「立即同步」会把墨阶当前的词库与翻译配置读进插件缓存。';
     if (box) {
       box.innerHTML = `
-        <div class="k"><span>存档目录</span><b class="small">未绑定（走本地服务 / 导入词表）</b></div>
+        <div class="k"><span>存档目录</span><b class="small">未绑定（走墨阶本地服务 / 导入词表）</b></div>
+        <div class="k"><span>标记写回共享词库</span><b class="small">${
+          settings.link.writeBack === false ? '已关闭（仅存本机）' : '开启（开着墨阶时经本地服务写回 vocab.json）'
+        }</b></div>
         <div class="k"><span>后台读写通道</span><b class="small">${esc(bridge)}</b></div>`;
     }
     return;
@@ -513,7 +520,7 @@ async function renderDirState() {
       <div class="k"><span>读写权限</span><b class="small">${perm === 'granted' ? '已授予（可写回）' : esc(perm || '未知')}</b></div>
       <div class="k"><span>后台读写通道</span><b class="small">${esc(bridge)}</b></div>
       <div class="k"><span>本地词标记</span><b>${markCount}</b></div>
-      <div class="k"><span>写回开关</span><b class="small">${settings.link.writeBack === false ? '已关闭' : '开启'}</b></div>`;
+      <div class="k"><span>写回开关</span><b class="small">${settings.link.writeBack === false ? '已关闭' : '开启（存档目录 / 本地服务）'}</b></div>`;
   }
 }
 
@@ -572,8 +579,9 @@ async function doPushMarks(silent) {
   try { r = await api.runtime.sendMessage({ type: 'dirPushMarks' }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
   if (r && r.ok) {
     if (!silent) {
+      const via = r.via === 'dir' ? '（存档目录）' : (r.via === 'server' ? '（墨阶本地服务）' : '');
       out.hidden = false; out.dataset.ok = '1';
-      out.innerHTML = `✓ 已把 <b>${n}</b> 个词标记写回共享词库（新增 ${r.added}，更新 ${r.updated}）。`
+      out.innerHTML = `✓ 已把 <b>${n}</b> 个词标记写回共享词库${via}（新增 ${r.added}，更新 ${r.updated}）。`
         + (r.changed ? '' : '<br>共享词库已与此一致，无需改动。');
       toast('词库已更新', 'ok');
     }
@@ -626,7 +634,8 @@ const escAttr = s => String(s == null ? '' : s)
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /* ================= 左侧悬浮 tab 栏 =================
-   点击平滑滚到对应分区；滚动时按「分区顶部是否越过阈值」高亮当前 tab。
+   点击平滑滚到对应分区；滚动时按「当前视口顶部落在哪个分区」高亮。
+   高亮按 data-tab ↔ data-sec 对应（不靠下标，分区顺序调整也不会错位）；
    滚到页面最底时直接高亮最后一个 —— 最后一个分区下方往往不足一屏，永远到不了阈值。 */
 let _tabOff = null;
 function bindSettingTabs() {
@@ -639,16 +648,17 @@ function bindSettingTabs() {
   const sync = () => {
     const secs = $$('.settings-body .settings-section');
     if (!secs.length) return;
-    let cur = 0;
+    let cur = secs[0];
     const doc = document.documentElement;
     const atBottom = (window.scrollY || doc.scrollTop || 0) + window.innerHeight >= doc.scrollHeight - 4;
-    if (atBottom) cur = secs.length - 1;
-    else secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top <= 140) cur = i; });
-    tabs.forEach((b, i) => b.classList.toggle('active', i === cur));
+    if (atBottom) cur = secs[secs.length - 1];
+    else secs.forEach(sec => { if (sec.getBoundingClientRect().top <= 160) cur = sec; });
+    const active = String((cur && cur.dataset && cur.dataset.sec) || '');
+    tabs.forEach(b => b.classList.toggle('active', b.dataset.tab === active));
   };
   if (_tabOff) { window.removeEventListener('scroll', _tabOff); window.removeEventListener('resize', _tabOff); }
   let tm = 0;
-  _tabOff = () => { clearTimeout(tm); tm = setTimeout(sync, 120); };
+  _tabOff = () => { clearTimeout(tm); tm = setTimeout(sync, 100); };
   window.addEventListener('scroll', _tabOff, { passive: true });
   window.addEventListener('resize', _tabOff, { passive: true });
   sync();
@@ -711,21 +721,59 @@ function renderTranslate() {
   renderTrEngineHint();
 }
 
+const API_PLACEHOLDER = {
+  'youdao.key': '有道智云控制台 → 应用管理', 'youdao.apiKeys': '可选，多个用英文逗号隔开', 'youdao.secret': '应用密钥',
+  'tencent.secretId': '腾讯云访问密钥 SecretId', 'tencent.secretKey': '腾讯云访问密钥 SecretKey', 'tencent.region': 'ap-guangzhou',
+  'aliyun.apiKey': '阿里云百炼 DashScope API Key', 'aliyun.model': 'qwen-plus',
+  'alimt.accessKeyId': '阿里云 AccessKeyId', 'alimt.accessKeySecret': '阿里云 AccessKeySecret', 'alimt.edition': 'general', 'alimt.scene': 'social',
+  'volcano.apiKey': '火山方舟 API Key', 'volcano.model': 'doubao-seed-translation',
+  'volmt3.apiKey': '火山语音 openspeech API Key', 'volmt3.resourceId': 'volc.speech.mt',
+  'volmt.accessKeyId': '火山引擎 AccessKeyId', 'volmt.accessKeySecret': '火山引擎 AccessKeySecret',
+  'deepl.apiKey': 'DeepL API Key', 'ms.apiKey': 'Azure Translator Key', 'ms.region': 'eastasia',
+  'libre.url': 'https://libretranslate.com', 'libre.apiKey': '可留空'
+};
+
 function renderKeyGrid() {
   const api = settings.api || {};
-  $('#trKeys').innerHTML = API_FIELDS.map(([id, fields]) =>
-    `<div class="kg-h">${engineName(id)}</div>` + fields.map(([k, label]) =>
-      `<label>${label}</label><input data-api="${id}.${k}" type="text" spellcheck="false" value="${escAttr((api[id] || {})[k] || '')}">`
-    ).join('')
-  ).join('');
+  const conf = engineConfigured(api);
+  $('#trKeys').innerHTML = `<p class="kg-tip">选一个你有的引擎，把 Key 填进对应的卡片即可（保存后立即生效）；「自动」会按顺序挑第一个已配置的引擎。谷歌 / 必应 / MyMemory 是免费引擎，无需填写。</p>` +
+    API_FIELDS.map(([id, fields]) => {
+      const on = !!conf[id];
+      const filled = fields.some(([k]) => String((api[id] || {})[k] || '').trim());
+      return `<div class="kg-card" data-engine="${id}">
+        <div class="kg-head">
+          <b>${engineName(id)}</b>
+          <span class="kg-state" data-on="${on ? 1 : 0}">${on ? '已配置' : (filled ? '待补全' : '未配置')}</span>
+        </div>
+        <div class="kg-fields">${fields.map(([k, label]) =>
+          `<label class="kg-field"><span>${label}</span><input data-api="${id}.${k}" type="text" spellcheck="false" autocomplete="off" placeholder="${escAttr(API_PLACEHOLDER[id + '.' + k] || '')}" value="${escAttr((api[id] || {})[k] || '')}"></label>`
+        ).join('')}</div>
+      </div>`;
+    }).join('');
   $$('#trKeys input').forEach(inp => {
     inp.addEventListener('change', async () => {
       const [id, k] = inp.dataset.api.split('.');
       settings = await saveSettings({ api: { [id]: { [k]: inp.value.trim() } } });
       renderTrEngineHint();
+      updateKeyCardState(id);
       toast('已保存：' + engineName(id), 'ok');
     });
   });
+}
+
+function updateKeyCardState(id) {
+  const card = document.querySelector(`#trKeys .kg-card[data-engine="${id}"]`);
+  if (!card) return;
+  const api = settings.api || {};
+  const conf = engineConfigured(api);
+  const hit = API_FIELDS.find(x => x[0] === id);
+  const fields = hit ? hit[1] : [];
+  const filled = fields.some(([k]) => String((api[id] || {})[k] || '').trim());
+  const st = card.querySelector('.kg-state');
+  if (!st) return;
+  const on = !!conf[id];
+  st.dataset.on = on ? '1' : '0';
+  st.textContent = on ? '已配置' : (filled ? '待补全' : '未配置');
 }
 
 function renderTrEngineHint() {

@@ -218,6 +218,16 @@ try {
     esc,
     THEMES: [{ id: '0', name: '纸墨', desc: '默认', swatch: {} }],
     applyTheme() {}, toast() {},
+    KEY_ACTIONS: [
+      { id: 'prevPage', name: '上一页', desc: '翻页模式 · 上一页', def: 'ArrowLeft' },
+      { id: 'nextPage', name: '下一页', desc: '翻页模式 · 下一页', def: 'ArrowRight' }
+    ],
+    keys: {
+      normalize: k => (k == null ? '' : k),
+      defaults: () => ({ prevPage: 'ArrowLeft', nextPage: 'ArrowRight' }),
+      config: () => ({ prevPage: 'ArrowLeft', nextPage: 'ArrowRight' }),
+      label: k => k, actionFor: () => '', isTyping: () => false
+    },
     tts: { voices: [], speak() {} },
     filestore: { ready: false, probe: async () => false, storeNow: async () => ({}), restore: async () => ({}), list: async () => [] },
     settings: {

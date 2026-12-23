@@ -79,7 +79,8 @@ READ/
     (Project Gutenberg, Standard Ebooks, Open Library, Douban Books); a “custom source” field accepts any
     URL template with `{q}` as the keyword placeholder
 - 📖 **Reader**: EPUB / MOBI / TXT / PDF (including inline images); three-colour highlighting plus
-  lemmatisation; tap-a-word popup with pronunciation, dictionary meaning and online translation
+  lemmatisation; tap-a-word popup with pronunciation, dictionary meaning and online translation.
+  EPUB illustrations resolve relative paths (`../images/...`), `<a><img>` and `<svg><image>`; images are shown as-is and never translated
 - 🧩 **MOBI parsing (deep fixes in v0.5)**: PalmDOC *distance* back-referencing, backward-encoded
   trailing entries and multi-byte overlap — three spec-level bugs fixed. Real Kindle books (e.g.
   *Boundless*) import completely: title / author / cover / 89-chapter TOC / inline images / 680k chars
@@ -88,6 +89,9 @@ READ/
   loaded with `<script>` tags, so no fetch/HTTP is required
 - 📄 **Reading modes**: continuous scroll or page-flip (WeChat-Reading style vertical pagination with
   click / keyboard / swipe navigation); floating TOC that can be pinned to a sidebar
+- ⌨️ **Custom shortcuts**: Settings → Shortcuts. Click a key box and press the new key to record it
+  (conflicts swap automatically; one-click reset). Page flip defaults to `←` / `→` and can be changed to
+  `A` / `D`; shortcuts only fire in the reader and never while typing in an input
 - 🔠 **Typography**: font size / line height / family adjustable live; reading progress bar that
   remembers position per mode
 - 🔊 **Read-aloud**: sentence-level queue with the current paragraph highlighted; optional auto-pronounce
@@ -202,7 +206,8 @@ node tests/test-engines.mjs     # 24/24 four official engines, dispatch, auto ch
 node tests/test-store.mjs       # 18/18 on-disk archive against a real server (CSV format, traversal guard, restore)
 node tests/test-dict.mjs        # 8/8  dictionary shards, lookup, lemmatisation, file:// fallback
 node tests/test-shelf.mjs       # 46/46 reading state, groups + icons, reading time, throttling, group frames, difficulty
-node tests/test-web.mjs         # 18/18 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
+node tests/test-web.mjs         # 77/77 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
+node tests/test-reader-ui.mjs   # 13/13 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated)
 ```
 
 See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data model and handover notes.

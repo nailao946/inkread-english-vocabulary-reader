@@ -1036,7 +1036,15 @@ IR.reader = {
       if (b.t === 'img') {
         if (b.data) {
           const fig = IR.el('figure', { class: 'block-figure', 'data-bi': i });
-          fig.appendChild(IR.el('img', { src: b.data, alt: b.alt || '', loading: 'lazy' }));
+          /* 图片本身不参与着色/翻译，只作为插图展示；dataURL 直接加载（不用 lazy，翻页模式才能量到真实高度） */
+          const img = IR.el('img', { src: b.data, alt: b.alt || '', loading: 'eager', decoding: 'async' });
+          img.addEventListener('load', () => {
+            if (this.mode === 'page' && !IR.$('#readingView').hidden) {
+              if (!this._imgRepaginate) this._imgRepaginate = IR.debounce(() => this._repaginate(), 150);
+              this._imgRepaginate();
+            }
+          }, { once: true });
+          fig.appendChild(img);
           if (b.alt) fig.appendChild(IR.el('figcaption', {}, IR.esc(b.alt)));
           frag.appendChild(fig);
         }
@@ -1206,10 +1214,20 @@ IR.reader = {
   },
 
   /* ---------- 阅读模式（滚动 / 翻页） ---------- */
+  _syncKeyTitles() {
+    if (!IR.keys) return;
+    const kc = IR.keys.config();
+    const prev = IR.$('#btnPrevPage'), next = IR.$('#btnNextPage');
+    if (prev) prev.title = `上一页（${IR.keys.label(kc.prevPage)}）`;
+    if (next) next.title = `下一页（${IR.keys.label(kc.nextPage)}）`;
+  },
   _applyMode() {
     IR.$('#btnMode').textContent = this.mode === 'scroll' ? '翻页模式' : '滚动模式';
-    IR.$('#pageIndicator').hidden = this.mode !== 'page';
-    IR.$('#pageNav').hidden = this.mode !== 'page';
+    this._syncKeyTitles();
+    /* 阅读界面可能还停在书架上（readingView.hidden）：切回「阅读」标签时不能把翻页箭头/页码浮到书架上 */
+    const reading = !IR.$('#readingView').hidden;
+    IR.$('#pageIndicator').hidden = !(reading && this.mode === 'page');
+    IR.$('#pageNav').hidden = !(reading && this.mode === 'page');
     const art = this.articleEl;
     art.classList.toggle('paged', this.mode === 'page');
     /* 滚动模式恢复普通文档流 */
@@ -1405,11 +1423,17 @@ IR.reader = {
       if (x < rect.width * 0.28) this.prevPage();
       else if (x > rect.width * 0.72) this.nextPage();
     });
-    /* 键盘左右翻页 */
+    /* 键盘翻页：按键可在「设置 → 快捷键」自定义（默认 ← / →，可改为 A / D 等） */
     document.addEventListener('keydown', e => {
       if (this.mode !== 'page' || IR.$('#readingView').hidden) return;
-      if (e.key === 'ArrowLeft') this.prevPage();
-      if (e.key === 'ArrowRight') this.nextPage();
+      if (IR.keys.isTyping(e)) return;
+      const modalMask = IR.$('#modalMask');
+      if (modalMask && !modalMask.hidden) return;          /* 弹窗开着不翻页 */
+      const action = IR.keys.actionFor(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'prevPage') this.prevPage();
+      else if (action === 'nextPage') this.nextPage();
     });
     /* 触屏滑动 */
     let tx = 0;
@@ -1421,6 +1445,7 @@ IR.reader = {
     }, { passive: true });
     IR.$('#btnPrevPage').addEventListener('click', () => this.prevPage());
     IR.$('#btnNextPage').addEventListener('click', () => this.nextPage());
+    this._syncKeyTitles();
   },
 
   /* ---------- 点词弹窗 ---------- */

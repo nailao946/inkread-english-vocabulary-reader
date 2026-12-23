@@ -71,7 +71,7 @@ IR.settings = {
     ms: { apiKey: '', region: '' },
     libre: { url: '', apiKey: '' },
     proxy: { on: false, url: '' }, engine: 'auto'
-  }, ai: { models: [], activeId: '' }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
+  }, ai: { models: [], activeId: '' }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true, keys: { prevPage: 'ArrowLeft', nextPage: 'ArrowRight' } }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
   load() {
     try {
       const raw = localStorage.getItem('ir.settings');
@@ -80,7 +80,7 @@ IR.settings = {
         const merged = {
           ...this.data, ...saved,
           tts: { ...this.data.tts, ...(saved.tts || {}) },
-          reader: { ...this.data.reader, ...(saved.reader || {}) },
+          reader: { ...this.data.reader, ...(saved.reader || {}), keys: { ...(this.data.reader.keys || {}), ...((saved.reader && saved.reader.keys) || {}) } },
           ai: { ...this.data.ai, ...(saved.ai || {}) }
         };
         if (!merged.ai || !Array.isArray(merged.ai.models)) merged.ai = { models: [], activeId: '' };

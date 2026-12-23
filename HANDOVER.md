@@ -126,11 +126,11 @@ InkLadder.exe
         tencent:{secretId,secretKey,region}, aliyun:{accessKeyId,accessKeySecret,region},
         huawei:{ak,sk,projectId,region}, volcano:{accessKey,secretKey,region},
         proxy:{on,url} },
-  reader:{fontSize,lineHeight,fontFamily,autoTranslate},
+  reader:{fontSize,lineHeight,fontFamily,autoTranslate, keys:{prevPage:'ArrowLeft',nextPage:'ArrowRight'}},
   shelf:{groups:[{id,name,createdAt}]}, storageDir, tocPinned,
   ai:{ models:[{id,name,provider,protocol,baseUrl,apiKey,model,contextWindow,strategy}], activeId } }
 ```
-> 加载时 `IR.settings.load()` 对 `api.*` **逐家深合并**，缺字段用默认补齐（老配置升级不炸）；`ai` 缺省为 `{models:[],activeId:''}`。
+> 加载时 `IR.settings.load()` 对 `api.*` **逐家深合并**、对 `reader.keys` 用默认补齐（老配置升级不炸）；`ai` 缺省为 `{models:[],activeId:''}`。
 > 品牌/数据目录迁移：`%LOCALAPPDATA%\InkRead` → `%LOCALAPPDATA%\InkLadder`（`MainWindow.GetUserDataFolder()`），
 > `Documents\InkRead` → `Documents\InkLadder`（`LocalServer.DefaultStoreRoot()` / `serve.py default_store_root()`），仅旧目录存在且新目录不存在时移动，失败回退旧目录。
 > 底层兼容标识保持不变：IndexedDB 名 `inkread`、localStorage `ir.settings`、导出 JSON `app:'inkread'`、`data-inkread-blocked`。
@@ -201,7 +201,16 @@ InkLadder.exe
     - AI 生成书：`#btnAiBook` 紧邻「导入电子书」左侧；`generateBook()` 先生成大纲 JSON，再按上下文承接逐章生成，带进度/取消，产出 `{title,author,blocks,toc,cover,wordCount,aiMeta}` 并入库。章节数 0=自动（约每 700 词一章），字数与难度（自动匹配词库 i+1）可调。
     - 模型配置存在 `settings.ai`，随设置存档导出/恢复；API Key 同其他 Key 一样只在本机。
     - 新模型服务商域名需同步三处白名单（`LocalServer.cs` / `serve.py` / `desktop-bridge.js`）；当前已放行 OpenAI、DeepSeek、Moonshot、智谱、SiliconFlow、OpenRouter、Anthropic、Gemini、Groq、Mistral、xAI、Perplexity、Gutendex、Gutenberg、Open Library 等。
-15. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
+15. **快捷键与翻页 UI（2026-12 用户要求）**：
+    - 可改键定义在 `util.js` 的 `IR.KEY_ACTIONS`（目前 `prevPage` / `nextPage`，默认 `ArrowLeft` / `ArrowRight`）+ `IR.keys`（`normalize/defaults/config/label/actionFor/isTyping`），持久化在 `settings.reader.keys`。
+    - 设置 → 快捷键：点击 `[data-key-bind]` 进入捕获，document 捕获阶段 keydown 录入（Esc 取消、忽略纯修饰键、冲突自动互换），`[data-keys-reset]` 恢复默认；`reader.js` 的 `_syncKeyTitles()` 刷新翻页按钮 title。
+    - `_applyMode()` 必须同时满足 `!readingView.hidden && mode==='page'` 才显示 `#pageNav` / `#pageIndicator`——否则「词库 → 阅读」会把翻页箭头浮到书架上。
+    - 阅读器全局 keydown 只在 `readingView` 可见、非输入框、`#modalMask` 关闭时响应。
+16. **EPUB 图片导入（`importers.js`）**：
+    - 路径统一走 `normZipPath/dirOfZipPath/cleanZipHref` 折叠 `.` / `..`；`resolveImageEntry()` 依次尝试章节目录、OPF 目录、ZIP 根目录与同名兜底；8MB 上限，MIME 用 `sniffMime` 并以 `mimeFromName` 兜底，转 `data:` URL。
+    - `htmlToBlocks` 同时支持 `<img>`（`src/data-src/xlink:href/href/recindex`）、`<a>` 等行内标签内的图片递归，以及 `<svg><image xlink:href|href>`；Node 正则降级分支同步支持。
+    - 图片块 `{t:'img',src,data,alt}` 不挂 `.para-tr`（不翻译、不着色）；`reader.js` 以 `loading:'eager'` 渲染并在 `load` 后 debounce 重分页；旧版本导入的书籍 blocks 里没有图片数据，必须重新导入原 EPUB。
+17. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
 
 ---
 
@@ -258,6 +267,7 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 | `node web/tests/test-engines.mjs` | 翻译引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
 | `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、三协议 listModels&chat、白名单与 401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
 | `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
+| `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP）**：词库→阅读不浮翻页箭头、设置改键 A/D 并实际翻页、旧方向键失效、EPUB 相对路径/SVG 插图渲染且无翻译按钮（自起 serve.py 8670 + CDP 9248，临时目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、白名单拦截、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文） |

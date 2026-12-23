@@ -178,11 +178,48 @@ await t('_extractImage：记录内偏移定位图片签名', () => {
   const bad = IR.importers._extractImage(new Uint8Array([1, 2, 3, 4, 5]));
   assert.equal(bad, null);
 });
-await t('sniffMime：JPEG/PNG/GIF 识别', () => {
+await t('sniffMime：JPEG/PNG/GIF/WEBP 识别', () => {
   assert.equal(IR.importers.sniffMime(new Uint8Array([0xFF, 0xD8, 0xFF])), 'image/jpeg');
   assert.equal(IR.importers.sniffMime(new Uint8Array([0x89, 0x50, 0x4E, 0x47])), 'image/png');
   assert.equal(IR.importers.sniffMime(new Uint8Array([0x47, 0x49, 0x46])), 'image/gif');
+  assert.equal(IR.importers.sniffMime(new Uint8Array([0x52,0x49,0x46,0x46,0,0,0,0,0x57,0x45,0x42,0x50])), 'image/webp');
   assert.equal(IR.importers.sniffMime(new Uint8Array([1, 2, 3])), null);
+});
+console.log('— EPUB 图片相对路径 / SVG 插图 —');
+await t('normZipPath 能折叠 ../ 与 ./', () => {
+  assert.equal(IR.importers.normZipPath('OPS/xhtml/../images/a.jpg'), 'OPS/images/a.jpg');
+  assert.equal(IR.importers.normZipPath('OPS/./xhtml/../../images/a.jpg'), 'images/a.jpg');
+});
+await t('htmlToBlocks 正则路径：SVG <image xlink:href> 变图片块', () => {
+  const blocks = IR.importers.htmlToBlocks('<p>before</p><svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="../images/pic.png" width="10" height="10"/></svg><p>after</p>');
+  assert.equal(blocks.length, 3, '块数=' + blocks.length);
+  assert.equal(blocks[1].t, 'img');
+  assert.equal(blocks[1].src, '../images/pic.png');
+});
+await t('EPUB 嵌套目录：../images/ 相对章节解析 + <a><img> + <svg><image>', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
+  zip.file('OPS/content.opf', `<?xml version="1.0"?><package><metadata><dc:title>Nested Pics</dc:title></metadata><manifest>
+    <item id="ch1" href="xhtml/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="pic1" href="images/pic1.jpg" media-type="image/jpeg"/>
+    <item id="pic2" href="images/pic2.png" media-type="image/png"/>
+    </manifest><spine><itemref idref="ch1"/></spine></package>`);
+  zip.file('OPS/xhtml/ch1.xhtml', `<?xml version="1.0"?><html><body><h1>Chapter One</h1>
+    <p>An illustration wrapped in a link.</p>
+    <a href="#fig1"><img src="../images/pic1.jpg" alt="linked figure"/></a>
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><image xlink:href="../images/pic2.png" width="10" height="10"/></svg>
+    <p>The end.</p></body></html>`);
+  zip.file('OPS/images/pic1.jpg', new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]));
+  zip.file('OPS/images/pic2.png', new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+  const buf = await zip.generateAsync({ type: 'uint8array' });
+  const r = await IR.importers.importEpub({ name: 'nested.epub', arrayBuffer: async () => buf.buffer });
+  const imgs = r.blocks.filter(b => b.t === 'img');
+  assert.equal(imgs.length, 2, '图片块数=' + imgs.length);
+  assert(imgs[0].data && imgs[0].data.startsWith('data:image/jpeg;base64,'), '第一张应为 JPEG dataURL：' + (imgs[0].data || '').slice(0, 30));
+  assert(imgs[1].data && imgs[1].data.startsWith('data:image/png;base64,'), '第二张应为 PNG dataURL：' + (imgs[1].data || '').slice(0, 30));
+  assert(imgs.every(b => b.src === undefined && b.recindex === undefined), '解析后应清理 src/recindex');
+  assert(r.text.includes('An illustration wrapped in a link.'), '正文应保留');
 });
 
 console.log(passed === total ? `\n全部通过（${passed}/${total}）` : `\n存在失败（${passed}/${total}）`);

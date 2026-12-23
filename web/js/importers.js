@@ -10,10 +10,41 @@ IR.importers = {};
 
 /* ================= 通用工具 ================= */
 IR.importers.sniffMime = b => {
+  if (!b || !b.length) return null;
   if (b[0] === 0xFF && b[1] === 0xD8) return 'image/jpeg';
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif';
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+      b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  if (b[0] === 0x42 && b[1] === 0x4D) return 'image/bmp';
   return null;
+};
+IR.importers.mimeFromName = name => {
+  const ext = String(name || '').toLowerCase().split(/[?#]/)[0].split('.').pop();
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml' })[ext] || null;
+};
+/* EPUB 内部路径工具：统一分隔符、折叠 . / ..（章节里的 ../images/x.jpg 是相对章节所在目录的） */
+IR.importers.normZipPath = p => {
+  const out = [];
+  String(p || '').replace(/\\/g, '/').split('/').forEach(seg => {
+    if (!seg || seg === '.') return;
+    if (seg === '..') out.pop(); else out.push(seg);
+  });
+  return out.join('/');
+};
+IR.importers.dirOfZipPath = p => {
+  const s = String(p || '').replace(/\\/g, '/');
+  const i = s.lastIndexOf('/');
+  return i >= 0 ? s.slice(0, i + 1) : '';
+};
+IR.importers.cleanZipHref = href => {
+  let s = String(href || '').trim();
+  const hash = s.indexOf('#');
+  if (hash >= 0) s = s.slice(0, hash);
+  const q = s.indexOf('?');
+  if (q >= 0) s = s.slice(0, q);
+  try { s = decodeURIComponent(s); } catch (e) { /* 保留原样 */ }
+  return s;
 };
 IR.importers.bytesToDataURL = (bytes, mime) => {
   let bin = '';
@@ -58,6 +89,11 @@ IR.importers.htmlToBlocks = html => {
   const blocks = [];
   let buf = '';
   const flush = () => { const t = buf.replace(/\s+/g, ' ').trim(); if (t) blocks.push({ t: 'p', text: t }); buf = ''; };
+  const pushImg = (src, alt, recindex) => {
+    if (!src && !recindex) return;
+    flush();
+    blocks.push({ t: 'img', src: src || '', recindex: recindex || '', alt: alt || '' });
+  };
   const doc = typeof DOMParser !== 'undefined' ? new DOMParser().parseFromString(h, 'text/html') : null;
   const root = doc ? (doc.body || doc.documentElement) : null;
   if (root) {
@@ -67,8 +103,18 @@ IR.importers.htmlToBlocks = html => {
         if (node.nodeType !== 1) continue;
         const tag = node.tagName.toLowerCase();
         if (tag === 'img') {
-          flush();
-          blocks.push({ t: 'img', src: node.getAttribute('src') || '', recindex: node.getAttribute('recindex') || '', alt: node.getAttribute('alt') || '' });
+          pushImg(node.getAttribute('src') || node.getAttribute('data-src') || node.getAttribute('xlink:href') || '',
+            node.getAttribute('alt') || '', node.getAttribute('recindex') || '');
+        } else if (tag === 'svg' || tag === 'image') {
+          /* EPUB 常见 <svg><image xlink:href="../Images/xxx.jpg"/></svg>（封面/插图）；取出所有 image */
+          const imgs = tag === 'image' ? [node] : Array.from(node.getElementsByTagName ? node.getElementsByTagName('image') : []);
+          if (!imgs.length && tag === 'svg' && node.querySelectorAll) imgs.push(...Array.from(node.querySelectorAll('image')));
+          const alt = node.getAttribute('aria-label') || node.getAttribute('title') || '';
+          for (const im of imgs) {
+            let href = im.getAttribute('xlink:href') || im.getAttribute('href') || '';
+            if (!href && im.getAttributeNS) { try { href = im.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || ''; } catch (e) { /* 忽略 */ } }
+            pushImg(href, alt, im.getAttribute('recindex') || '');
+          }
         } else if (tag === 'br') {
           buf += '\n';
         } else if (/^h[1-6]$/.test(tag)) {
@@ -80,7 +126,8 @@ IR.importers.htmlToBlocks = html => {
           walk(node);
           flush();
         } else {
-          buf += node.textContent;  /* 内联标签 */
+          /* 行内标签继续向下走：<a><img></a> / <span><img></span> 里的图片才不会丢 */
+          walk(node);
         }
       }
     };
@@ -88,12 +135,24 @@ IR.importers.htmlToBlocks = html => {
   } else {
     /* 正则退化（Node 测试环境无 DOMParser）：图片先替换成占位符，保持与正文的相对位置 */
     const imgMarkers = [];
+    const attrOf = (tag, name) => {
+      const re = new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i');
+      const m = tag.match(re);
+      return m ? (m[1] != null ? m[1] : m[2]) : '';
+    };
+    const marker = obj => { const mk = '\u0000IMG' + imgMarkers.length + '\u0000'; imgMarkers.push(obj); return mk; };
+    /* SVG 包装的图片（<svg><image xlink:href="..."/></svg>） */
+    h = h.replace(/<svg\b[\s\S]*?<\/svg>/gi, m => {
+      const im = m.match(/<image\b[^>]*>/i);
+      if (!im) return '';
+      const href = attrOf(im[0], 'xlink:href') || attrOf(im[0], 'href');
+      const rec = attrOf(im[0], 'recindex');
+      return (href || rec) ? marker({ t: 'img', src: href, recindex: rec, alt: '' }) : '';
+    });
     h = h.replace(/<img\b[^>]*>/gi, m => {
-      const srcM = m.match(/src="([^"]*)"/i);
-      const recM = m.match(/recindex="([^"]*)"/i);
-      const mk = '\u0000IMG' + imgMarkers.length + '\u0000';
-      imgMarkers.push({ t: 'img', src: srcM ? srcM[1] : '', recindex: recM ? recM[1] : '', alt: '' });
-      return mk;
+      const src = attrOf(m, 'src') || attrOf(m, 'data-src');
+      const rec = attrOf(m, 'recindex');
+      return (src || rec) ? marker({ t: 'img', src, recindex: rec, alt: attrOf(m, 'alt') }) : '';
     });
     h = h.replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/(p|div|h[1-6]|li|blockquote|tr|section|article|pre)>/gi, '\n');
@@ -146,7 +205,11 @@ IR.importers.importEpub = async file => {
   const opfFile = findInZip(opfPath);
   if (!opfFile) throw new Error('EPUB 结构异常：无法读取 ' + opfPath);
   const opf = await opfFile.async('string');
-  const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+  const norm = IR.importers.normZipPath;
+  const dirOf = IR.importers.dirOfZipPath;
+  const cleanHref = IR.importers.cleanZipHref;
+  const opfNorm = norm(cleanHref(opfPath));
+  const base = dirOf(opfNorm);
   const manifest = {};
   for (const mm of opf.matchAll(/<item\b[^>]*id="([^"]+)"[^>]*href="([^"]+)"[^>]*>/g)) manifest[mm[1]] = mm[2];
   for (const mm of opf.matchAll(/<item\b[^>]*href="([^"]+)"[^>]*id="([^"]+)"[^>]*>/g)) manifest[mm[2]] = mm[1];
@@ -156,17 +219,40 @@ IR.importers.importEpub = async file => {
   const title = pick(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/i) || file.name.replace(/\.[^.]+$/, '');
   const author = pick(/<dc:creator[^>]*>([\s\S]*?)<\/dc:creator>/i);
   const description = pick(/<dc:description[^>]*>([\s\S]*?)<\/dc:description>/i);
-  /* 封面：多路兜底 —— meta name=cover / properties="cover-image" / guide reference */
-  const coverSrc = async href => {
-    if (!href) return '';
+
+  /* 图片定位：按「引用它的 XHTML 所在目录」解析相对路径（../images/x.jpg），
+     再依次兜底 OPF 目录、压缩包根目录、全包同名文件；不同 EPUB 的目录层级千差万别 */
+  const resolveImageEntry = (src, fromDir) => {
+    if (!src || /^data:/i.test(src)) return null;
+    const clean = cleanHref(src);
+    if (!clean) return null;
+    const tries = [];
+    if (clean.startsWith('/')) tries.push(norm(clean));
+    else {
+      if (fromDir) tries.push(norm(fromDir + clean));
+      tries.push(norm(base + clean));
+      tries.push(norm(clean));
+    }
+    for (const p of tries) { const f = findInZip(p); if (f) return f; }
+    const bn = clean.split('/').pop().toLowerCase();
+    if (bn) {
+      const keys = Object.keys(zip.files);
+      const hit = keys.find(k => !zip.files[k].dir && k.toLowerCase() === bn) ||
+        keys.find(k => !zip.files[k].dir && k.toLowerCase().endsWith('/' + bn));
+      if (hit) return zip.file(hit);
+    }
+    return null;
+  };
+  const imageEntryToDataUrl = async (entry, nameHint) => {
+    if (!entry) return '';
     try {
-      const cf = findInZip(base + href);
-      if (!cf) return '';
-      const bytes = new Uint8Array(await cf.async('arraybuffer'));
-      const mime = IR.importers.sniffMime(bytes);
-      return (mime && bytes.length < 2 * 1024 * 1024) ? IR.importers.bytesToDataURL(bytes, mime) : '';
+      const bytes = new Uint8Array(await entry.async('arraybuffer'));
+      if (!bytes.length || bytes.length >= 8 * 1024 * 1024) return '';
+      const mime = IR.importers.sniffMime(bytes) || IR.importers.mimeFromName(nameHint || entry.name || '');
+      return mime ? IR.importers.bytesToDataURL(bytes, mime) : '';
     } catch (e) { return ''; }
   };
+  const coverSrc = async (href, fromDir) => imageEntryToDataUrl(resolveImageEntry(href, fromDir || base), href);
   let cover = '';
   let coverHref = '';
   const coverMeta = opf.match(/<meta\b[^>]*name="cover"[^>]*content="([^"]+)"/i) || opf.match(/<meta\b[^>]*content="([^"]+)"[^>]*name="cover"/i);
@@ -175,43 +261,42 @@ IR.importers.importEpub = async file => {
     const cm = opf.match(/<item\b[^>]*properties="cover-image"[^>]*href="([^"]+)"/i) || opf.match(/<item\b[^>]*href="([^"]+)"[^>]*properties="cover-image"/i);
     if (cm) coverHref = cm[1];
   }
-  cover = await coverSrc(coverHref);
+  cover = await coverSrc(coverHref, base);
   if (!cover) {
     const gm = opf.match(/<reference\b[^>]*type="cover"[^>]*href="([^"]+)"/i);
     if (gm) {
       try {
-        const cf = findInZip(base + gm[1]);
+        const cfPath = norm(base + cleanHref(gm[1]));
+        const cf = findInZip(cfPath);
         if (cf) {
           const coverHtml = await cf.async('string');
-          const im = coverHtml.match(/<img\b[^>]*src="([^"]+)"/i);
-          if (im) cover = await coverSrc(im[1]);
+          const im = coverHtml.match(/<img\b[^>]*src=["']([^"']+)["']/i) ||
+            coverHtml.match(/<image\b[^>]*(?:xlink:href|href)=["']([^"']+)["']/i);
+          if (im) cover = await coverSrc(im[1], dirOf(cfPath));
         }
       } catch (e) { /* 忽略封面页解析失败 */ }
     }
   }
-  /* 正文 blocks */
+  /* 正文 blocks：逐章解析，图片按章节所在目录定位后转成 dataURL */
   const blocks = [];
   for (const idref of order) {
     const href = manifest[idref];
     if (!href) continue;
-    const f = findInZip(base + href);
+    const chapPath = norm(base + cleanHref(href));
+    const f = findInZip(chapPath) || findInZip(base + href);
     if (!f) continue;
     const raw = await f.async('string');
-    blocks.push(...IR.importers.htmlToBlocks(raw));
-  }
-  /* 解析图片 src → dataURL */
-  for (const b of blocks) {
-    if (b.t === 'img' && b.src) {
-      try {
-        const imgF = findInZip(base + b.src);
-        if (imgF) {
-          const bytes = new Uint8Array(await imgF.async('arraybuffer'));
-          const mime = IR.importers.sniffMime(bytes);
-          if (mime && bytes.length < 4 * 1024 * 1024) { b.data = IR.importers.bytesToDataURL(bytes, mime); delete b.src; continue; }
-        }
-      } catch (e) { /* 忽略单张图片失败 */ }
+    const chapDir = dirOf(chapPath);
+    for (const b of IR.importers.htmlToBlocks(raw)) {
+      if (b.t === 'img') {
+        try {
+          if (b.src && /^data:/i.test(b.src)) b.data = b.src;
+          else if (b.src) b.data = await imageEntryToDataUrl(resolveImageEntry(b.src, chapDir), b.src);
+        } catch (e) { /* 忽略单张图片失败 */ }
+        delete b.src; delete b.recindex;
+      }
+      blocks.push(b);
     }
-    delete b.src; delete b.recindex;
   }
   const text = blocks.filter(b => b.t !== 'img').map(b => b.text).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
   if (!text) throw new Error('EPUB 内容为空或全部为图片');

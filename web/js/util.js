@@ -24,6 +24,46 @@ IR.el = (tag, attrs, html) => {
   return e;
 };
 
+/* ---------- 阅读快捷键（可在「设置 → 快捷键」里自定义） ---------- */
+IR.KEY_ACTIONS = [
+  { id: 'prevPage', name: '上一页', desc: '翻页模式 · 上一页', def: 'ArrowLeft' },
+  { id: 'nextPage', name: '下一页', desc: '翻页模式 · 下一页', def: 'ArrowRight' }
+];
+IR.keys = {
+  normalize(k) {
+    if (k == null) return '';
+    if (k === ' ' || k === 'Spacebar') return 'Space';
+    return k.length === 1 ? k.toLowerCase() : k;
+  },
+  defaults() { const o = {}; IR.KEY_ACTIONS.forEach(a => { o[a.id] = a.def; }); return o; },
+  config() {
+    const d = (IR.settings && IR.settings.data && IR.settings.data.reader && IR.settings.data.reader.keys) || {};
+    const out = this.defaults();
+    IR.KEY_ACTIONS.forEach(a => { if (d[a.id]) out[a.id] = this.normalize(d[a.id]); });
+    return out;
+  },
+  label(k) {
+    k = this.normalize(k);
+    const M = {
+      ArrowLeft: '← 左方向键', ArrowRight: '→ 右方向键', ArrowUp: '↑ 上方向键', ArrowDown: '↓ 下方向键',
+      Space: '空格', Escape: 'Esc', Enter: 'Enter', Backspace: 'Backspace', Tab: 'Tab',
+      PageUp: 'PageUp', PageDown: 'PageDown', Home: 'Home', End: 'End'
+    };
+    if (M[k]) return M[k];
+    return k.length === 1 ? k.toUpperCase() : k;
+  },
+  actionFor(e) {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return '';
+    const k = this.normalize(e.key), cfg = this.config();
+    for (const a of IR.KEY_ACTIONS) if (cfg[a.id] === k) return a.id;
+    return '';
+  },
+  isTyping(e) {
+    const t = e && e.target;
+    return !!(t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]'));
+  }
+};
+
 /* ---------- Toast ---------- */
 IR.toast = (msg, type) => {
   const box = IR.$('#toastBox');

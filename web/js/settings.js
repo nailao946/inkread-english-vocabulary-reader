@@ -128,6 +128,7 @@ IR.settingsPage = {
         <button data-tab="theme">主题</button>
         <button data-tab="colors">标注三色</button>
         <button data-tab="tts">发音</button>
+        <button data-tab="keys">快捷键</button>
         <button data-tab="translate">翻译接口</button>
         <button data-tab="llm">大模型</button>
         <button data-tab="storage">存储与存档</button>
@@ -154,6 +155,24 @@ IR.settingsPage = {
         <div class="settings-row"><label>点词自动发音</label><label class="switch"><input type="checkbox" data-tts-auto ${(s.tts && s.tts.autoSpeak !== false) ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="settings-row"><button class="btn" data-tts-test>试听：trepidation</button></div>
         <p class="settings-note">调用 Windows 本地语音（微软 David / Zira 等）。列表为空时，先在系统「设置 → 时间和语言 → 语音」添加英语语音包。</p>
+      </div>
+
+      <div class="panel settings-section" data-sec="keys">
+        <h3>快捷键</h3>
+        <p class="settings-note">点击按键框后直接按下想用的新按键即可自动录入（例如把翻页改成 A / D）。翻页快捷键只在阅读界面生效；在输入框里打字不会误触发。</p>
+        <div class="key-list">
+          ${IR.KEY_ACTIONS.map(a => `<div class="key-row">
+            <span class="key-name">${IR.esc(a.name)}</span>
+            <button type="button" class="key-btn" data-key-bind="${a.id}" title="点击后按下新按键">${IR.esc(IR.keys.label(IR.keys.config()[a.id]))}</button>
+            <span class="key-desc">${IR.esc(a.desc)}</span>
+          </div>`).join('')}
+          <div class="key-row key-fixed"><span class="key-name">关闭弹窗 / 目录 / 词典</span><kbd>Esc</kbd><span class="key-desc">固定</span></div>
+          <div class="key-row key-fixed"><span class="key-name">找书搜索框提交</span><kbd>Enter</kbd><span class="key-desc">固定</span></div>
+        </div>
+        <div class="settings-row">
+          <button class="btn btn-sm" data-keys-reset>恢复默认快捷键</button>
+          <span class="settings-note" style="margin:0">默认：← 上一页 · → 下一页</span>
+        </div>
       </div>
 
       <div class="panel settings-section" data-sec="translate">
@@ -446,6 +465,62 @@ IR.settingsPage = {
       s.tts = s.tts || {};
       s.tts.autoSpeak = e.target.checked;
       IR.settings.save();
+    });
+
+    /* ---------- 快捷键：点击按键框 → 按下新键自动录入（与另一个动作重复时自动互换） ---------- */
+    const keyBtns = IR.$$('[data-key-bind]', mountEl);
+    const refreshKeyBtns = () => {
+      const cfg = IR.keys.config();
+      keyBtns.forEach(b => {
+        b.classList.remove('capturing');
+        b.textContent = IR.keys.label(cfg[b.dataset.keyBind]);
+      });
+    };
+    keyBtns.forEach(btn => {
+      const actId = btn.dataset.keyBind;
+      const onBlur = () => finishCapture();
+      const finishCapture = () => {
+        if (!btn.classList.contains('capturing')) return;
+        document.removeEventListener('keydown', onKey, true);
+        btn.removeEventListener('blur', onBlur);
+        refreshKeyBtns();
+      };
+      const onKey = e => {
+        if (e.repeat) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { finishCapture(); return; }
+        if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;      /* 只按修饰键不算 */
+        const k = IR.keys.normalize(e.key);
+        if (!k) return;
+        if (!s.reader) s.reader = {};
+        if (!s.reader.keys) s.reader.keys = IR.keys.defaults();
+        const cfg = IR.keys.config();
+        const action = IR.KEY_ACTIONS.find(a => a.id === actId);
+        const other = IR.KEY_ACTIONS.find(a => a.id !== actId && cfg[a.id] === k);
+        if (other) s.reader.keys[other.id] = cfg[actId];                        /* 冲突则交换，避免两动作同键 */
+        s.reader.keys[actId] = k;
+        IR.settings.save();
+        finishCapture();
+        if (other) IR.toast(`${action.name} 改为 ${IR.keys.label(k)}；${other.name} 已互换为 ${IR.keys.label(s.reader.keys[other.id])}`, 'ok');
+        else IR.toast(`${action.name} 已绑定为 ${IR.keys.label(k)}`, 'ok');
+      };
+      btn.addEventListener('click', () => {
+        if (btn.classList.contains('capturing')) return;
+        refreshKeyBtns();
+        btn.classList.add('capturing');
+        btn.textContent = '请按下新按键…（Esc 取消）';
+        document.addEventListener('keydown', onKey, true);
+        btn.addEventListener('blur', onBlur);
+      });
+    });
+    const keysReset = IR.$('[data-keys-reset]', mountEl);
+    if (keysReset) keysReset.addEventListener('click', () => {
+      if (!s.reader) s.reader = {};
+      s.reader.keys = IR.keys.defaults();
+      IR.settings.save();
+      refreshKeyBtns();
+      IR.toast('已恢复默认快捷键：← 上一页 · → 下一页', 'ok');
     });
 
     /* ---------- 翻译接口：保存 / 测试（所有引擎通用） ---------- */

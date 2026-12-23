@@ -4,6 +4,8 @@
 
 [中文](./README.md) | **English**
 
+<img src="docs/screenshots/banner.png" alt="InkLadder — light up your next book with your own vocabulary" width="100%">
+
 A **local-first** intensive English reading tool for desktop and mobile. It colours every word in a
 text according to *your own* vocabulary — **unknown in red, learning in blue, known in black**
 (the three colours are customisable). Tap a word to look it up instantly, with local TTS
@@ -31,7 +33,22 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 - 🔤 **Offline dictionary** — bundled ECDICT (~400k words), works even when opened via `file://`
 - 🌐 **Inline translation** — 8 official APIs + LibreTranslate + 3 free built-ins, auto mode falls back in order
 - 🏷️ **Graded reading** — counts unknown / learning / known words and coverage, rates difficulty and lists the top 12 unknown words
-- 🤖 **Bring your own LLM (BYOK)** — import your own model under Settings (13 provider presets incl. OpenAI / DeepSeek / Claude / Gemini / Ollama + custom) for **AI paragraph translation**, vocab-aware **AI book recommendations**, and **AI book generation** from a genre, theme and outline
+- 🤖 **Bring your own LLM (BYOK)** — import your own model under Settings (13 provider presets incl. OpenAI / DeepSeek / Claude / Gemini / Ollama + custom; any relay domain is allowed) for **AI paragraph translation**, vocab-aware **AI book recommendations**, and **AI book generation** from a genre, theme and outline. **Writing strategies** can be picked one or many; 5 presets are built in and can be viewed, edited, recreated and reset to defaults
+- 📊 **Vocabulary level & reading log** — a compact floating widget at the bottom-right of the shelf shows your vocabulary size, level (Lv.1–Lv.8), words needed for the next level, and the last 7 days of reading activity
+
+---
+
+## 🖼️ Screenshots
+
+| Shelf · groups & vocabulary level | Reader · three-colour grading + Translate / AI |
+| --- | --- |
+| ![Shelf](docs/screenshots/shelf.png) | ![Reader](docs/screenshots/reader.png) |
+
+| AI writing strategies · multi-select, view & edit | AI book generation · genre, outline & your level |
+| --- | --- |
+| ![Writing strategies](docs/screenshots/ai-strategies.png) | ![AI book generation](docs/screenshots/ai-generate.png) |
+
+<p align="center"><img src="docs/screenshots/ai-strategy-edit.png" width="72%" alt="View and edit a writing strategy prompt"></p>
 
 ---
 
@@ -46,6 +63,7 @@ READ/
 ├── wpf/          WPF desktop app (WPF + WebView2 shell — see wpf/构建说明.md)
 │   ├── InkLadder.slnx / InkLadder.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
 │   └── bin/Release/net8.0-windows/InkLadder.exe  (pre-built, double-click to run)
+├── docs/screenshots/  README hero banner and real UI screenshots
 ├── THEMES.md     Theme spec + maintenance contract (shared by all front-ends)
 ├── HANDOVER.md   Architecture / handover notes (for developers and AI agents)
 ├── README.md     Chinese README
@@ -88,7 +106,8 @@ READ/
   speech and Chinese definitions. Works even when `index.html` is opened via `file://` — shards are
   loaded with `<script>` tags, so no fetch/HTTP is required
 - 📄 **Reading modes**: continuous scroll or page-flip (WeChat-Reading style vertical pagination with
-  click / keyboard / swipe navigation); floating TOC that can be pinned to a sidebar
+  click / keyboard / swipe navigation); floating TOC that can be pinned to a sidebar; page mode renders the first screen incrementally and paginates the rest in the background, so long books open instantly
+- 🗂️ **Shelf experience**: books inside a group are ordered by reading recency (the book just opened moves to the top); a compact floating panel at the bottom-right shows your vocabulary size, CEFR-style level, words needed for the next level, and the last 7 days of reading activity; TOC and page-flip controls never leak onto the shelf when switching tabs
 - ⌨️ **Custom shortcuts**: Settings → Shortcuts. Click a key box and press the new key to record it
   (conflicts swap automatically; one-click reset). Page flip defaults to `←` / `→` and can be changed to
   `A` / `D`; shortcuts only fire in the reader and never while typing in an input
@@ -103,8 +122,7 @@ READ/
     **Volcano Ark · Doubao** (**API Key only**, translation model via Responses API),
     **Volcano Machine Translation** (AccessKey/SecretKey, enable the service first),
     **DeepL** (**API Key only**, Free/Pro auto-detected), **Microsoft Translator (Azure)** (**Key + optional region**)
-  - 1 open-source/self-hosted option: **LibreTranslate** (enter any instance URL; allow custom hosts via
-    `<archive dir>/proxy-allow.txt`)
+  - 1 open-source/self-hosted option: **LibreTranslate** (enter any instance URL — local forwarding has no domain whitelist)
   - 3 free built-ins (no key needed): MyMemory (reachable from mainland China), Google, Bing
   - Auto mode tries configured official APIs in order (Youdao → Tencent → Bailian → AliMT → Ark → VolMT → DeepL → MS → Libre),
     then falls back to MyMemory
@@ -115,14 +133,15 @@ READ/
   - **Local forwarding (essential)**: browsers block direct calls to those APIs with CORS. The
     desktop app ships a forwarder; the web version gets one by launching `web/start-server.bat`
     (`tools/serve.py`). The front-end probes `/__proxy` and routes through it automatically, so the
-    **web version can use official APIs too**
+    **web version can use official APIs too**. Forwarding **does not restrict domains** (only validates
+    http/https), so custom relay stations and self-hosted model / LibreTranslate URLs work out of the box
   - Proxy support (desktop): `http://` and `socks5://` for Google/Bing
 - 📝 **Per-article word list** and three-colour statistics
-- 🤖 **LLM import (BYOK)**: *Settings → Large Models → ＋ Import model* — display name, provider, API protocol (OpenAI-compatible / Anthropic / Gemini), Base URL and API Key; the **⟳** button beside the model field fetches the model list; context window (8K / 16K / 32K / 64K / 128K / 200K / 1M) and creation strategy (engaging / graded / literary / concise / balanced) come preset
+- 🤖 **LLM import (BYOK)**: *Settings → Large Models → ＋ Import model* — display name, provider, API protocol (OpenAI-compatible / Anthropic / Gemini), Base URL and API Key; the **⟳** button beside the model field fetches the model list; context window (8K / 16K / 32K / 64K / 128K / 200K / 1M) and creation strategies (engaging / graded / literary / concise / balanced) come preset. **Creation strategies support single or multiple selection**; click *View / Edit strategies* to inspect, edit presets, restore defaults, or add custom strategies
   - **AI paragraph translation**: every paragraph in the reader gets an **“AI”** button of the same size next to “译”; it translates via your model with its own cache
   - **✨ AI find-a-book**: the Find a Book dialog gains “Site search / ✨ AI find-a-book” tabs. A built-in prompt reads your vocabulary profile (unknown / learning / known + i+1 level) and recommends the next book that will push you forward, with a reason. Public-domain lookup (Gutendex + Open Library + Project Gutenberg) is built in — **no MCP setup needed** — and a recommendation can be imported straight to your shelf
   - **✨ AI generate a book**: left of *Import ebook* on the shelf. Fill in genre, theme, an optional outline, target word count, chapter count and difficulty (default: auto-match your vocabulary i+1); it writes the book chapter by chapter with progress and cancel support, then adds it to the shelf and opens it
-  - Model settings travel with your exported settings archive; custom hosts go in `<archive dir>/proxy-allow.txt` (desktop local forwarder)
+  - Model settings travel with your exported settings archive; local forwarding has no domain whitelist, so relay stations and self-hosted endpoints work directly (API keys stay on this device)
 - 🎨 **New brand — InkLadder (墨阶)**: new icon (deep paper tile + amber frame + three rising stair-pages + top light) across exe, window, shortcut and PWA; existing `%LOCALAPPDATA%\InkRead` and `Documents\InkRead` data are migrated automatically on first launch
 - 📲 **PWA**: `manifest.json` + service worker (network-first), installable on desktop/mobile home screen
 - 🎬 **Demo article**: `index.html?demo=1`

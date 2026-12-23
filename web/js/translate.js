@@ -421,7 +421,7 @@ IR.translate = {
         }
       }
       if (opts.signal) init.signal = opts.signal;
-      /* 带上存档目录：让 /__proxy 的自定义白名单（proxy-allow.txt）跟随用户设置的存储路径 */
+      /* 带上存档目录（兼容旧版本地服务；新版转发不再限制域名） */
       const dir = ((IR.settings.data.storageDir || '') + '').trim();
       const rootQ = dir ? '&root=' + encodeURIComponent(dir) : '';
       return fetch('__proxy?url=' + encodeURIComponent(url) + rootQ, init);
@@ -532,8 +532,7 @@ IR.translate = {
 
   /* ---------- LibreTranslate（开源，可自建；公开实例通常需要 Key） ----------
      地址可填公开实例或你自建的实例（如 http://localhost:5000）；
-     自建实例可留空 API Key。自建域名若不在转发白名单内，
-     把它加到 <存档目录>/proxy-allow.txt（每行一个域名，后缀写 *.example.com）。 */
+     自建实例可留空 API Key；自建域名直接填写即可（本地转发不限制域名）。 */
   async libre(q) {
     const c = IR.settings.data.api.libre || {};
     let base = (c.url || '').trim() || 'https://libretranslate.com';
@@ -549,7 +548,7 @@ IR.translate = {
       });
       j = await r.json();
     } catch (e) {
-      throw new Error('LibreTranslate 请求失败（地址不通、未启用本地转发，或该域名不在转发白名单内）');
+      throw new Error('LibreTranslate 请求失败（地址不通或未启用本地转发）');
     }
     if (j.error) throw new Error('LibreTranslate：' + j.error);
     if (!j.translatedText) throw new Error('LibreTranslate 返回空结果（公开实例可能需要 API Key）');

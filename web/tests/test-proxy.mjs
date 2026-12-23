@@ -19,6 +19,7 @@ for (const [p, expect] of [['/index.html', 'text/html'], ['/js/translate.js', 't
   try {
     const r = await fetch(BASE + p);
     const ct = r.headers.get('content-type') || '';
+    await r.arrayBuffer();   /* 消费响应体，避免大文件未读完时连接复用触发 Node undici 断言 */
     check('静态 ' + p, r.status === 200 && ct.indexOf(expect) === 0, r.status + ' ' + ct);
   } catch (e) { check('静态 ' + p, false, e.message); }
 }
@@ -48,11 +49,15 @@ try {
   check('MyMemory 经转发', !!(j.responseData && j.responseData.translatedText), j.responseData && j.responseData.translatedText);
 } catch (e) { check('MyMemory 经转发', false, e.message); }
 
-/* 5. 白名单：非翻译域名应被拒 */
+/* 5. 不限制白名单：任意 http/https 域名都放行；非 http(s) / 缺 url 才拒绝 */
 try {
-  const r = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://example.com/'));
-  check('白名单拦截', r.status === 403, 'status=' + r.status);
-} catch (e) { check('白名单拦截', false, e.message); }
+  const r = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('http://127.0.0.1:1/'));
+  check('自定义中转站域名不再被白名单拦截（非 403）', r.status !== 403, 'status=' + r.status);
+  const r2 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('file:///etc/passwd'));
+  check('非 http/https 目标被拒绝', r2.status === 403, 'status=' + r2.status);
+  const r3 = await fetch(BASE + '/__proxy');
+  check('缺少 url 被拒绝', r3.status === 403, 'status=' + r3.status);
+} catch (e) { check('不限制白名单', false, e.message); }
 
 /* 6. 目录穿越防护 */
 try {
@@ -60,28 +65,13 @@ try {
   check('目录穿越防护', r.status === 404 || r.status === 400, 'status=' + r.status);
 } catch (e) { check('目录穿越防护', false, e.message); }
 
-/* 7. 用户自定义白名单（<存档目录>/proxy-allow.txt）：精确域名与后缀两种形式 */
-import { mkdtempSync, writeFileSync, rmSync } from 'fs';
-import os from 'os';
-import path from 'path';
-const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'ink-proxy-allow-'));
-writeFileSync(path.join(tmpRoot, 'proxy-allow.txt'), '# 自定义允许\nself-hosted.example\n*.wild.example\n');
-const rootQ = '&root=' + encodeURIComponent(tmpRoot);
+/* 7. 旧的 proxy-allow.txt 白名单机制已取消：带 root 也不再限制任意域名 */
+const rootQ = '&root=' + encodeURIComponent('/tmp/not-used');
 try {
-  /* 7a. 默认（不带 root）时仍是 403 */
-  const r0 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://self-hosted.example/'));
-  check('未带存档目录时仍拒绝', r0.status === 403, 'status=' + r0.status);
-  /* 7b. 带 root 且域名在 proxy-allow.txt 里 → 放行（域名不通会 502，关键是不再是 403） */
-  const r1 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://self-hosted.example/') + rootQ);
-  check('自定义白名单放行精确域名', r1.status !== 403, 'status=' + r1.status);
-  /* 7c. 后缀形式：sub.wild.example 也应放行 */
-  const r2 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://sub.wild.example/') + rootQ);
-  check('自定义白名单放行后缀域名', r2.status !== 403, 'status=' + r2.status);
-  /* 7d. 不在文件里的域名仍拒绝 */
-  const r3 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://other.example/') + rootQ);
-  check('未列入的域名仍拒绝', r3.status === 403, 'status=' + r3.status);
-} catch (e) { check('自定义白名单', false, e.message); }
-rmSync(tmpRoot, { recursive: true, force: true });
+  const r0 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('http://localhost:1/'));
+  const r1 = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('http://localhost:2/') + rootQ);
+  check('取消白名单：localhost 任意端口均直接转发（非 403）', r0.status !== 403 && r1.status !== 403, 'status=' + r0.status + '/' + r1.status);
+} catch (e) { check('取消白名单', false, e.message); }
 
 /* 8. 界面内嵌网页（剑桥词典小窗）：白名单放行 + 根相对链接被改写成上游绝对地址
    （不改写的话页面样式/脚本会指向本地服务而 404；上游不可达时记为 SKIP） */

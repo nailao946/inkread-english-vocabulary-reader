@@ -26,5 +26,5 @@ wpf/
 ## 状态
 
 - [x] WPF 壳工程 + 打包发布（Release 可直接双击 `bin/Release/net8.0-windows/InkLadder.exe`）
-- [x] 大模型 / AI 找书 / AI 生成书 域名转发白名单
+- [x] 大模型 / AI 找书 / AI 生成书 / 自定义中转站转发（不限制域名，仅校验 http/https）
 - [x] 品牌改名「墨阶 InkLadder」+ 新图标与旧数据自动迁移

@@ -100,7 +100,8 @@ IR.fmtDate = ts => {
 /* ---------- 分词 ----------
    把一段文本切成 [文本, 单词, 文本, ...] 的序列，单词为连续英文字母（含撇号/连字符） */
 IR.WORD_RE = /[A-Za-z][A-Za-z'’\-]*/;
-IR.tokenize = text => text.split(new RegExp('(' + IR.WORD_RE.source + ')')).filter(s => s !== '');
+IR._TOKEN_RE = new RegExp('(' + IR.WORD_RE.source + ')');
+IR.tokenize = text => text.split(IR._TOKEN_RE).filter(s => s !== '');
 
 /* ---------- 词组识别（用于「一条不断的线」）----------
    规则：常用短语动词 + 后续小品词/介词，最多 3 词（come up with / put up with / look forward to）。
@@ -163,11 +164,15 @@ const IRREG = {
   wives:'wife', knives:'knife', lives:'life', leaves:'leaf',
   ourselves:'ourself', themselves:'themself'
 };
+IR._lemmaCache = new Map();     /* 同词反复出现（长书 9 万词次、约 6 千不同词）时避免反复拆词形 */
 IR.lemmas = word => {
-  const w = word.toLowerCase();
+  const raw = String(word == null ? '' : word);
+  const hit = IR._lemmaCache.get(raw);
+  if (hit) return hit;
+  const w = raw.toLowerCase();
   const out = [w];
-  if (IRREG[w]) { out.push(IRREG[w]); return out; }
-  if (w.length <= 3) return out;
+  if (IRREG[w]) { out.push(IRREG[w]); IR._lemmaCache.set(raw, out); return out; }
+  if (w.length <= 3) { IR._lemmaCache.set(raw, out); return out; }
   const vowel = c => /[aeiou]/.test(c);
   const push = s => { if (s.length >= 2 && !out.includes(s)) out.push(s); };
   /* 复数 / 三单 */
@@ -194,6 +199,7 @@ IR.lemmas = word => {
   /* 比较级 / 最高级 */
   if (w.endsWith('est') && w.length > 5) push(w.slice(0, -3));
   if (w.endsWith('er') && w.length > 4) push(w.slice(0, -2));
+  IR._lemmaCache.set(raw, out);
   return out;
 };
 

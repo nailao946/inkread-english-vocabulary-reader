@@ -1,29 +1,12 @@
 /* 墨阶 InkLadder — 桌面版 API 桥接（CORS 绕行）
    原理：仅在 WebView2 桌面壳里生效（检测 window.chrome.webview）。
-   拦截 window.fetch 里发往翻译 API 域名的跨域请求，改走宿主进程 HttpClient
-   转发（无 CORS 限制），结果原样回灌成标准 Response 对象。
-   普通浏览器（file:// 或 http://）加载本文件时自动空操作，行为不变。 */
+   拦截 window.fetch 里发往任意跨域 http/https 地址的请求（不再维护域名白名单），
+   改走宿主进程 HttpClient 转发（无 CORS 限制），结果原样回灌成标准 Response 对象。
+   同源请求（本地服务/静态资源）直接走原始 fetch；普通浏览器加载本文件时自动空操作。 */
 (function () {
   'use strict';
   if (!window.chrome || !window.chrome.webview || !window.fetch) return;
 
-  var HOSTS = [
-    'openapi.youdao.com',
-    'mt.aliyuncs.com',
-    'translate.volcengineapi.com',
-    'openspeech.bytedance.com',
-    'dictionary.cambridge.org',
-    'tmt.tencentcloudapi.com',
-    'dashscope.aliyuncs.com',
-    'ark.cn-beijing.volces.com',
-    'api-free.deepl.com',
-    'api.deepl.com',
-    'libretranslate.com',
-    'edge.microsoft.com',
-    'api.cognitive.microsofttranslator.com',
-    'translate.googleapis.com',
-    'api.mymemory.translated.net'
-  ];
   var seq = 0;
   var pending = {};
 
@@ -60,9 +43,8 @@
     try {
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       var u = new URL(url, location.href);
-      var hit = false;
-      for (var i = 0; i < HOSTS.length; i++) if (u.hostname === HOSTS[i]) { hit = true; break; }
-      if (!hit) return origFetch(input, init);
+      /* 仅拦截跨域 http/https；同源（本地服务、静态资源）与 data/blob 等走原始 fetch */
+      if ((u.protocol !== 'http:' && u.protocol !== 'https:') || (location.origin && u.origin === location.origin)) return origFetch(input, init);
 
       init = init || {};
       var method = (init.method || (input && input.method) || 'GET').toUpperCase();

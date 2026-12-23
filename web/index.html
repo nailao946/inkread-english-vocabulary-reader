@@ -61,6 +61,16 @@ window.addEventListener('unhandledrejection', e => {
       <div class="shelf-empty-actions" id="shelfEmptyActions" hidden>
         <button id="btnDemo" class="btn btn-ghost">载入示例文章（快速体验）</button>
       </div>
+      <!-- 书架右下角：词汇等级 / 近期阅读悬浮组件 -->
+      <div class="vocab-hud" id="vocabHud">
+        <button class="vocab-hud-btn" id="vocabHudBtn" type="button" title="查看当前词汇量、评级与最近阅读记录">
+          <span class="vh-dot"></span>
+          <span class="vh-lv" id="vocabHudLv">Lv.1</span>
+          <span class="vh-sep">·</span>
+          <span class="vh-num"><b id="vocabHudCount">0</b> 词</span>
+        </button>
+        <div class="vocab-hud-pop" id="vocabHudPop" hidden></div>
+      </div>
     </div>
     <div id="readingView" hidden>
       <div class="reading-head">

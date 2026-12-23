@@ -42,10 +42,10 @@ check('关键脚本/清单齐全', missing.length === 0, missing.join(','));
 /* 3. 桌面桥在纯浏览器下必须"不接管"（避免网页版走错通道） */
 const bridge = readFileSync(path.join(ROOT, 'js/desktop-bridge.js'), 'utf8');
 check('桌面桥有 chrome.webview 守卫', /if \(!window\.chrome \|\| !window\.chrome\.webview/.test(bridge));
-check('桌面桥覆盖官方接口域名', ['tmt.tencentcloudapi.com', 'dashscope.aliyuncs.com', 'ark.cn-beijing.volces.com', 'api.mymemory.translated.net', 'openspeech.bytedance.com']
-  .every(h => bridge.indexOf(h) >= 0));
+check('桌面桥不维护域名白名单（任意跨域 http/https 均走宿主转发，含官方接口与中转站）',
+  !/HOSTS|proxy-allow/.test(bridge) && bridge.indexOf("u.protocol !== 'http:'") >= 0 && bridge.indexOf('__ink: 1') >= 0);
 
-/* 4. 本地服务能力：转发 + 存档 + 白名单 */
+/* 4. 本地服务能力：转发 + 存档（已取消域名白名单） */
 try {
   const ping = await (await fetch(BASE + '/__proxy?ping=1')).json();
   check('翻译转发可用', ping.inkproxy === 1, JSON.stringify(ping));
@@ -55,10 +55,10 @@ try {
   check('磁盘存档可用', st.store === 1 && !!st.root, st.root);
 } catch (e) { check('磁盘存档可用', false, e.message); }
 try {
-  const r = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('https://example.com/'));
+  const r = await fetch(BASE + '/__proxy?url=' + encodeURIComponent('http://127.0.0.1:1/'));
   await r.text();
-  check('转发白名单生效（非翻译域名 403）', r.status === 403, 'status=' + r.status);
-} catch (e) { check('转发白名单生效（非翻译域名 403）', false, e.message); }
+  check('转发不再限制域名（自定义中转站可用）', r.status !== 403, 'status=' + r.status);
+} catch (e) { check('转发不再限制域名（自定义中转站可用）', false, e.message); }
 
 /* 5. 页面关键结构（书架分组条 / 阅读视图 / 设置挂载点 / 剑桥词典小窗） */
 for (const [name, re] of [
@@ -297,9 +297,9 @@ try {
   const localSrc = readFileSync(path.join(ROOT, '..', 'wpf', 'LocalServer.cs'), 'utf8');
   check('设置页新增「大模型」分区与导入按钮', /data-sec="llm"/.test(settingsSrc) && settingsSrc.indexOf('data-ai-add') >= 0 &&
     settingsSrc.indexOf('＋ 导入大模型') >= 0 && settingsSrc.indexOf('data-ai-active') >= 0);
-  check('大模型弹窗含服务商/调用协议/Base URL/API Key/模型刷新(⟳)/上下文窗口/创作策略',
+  check('大模型弹窗含服务商/调用协议/Base URL/API Key/模型刷新(⟳)/上下文窗口/创作策略多选与查看编辑',
     ['data-ai-f="name"', 'data-ai-f="provider"', 'data-ai-f="protocol"', 'data-ai-f="baseUrl"', 'data-ai-f="apiKey"',
-      'data-ai-f="model"', 'data-ai-refresh', '⟳', 'data-ai-f="contextWindow"', 'data-ai-f="strategy"'].every(k => settingsSrc.indexOf(k) >= 0));
+      'data-ai-f="model"', 'data-ai-refresh', '⟳', 'data-ai-f="contextWindow"', 'data-ai-strategy-chips', 'data-ai-strategy-manage', 'data-ai-strategy-panel'].every(k => settingsSrc.indexOf(k) >= 0));
   check('ai.js 内置多服务商与三协议 + 13 项预设', aiSrc.indexOf("id: 'deepseek'") >= 0 && aiSrc.indexOf("id: 'anthropic'") >= 0 &&
     aiSrc.indexOf("id: 'gemini'") >= 0 && aiSrc.indexOf("protocol: 'anthropic'") >= 0 && aiSrc.indexOf('STRATEGIES') >= 0);
   check('ai.js 支持自动获取模型列表（/models + Gemini）', aiSrc.indexOf('/models') >= 0 && aiSrc.indexOf('supportedGenerationMethods') >= 0);
@@ -314,9 +314,13 @@ try {
     readerSrc.indexOf('openAiBookDialog') >= 0 && ['data-aib-genre', 'data-aib-theme', 'data-aib-outline', 'data-aib-words', 'data-aib-difficulty'].every(k => readerSrc.indexOf(k) >= 0));
   check('AI 生成书按章节生成并带词库画像/创作策略/i+1', aiSrc.indexOf('generateBook(') >= 0 &&
     aiSrc.indexOf('difficultyText') >= 0 && aiSrc.indexOf('vocabProfile(') >= 0 && aiSrc.indexOf('strategyPrompt(') >= 0);
-  check('本地转发白名单加入大模型与公版书域名（serve.py + LocalServer.cs）',
-    ['api.openai.com', 'api.deepseek.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'openrouter.ai',
-      'gutendex.com', 'openlibrary.org'].every(h => serveSrc.indexOf(h) >= 0 && localSrc.indexOf(h) >= 0));
+  check('本地转发已取消域名白名单（仅保留 http/https 校验，兼容中转站）',
+    serveSrc.indexOf('url 不在白名单内') < 0 && serveSrc.indexOf('仅允许 http/https') >= 0 &&
+    localSrc.indexOf('url 缺失或不在白名单内') < 0 && localSrc.indexOf('仅支持 http/https') >= 0);
+check('大模型创作策略支持多选、查看编辑与自定义（ai.js + settings.js）',
+    aiSrc.indexOf('strategies()') >= 0 && aiSrc.indexOf('saveStrategy(') >= 0 && aiSrc.indexOf('addStrategy(') >= 0 &&
+    aiSrc.indexOf('strategyIds(') >= 0 && readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8').indexOf('data-ai-strategy-chips') >= 0 &&
+    readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8').indexOf('data-strat-edit') >= 0);
   check('品牌已更名为「墨阶 InkLadder」且 PWA 图标为新版',
     html.indexOf('墨阶 InkLadder') >= 0 && html.indexOf('墨读') < 0 &&
     readFileSync(path.join(ROOT, 'manifest.json'), 'utf8').indexOf('墨阶') >= 0 &&

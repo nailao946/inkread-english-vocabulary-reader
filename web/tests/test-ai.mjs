@@ -65,6 +65,27 @@ check('setActive 切换当前模型', ai.active().id === m2.id);
 ai.update(m2.id, { name: 'Claude 文学' });
 check('update 保留 id/createdAt 并更新字段', ai.get(m2.id).name === 'Claude 文学' && ai.get(m2.id).contextWindow === 200000);
 
+/* 2b. 创作策略：多选 + 查看编辑 + 自定义 + 提示词拼接 */
+const multi = ai.normalize({ provider: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', strategies: ['graded', 'literary', 'bad-id', 'graded'] });
+check('normalize 支持多选策略、去重并过滤无效 id', multi.strategy === 'graded' && multi.strategies.join(',') === 'graded,literary', JSON.stringify(multi.strategies));
+ai.update(m2.id, { strategies: ['engaging', 'graded'] });
+check('update 保存多条策略并兼容首项 strategy', ai.get(m2.id).strategies.join(',') === 'engaging,graded' && ai.get(m2.id).strategy === 'engaging');
+const multiPrompt = ai.strategyPrompt(ai.get(m2.id));
+check('strategyPrompt 支持多条策略并编号拼接', multiPrompt.includes('1.') && multiPrompt.includes('强钩子') && multiPrompt.includes('2.') && multiPrompt.includes('分级阅读'));
+check('AI 翻译 system 同时融合多条策略语气', (() => { const s = ai._translationSystem(ai.get(m2.id)); return s.includes('画面感') && s.includes('清晰常见'); })());
+const savedGraded = ai.saveStrategy('graded', { name: '分级·改名', desc: '我的说明', prompt: '只用 500 个高频词，每段不超过三句。' });
+check('saveStrategy 可编辑内置策略并持久化到 strategyEdits', savedGraded.name === '分级·改名' && ai.strategy('graded').prompt.includes('只用 500 个高频词') &&
+  !!ctx.IR.settings.data.ai.strategyEdits.graded && ai.strategyPrompt('graded').includes('只用 500 个高频词'));
+const customSt = ai.addStrategy({ name: '悬疑慢热', desc: '慢热但每章留悬念', prompt: '每章结尾留一个反转，节奏先慢后快。' });
+check('addStrategy 新建自定义策略并出现在 strategies()', ai.strategies().some(s => s.id === customSt.id && !s.builtin && s.name === '悬疑慢热'));
+const tempModel = ai.add({ name: '策略测试', provider: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'k', model: 'deepseek-chat', strategies: ['engaging', customSt.id] });
+check('模型可保存自定义策略组合', ai.get(tempModel.id).strategies.join(',') === 'engaging,' + customSt.id);
+ai.removeStrategy(customSt.id);
+check('removeStrategy 删除自定义策略并从模型组合中剔除', !ai.strategies().some(s => s.id === customSt.id) && ai.get(tempModel.id).strategies.join(',') === 'engaging');
+ai.remove(tempModel.id);
+ai.resetStrategy('graded');
+check('resetStrategy 恢复内置策略默认内容', ai.strategy('graded').name.indexOf('分级阅读') === 0 && !ctx.IR.settings.data.ai.strategyEdits.graded);
+
 /* 3. 模型列表（OpenAI / Anthropic / Gemini） */
 calls = [];
 responder = () => jsonRes({ data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] });
@@ -110,13 +131,13 @@ out = await ai.chat([{ role: 'user', content: 'Hi' }]);
 const gb = JSON.parse(calls[0].opts.body);
 check('Gemini chat 拼接 parts[].text 且走 :generateContent', out === 'Gemini' && calls[0].url.includes('/models/gemini-2.5-flash:generateContent?') === false && calls[0].url.endsWith(':generateContent') && gb.contents[0].parts[0].text === 'Hi');
 
-/* 5. 错误提示 & 白名单提示 */
+/* 5. 错误提示（本地转发已不限制白名单） */
 ai.setActive(m1.id);
-responder = () => jsonRes({ error: { message: 'url 缺失或不在白名单内' } }, 403);
+responder = () => jsonRes({ error: { message: 'Forbidden' } }, 403);
 let errMsg = '';
 try { await ai.listModels({ provider: 'custom', protocol: 'openai', baseUrl: 'https://my-llm.example.com/v1', apiKey: 'k', model: 'm' }); }
 catch (e) { errMsg = e.message; }
-check('代理白名单 403 给出 proxy-allow.txt 指引', /proxy-allow\.txt/.test(errMsg), errMsg);
+check('403 提示模型服务拒绝访问（不再引导写 proxy-allow.txt）', /模型服务拒绝访问/.test(errMsg) && !/proxy-allow\.txt/.test(errMsg), errMsg);
 
 responder = () => jsonRes({ error: { message: 'Invalid API key' } }, 401);
 try { await ai.chat([{ role: 'user', content: 'hi' }]); errMsg = ''; }

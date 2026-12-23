@@ -173,6 +173,97 @@ try {
   await evl("document.querySelector('[data-keys-reset]').click()");
   check('恢复默认快捷键可用', await evl("IR.settings.data.reader.keys.prevPage === 'ArrowLeft' && IR.settings.data.reader.keys.nextPage === 'ArrowRight'") === true);
 
+  /* ---------- 5. 书架回归：目录按钮不浮到书架 / 分组按阅读顺序 / 右下角词汇悬浮组件 / 长书打开性能 ---------- */
+  await evl("document.querySelector('[data-page=\"reader\"]').click()");
+  await sleep(250);
+  const picId = await evl("(async () => { const bs = await IR.bookStore.getAll(); const b = bs.find(x => x.title === 'Picture Test'); return b ? b.id : ''; })()");
+  await evl(`(async () => { await IR.reader.openBook(${JSON.stringify(picId)}); await new Promise(r => setTimeout(r, 200)); return true; })()`);
+  await evl("IR.reader.showShelf(); true");
+  await sleep(350);
+  await evl("document.querySelector('[data-page=\"vocab\"]').click()");
+  await sleep(150);
+  await evl("document.querySelector('[data-page=\"reader\"]').click()");
+  await sleep(350);
+  check('有目录的书回到书架 → 词库 → 阅读：书架不浮出目录按钮/侧栏',
+    await evl("document.querySelector('#tocFab').hidden === true && document.querySelector('#tocSide').hidden === true && document.querySelector('#shelfView').hidden === false") === true);
+
+  const orderSetup = await evl(`(async () => {
+    IR.settings.data.shelf = IR.settings.data.shelf || {};
+    IR.settings.data.shelf.groups = [{ id: 'g_test', name: '测试分组', icon: '📚' }];
+    const mk = async (id, title, addedAt) => {
+      await IR.bookStore.put({ id, title, author: '', fmt: 'TXT', cover: '', description: '', grpId: 'g_test',
+        blocks: [{ t: 'h', text: title }, { t: 'p', text: 'A small test paragraph for sorting and reading order. '.repeat(4) }],
+        toc: [{ title: title, bi: 0 }], text: '', wordCount: 80, addedAt, progress: 0, mode: 'scroll' });
+    };
+    await mk('grp_alpha', 'Group Alpha', 3000);
+    await mk('grp_beta', 'Group Beta', 2000);
+    await mk('grp_gamma', 'Group Gamma', 1000);
+    IR.reader.shelfFilter = 'g_test';
+    await IR.reader.initShelf();
+    return JSON.stringify([...document.querySelectorAll('#shelfList .sg-title')].map(x => x.textContent));
+  })()`);
+  let ord0 = []; try { ord0 = JSON.parse(orderSetup); } catch (e) {}
+  check('分组内初始按导入顺序显示', JSON.stringify(ord0) === JSON.stringify(['Group Alpha', 'Group Beta', 'Group Gamma']), orderSetup);
+  await evl("document.querySelector('#shelfList .sg-cell[data-id=\"grp_beta\"]').click(); true");
+  await waitFor("!document.querySelector('#readingView').hidden && document.querySelector('#readingTitle').textContent === 'Group Beta'", 8000, 'open beta');
+  await evl("document.querySelector('#btnBackShelf').click(); true");
+  await waitFor("!document.querySelector('#shelfView').hidden && document.querySelector('#shelfList .sg-title')", 8000, 'back shelf sort');
+  const orderAfter = await evl("JSON.stringify([...document.querySelectorAll('#shelfList .sg-title')].map(x => x.textContent))");
+  let ord1 = []; try { ord1 = JSON.parse(orderAfter); } catch (e) {}
+  check('刚点开的书回到分组后自动排第一（按阅读顺序）', JSON.stringify(ord1) === JSON.stringify(['Group Beta', 'Group Alpha', 'Group Gamma']), orderAfter);
+
+  const hudInfo = await evl(`(async () => {
+    const cache = [];
+    for (let i = 0; i < 139; i++) cache.push({ word: 'known' + i, status: 'known', updatedAt: i });
+    for (let i = 0; i < 31; i++) cache.push({ word: 'learn' + i, status: 'learning', updatedAt: 200 + i });
+    for (let i = 0; i < 13; i++) cache.push({ word: 'new' + i, status: 'new', updatedAt: 300 + i });
+    IR.vocab.cache = cache;
+    IR.settings.data.reader = IR.settings.data.reader || {};
+    IR.settings.data.reader.readLog = { [IR.reader._dayKey()]: { sec: 3660, books: ['grp_beta'] } };
+    IR.reader.shelfFilter = 'all';
+    await IR.reader.initShelf();
+    const btn = document.querySelector('#vocabHudBtn');
+    const r = btn.getBoundingClientRect();
+    const before = JSON.stringify({ lv: document.querySelector('#vocabHudLv').textContent, cnt: document.querySelector('#vocabHudCount').textContent, nearBR: r.right > innerWidth - 80 && innerHeight - r.bottom < 90 });
+    btn.click();
+    await new Promise(res => setTimeout(res, 80));
+    const pop = document.querySelector('#vocabHudPop');
+    const txt = pop.textContent.replace(/\\s+/g, ' ');
+    const open = { hidden: pop.hidden, txt };
+    document.querySelector('#shelfList').click();
+    await new Promise(res => setTimeout(res, 40));
+    return JSON.stringify({ before, open, closed: pop.hidden });
+  })()`);
+  let hud = {}; try { hud = JSON.parse(hudInfo); } catch (e) {}
+  const hb = (() => { try { return JSON.parse(hud.before); } catch (e) { return {}; } })();
+  check('书架右下角有词汇悬浮按钮（词汇量/等级实时计算）', hb.lv === 'Lv.2' && hb.cnt === '170' && hb.nearBR === true, hud.before);
+  check('点开悬浮组件显示评级、升级差额与最近阅读记录', hud.open && hud.open.hidden === false &&
+    /Lv\.2 基础/.test(hud.open.txt) && /A2/.test(hud.open.txt) && /还差\s*130\s*词/.test(hud.open.txt) &&
+    hud.open.txt.includes('最近 7 天阅读') && hud.open.txt.includes('1 小时 1 分钟') && hud.open.txt.includes('Group Beta'), hud.open && hud.open.txt.slice(0, 220));
+  check('点击外部可关闭词汇悬浮弹层', hud.closed === true, hud.closed);
+
+  const perfInfo = await evl(`(async () => {
+    const blocks = Array.from({ length: 360 }, (_, i) => ({ t: i === 0 ? 'h' : 'p', text: 'The lantern burned quietly beside the narrow harbor road while every traveller listened for a distant bell. '.repeat(2) + ' Block ' + i }));
+    await IR.bookStore.put({ id: 'perfbig', title: 'Perf Big', author: '', fmt: 'TXT', cover: '', description: '',
+      blocks, toc: [{ title: 'Start', bi: 0 }, { title: 'Late', bi: 300 }], text: '', wordCount: 9000, addedAt: Date.now(), progress: 0, mode: 'page', bi: 0 });
+    const t0 = performance.now();
+    await IR.reader.openBook('perfbig');
+    const openMs = Math.round(performance.now() - t0);
+    return JSON.stringify({ openMs, rendered: IR.reader.rendered, total: IR.reader.blocks.length, pages: IR.reader.pageEls ? IR.reader.pageEls.length : 0,
+      ind: document.querySelector('#pageIndicator').textContent, firstOk: IR.reader.pageEls && IR.reader.pageEls[0].hidden === false && IR.reader.pageEls[0].children.length > 0 });
+  })()`);
+  let pf = {}; try { pf = JSON.parse(perfInfo); } catch (e) {}
+  check('长书翻页模式首屏增量渲染（打开时只排当前段，不一次渲染整本）', pf.firstOk === true && pf.rendered < pf.total && pf.ind.endsWith('+') && pf.openMs < 1200,
+    perfInfo);
+  await evl("IR.reader.jumpToBlock(300); true");
+  await sleep(200);
+  const lateOk = await evl("(() => { const pg = IR.reader.pageEls[IR.reader.pageIndex]; return !!(pg && pg.querySelector('[data-bi=\"300\"]')) && IR.reader.pageIndex > 0; })()");
+  check('后台分页未完成时也能通过目录跳转到后文', lateOk === true, await evl("JSON.stringify({ page: IR.reader.pageIndex, rendered: IR.reader.rendered })"));
+  await waitFor("IR.reader.rendered === IR.reader.blocks.length", 15000, 'background pagination complete');
+  const perfDone = await evl("JSON.stringify({ pages: IR.reader.pageEls.length, domBlocks: document.querySelectorAll('.reader-page [data-bi]').length, ind: document.querySelector('#pageIndicator').textContent, hiddenPages: IR.reader.pageEls.filter((p, i) => i !== IR.reader.pageIndex && !p.hidden).length })");
+  let pd = {}; try { pd = JSON.parse(perfDone); } catch (e) {}
+  check('后台分页完成后整本内容完整且页码不再带 +', pd.pages > 10 && pd.domBlocks === 360 && pd.hiddenPages === 0 && !pd.ind.endsWith('+'), perfDone);
+
   check('全流程无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
 } catch (err) {
   check('E2E 执行异常', false, err && err.stack || err);

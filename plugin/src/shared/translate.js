@@ -521,7 +521,7 @@ async function libre(q, api, opts) {
     }, opts);
     j = await r.json();
   } catch (e) {
-    _netErr(e, 'LibreTranslate 请求失败（地址不通、未启用本地转发，或该域名不在转发白名单内）');
+    _netErr(e, 'LibreTranslate 请求失败（地址不通或未启用本地转发）');
   }
   if (j.error) throw new Error('LibreTranslate：' + j.error);
   if (!j.translatedText) throw new Error('LibreTranslate 返回空结果（公开实例可能需要 API Key）');

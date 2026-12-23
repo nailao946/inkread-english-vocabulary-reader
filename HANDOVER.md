@@ -143,14 +143,11 @@ InkLadder.exe
 ## 4. 关键机制与不变量（改代码前必读）
 
 1. **本地转发 `GET/POST /__proxy?url=<encoded>`**
-   - 白名单（**三处必须同步**）：`LocalServer.AllowHosts/AllowHostSuffixes` ↔ `serve.py ALLOW_HOSTS/ALLOW_HOST_SUFFIXES`
-     ↔ `desktop-bridge.js` 的 `HOSTS`。当前为：有道、腾讯、阿里百炼、火山方舟、DeepL(api-free/api)、微软翻译、
-     LibreTranslate 公开实例（+ 后缀 `.aliyuncs.com`、`.libretranslate.com`）。
-   - **用户自定义白名单**：`<存档目录>/proxy-allow.txt`（每行一个域名；`*.x.com` 后缀匹配），
-     用于自建的 LibreTranslate 等；**按目录缓存 5 秒**（改完立即生效）；目录取自请求的 `root` 参数
-     （`translate.js → apiFetch()` 会带上 `settings.storageDir`），缺省用默认目录。
+   - **不限制域名**（2026-12 用户要求，常用中转站）：`LocalServer.cs`、`serve.py`、`desktop-bridge.js`
+     均不再维护域名白名单，也不再读取 `proxy-allow.txt`；只校验 `http/https` 绝对地址（`file:` 等拒绝）。
+     桌面版桥接改为拦截**任意跨域 http/https** `fetch`（同源请求仍走原始 fetch）。
    - 前端出口统一在 `translate.js → apiFetch()`：探测 `/__proxy?ping=1` 成功就走转发，否则直连。
-   - 新增引擎时四件事一起改：白名单（三处）、`settings.js` 卡片与 `filled`、`translate.js` 实现、`_engines`/auto 链。
+   - 新增翻译引擎时三件事一起改：`settings.js` 卡片与 `filled`、`translate.js` 实现、`_engines`/auto 链（无需改转发白名单）。
 2. **翻译引擎选型约定**：优先「只要一个 API Key」的服务（阿里百炼、火山方舟、DeepL、微软、LibreTranslate）；
    不要引入需要 AccessKey/Secret 对或 AK/SK+项目 ID 的接口（已按要求移除百度、华为）——
    **例外**：阿里云机器翻译（alimt，RPC V1/HMAC-SHA1）与火山机器翻译（volmt，火山 V4/HMAC-SHA256）
@@ -193,14 +190,19 @@ InkLadder.exe
 14. **大模型层 `web/js/ai.js`（`IR.ai`）**：
     - 预设：`PROVIDERS`（openai/deepseek/aliyun/volcano/moonshot/zhipu/siliconflow/openrouter/anthropic/gemini/ollama/lmstudio/custom）、
       `PROTOCOLS`（openai=`chat/completions`、anthropic=`messages`、gemini=`generateContent`）、`CONTEXT_PRESETS`（8K–1M）、
-      `STRATEGIES`（engaging 默认 / graded / literary / concise / balanced，带中文说明）。
+      `STRATEGIES`（engaging 默认 / graded / literary / concise / balanced，均带 `name/desc/prompt`）。
+    - **创作策略多选 + 可编辑**：模型记录同时保存 `strategy`（首项，兼容旧数据）与 `strategies`（数组）；
+      `strategies()` 合并内置预设、`settings.ai.strategyEdits`（编辑覆盖）与 `settings.ai.customStrategies`（自定义）；
+      `saveStrategy/resetStrategy/addStrategy/removeStrategy` 维护并保存；`strategyIds(input)` 统一解析旧字符串/新数组/模型对象；
+      `strategyPrompt(input)` 支持多条编号拼接；`_translationSystem(input)` 融合多条策略语气。
+      设置弹窗用 `.strat-chip` 多选 + `[data-ai-strategy-manage]` 展开 `[data-ai-strategy-panel]` 查看/编辑/新建/删除/恢复默认。
     - `listModels()` 支持三协议（OpenAI `/models`、Anthropic `x-api-key`+`anthropic-version`、Gemini `?key=` 过滤 generateContent）；
-      `chat()` 统一三协议请求与错误提示，遇 403 白名单提示写入 `<存档目录>/proxy-allow.txt`。请求走 `apiFetch`（`opts.signal` 已透传）。
+      `chat()` 统一三协议请求与错误提示，403 提示检查 API Key/Base URL/中转站权限（不再提 `proxy-allow.txt`）。请求走 `apiFetch`（`opts.signal` 已透传）。
     - AI 翻译：阅读器每段 `.para-tr`（译）与 `.para-tr.para-ai`（AI，同 min-width）并列，独立缓存 `_paraAiTrans`；`toggleParaTrans(..., 'ai')`。
     - AI 找书：`openFindBook()` 双标签（站点搜索 / ✨ AI 找书）；`vocabProfile()` 生成词库画像 → `recommendBooks()` 解析 JSON → `lookupBook()`（Gutendex + Open Library 核验）→ `importGutenberg()` 抓 Gutenberg 正文去头尾、建 blocks/toc/封面、存 `IR.bookStore`。**不需要 MCP**，公版检索与提示词全部内置。
     - AI 生成书：`#btnAiBook` 紧邻「导入电子书」左侧；`generateBook()` 先生成大纲 JSON，再按上下文承接逐章生成，带进度/取消，产出 `{title,author,blocks,toc,cover,wordCount,aiMeta}` 并入库。章节数 0=自动（约每 700 词一章），字数与难度（自动匹配词库 i+1）可调。
     - 模型配置存在 `settings.ai`，随设置存档导出/恢复；API Key 同其他 Key 一样只在本机。
-    - 新模型服务商域名需同步三处白名单（`LocalServer.cs` / `serve.py` / `desktop-bridge.js`）；当前已放行 OpenAI、DeepSeek、Moonshot、智谱、SiliconFlow、OpenRouter、Anthropic、Gemini、Groq、Mistral、xAI、Perplexity、Gutendex、Gutenberg、Open Library 等。
+    - 本地转发不限制模型域名，自定义中转站 / 自建服务直接可用，无需同步任何白名单。
 15. **快捷键与翻页 UI（2026-12 用户要求）**：
     - 可改键定义在 `util.js` 的 `IR.KEY_ACTIONS`（目前 `prevPage` / `nextPage`，默认 `ArrowLeft` / `ArrowRight`）+ `IR.keys`（`normalize/defaults/config/label/actionFor/isTyping`），持久化在 `settings.reader.keys`。
     - 设置 → 快捷键：点击 `[data-key-bind]` 进入捕获，document 捕获阶段 keydown 录入（Esc 取消、忽略纯修饰键、冲突自动互换），`[data-keys-reset]` 恢复默认；`reader.js` 的 `_syncKeyTitles()` 刷新翻页按钮 title。
@@ -210,7 +212,22 @@ InkLadder.exe
     - 路径统一走 `normZipPath/dirOfZipPath/cleanZipHref` 折叠 `.` / `..`；`resolveImageEntry()` 依次尝试章节目录、OPF 目录、ZIP 根目录与同名兜底；8MB 上限，MIME 用 `sniffMime` 并以 `mimeFromName` 兜底，转 `data:` URL。
     - `htmlToBlocks` 同时支持 `<img>`（`src/data-src/xlink:href/href/recindex`）、`<a>` 等行内标签内的图片递归，以及 `<svg><image xlink:href|href>`；Node 正则降级分支同步支持。
     - 图片块 `{t:'img',src,data,alt}` 不挂 `.para-tr`（不翻译、不着色）；`reader.js` 以 `loading:'eager'` 渲染并在 `load` 后 debounce 重分页；旧版本导入的书籍 blocks 里没有图片数据，必须重新导入原 EPUB。
-17. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
+17. **阅读器性能 / 书架排序与词汇悬浮组件（2026-12 用户要求）**：
+    - `_appendBlocks()` 在真浏览器走 innerHTML 快速路径（`_tokensHtml` / `_wordHtml`），假 DOM 测试环境保留原逐节点路径；
+      `IR._lemmaCache` 缓存词形还原结果，`reader._wsCache` 缓存词状态（`openBook` / `_restyleWord` 时清理）。
+    - 翻页模式首屏只渲染到上次位置（至少 60 blocks）；`_toPageMode()` 不再强制排完整本；
+      `_schedulePageRest()` 用 `setTimeout` 分片（每片 ≤10ms）调用 `_extendPagesChunk()`，借助 `.page-measure` 量高新块，
+      放得下就接在最后一页、放不下开新 `.reader-page`；`_stopPageRest()` 在 `openBook` / `showShelf` / 离开阅读标签 / 滚动模式停止，
+      切回阅读标签且未排完时重新调度；`_updatePageUI()` 未排完显示 `1 / 12+`；`jumpToBlock()` 在翻页模式下先补排到目标 bi。
+    - 分组内排序：`sortByReading(books)` 按 `lastOpenedAt` 降序、再按 `addedAt` 降序；`openBook()` 写 `book.lastOpenedAt = Date.now()`，
+      点开过的书回到分组即排第一（`initShelf` 的 folder 预览与分组视图都使用它）。
+    - 全局 fixed 控件显隐：`_applyTocLayout()` / `_applyMode()` 必须同时判断 `!IR.$('#readingView').hidden`，
+      避免点「词库 → 阅读」时目录按钮/翻页箭头浮到书架。
+    - 书架右下角 `#vocabHud`：#vocabHudBtn 展示 Lv 与词汇量，点开 #vocabHudPop 显示评级（`VOCAB_LEVELS` 8 档，词汇量=已学+在学）、
+      距下一等级差额与进度条、最近 7 天阅读记录。`_flushRead()` 按实际秒数写 `settings.reader.readLog`（保留 60 天），
+      `recentReading(7)` 读日志、旧数据用书籍 `lastOpenedAt/readSeconds` 回填；监听 `ir:vocabchange` 刷新。
+
+18. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
 
 ---
 
@@ -263,14 +280,14 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 |---|---|
 | `node web/tests/test-importers.mjs` | TXT 编码 / EPUB / MOBI（PalmDOC 回溯、尾随裁剪、多字节重叠）/ 词表 / 词形还原 / 签名 |
 | `node web/tests/test-shelf.mjs` | 阅读状态推断、分组增删改与图标、阅读时长累计、进度节流、分组框/网格渲染、词频统计与阶梯档位 |
-| `node web/tests/test-web.mjs`（需先起 serve.py） | **web 端完整性**：index.html 引用资源可达性与 MIME、关键脚本齐全、转发/存档可用、转发白名单、页面结构、新特性就位、CSS 对齐规则 |
+| `node web/tests/test-web.mjs`（需先起 serve.py） | **web 端完整性**：index.html 引用资源可达性与 MIME、关键脚本齐全、转发/存档可用、转发不再限制域名、创作策略多选编辑、页面结构、新特性就位、CSS 对齐规则 |
 | `node web/tests/test-engines.mjs` | 翻译引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
-| `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、三协议 listModels&chat、白名单与 401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
-| `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
-| `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP）**：词库→阅读不浮翻页箭头、设置改键 A/D 并实际翻页、旧方向键失效、EPUB 相对路径/SVG 插图渲染且无翻译按钮（自起 serve.py 8670 + CDP 9248，临时目录） |
+| `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、策略多选与编辑/自定义、三协议 listModels&chat、403/401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
+| `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、策略多选/编辑/新建、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
+| `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP）**：词库→阅读不浮翻页箭头/目录按钮、设置改键 A/D 并实际翻页、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转（自起 serve.py 8670 + CDP 9248，临时目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
-| `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、白名单拦截、目录穿越 |
-| `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文） |
+| `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、任意域名放行（取消白名单）、非法协议拒绝、目录穿越 |
+| `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文/无白名单跨域中转站） |
 | `node web/tests/test-dict.mjs` | 词典分片、lookup、词形还原、file:// 降级 |
 | `node web/tests/mobi-repro.mjs [文件]` | 用真实 MOBI 复现导入问题（诊断工具） |
 | `node plugin/tests/test-core.mjs` | **扩展核心**：分词/词形还原/覆盖率/等级档位/词频分层/站点识别/字幕解析（json3+srv3）/词表解析/三端词库合并回写 |
@@ -295,7 +312,7 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 
 - 提交前跑 §7 的相关测试；`node --check` 保证语法。
 - 新增第三方前端依赖 → 必须放进 `web/lib/`（本地文件），不要引 CDN（要求离线可用）。
-- 新增翻译服务 → 同时改「白名单（两端）+ settings 卡片 + translate.js 实现 + auto 链」。
+- 新增翻译服务 → 同时改「`settings.js` 卡片 + `translate.js` 实现 + `_engines`/auto 链」（本地转发不限制域名，无需改白名单）。
 - 报错文案要能自证问题（带文件/参数/错误码），不要只说「失败」。
 - 主题、三色、字号等一律走 CSS 变量与设置项，不要硬编码。
 

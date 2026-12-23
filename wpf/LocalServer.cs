@@ -27,91 +27,7 @@ namespace InkLadder
     /// </summary>
     internal sealed class LocalServer : IDisposable
     {
-        /* 只允许转发到这些翻译服务域名（避免被当成任意开放代理）
-           HostSuffixes 里的后缀用于「地域化域名」，例如 mt.cn-north-4.myhuaweicloud.com */
-        private static readonly string[] AllowHosts =
-        {
-            "openapi.youdao.com",
-            "mt.aliyuncs.com",
-            "translate.volcengineapi.com",
-            "openspeech.bytedance.com",
-            "dictionary.cambridge.org",
-            "edge.microsoft.com",
-            "api.cognitive.microsofttranslator.com",
-            "translate.googleapis.com",
-            "api.mymemory.translated.net",
-            "tmt.tencentcloudapi.com",
-            "dashscope.aliyuncs.com",
-            "ark.cn-beijing.volces.com",
-            "api-free.deepl.com",
-            "api.deepl.com",
-            "libretranslate.com",
-            "libretranslate.de",
-            "translate.terraprint.co",
-            "lt.vern.cc",
-            "translate.fedilab.app",
-            /* 大模型服务（设置 → 大模型 内置服务商） */
-            "api.openai.com",
-            "api.deepseek.com",
-            "api.moonshot.cn",
-            "open.bigmodel.cn",
-            "api.siliconflow.cn",
-            "openrouter.ai",
-            "api.anthropic.com",
-            "generativelanguage.googleapis.com",
-            "api.groq.com",
-            "api.mistral.ai",
-            "api.x.ai",
-            "api.perplexity.ai",
-            "localhost",
-            "127.0.0.1",
-            /* AI 找书内置公版书检索 / 下载 */
-            "gutendex.com",
-            "www.gutenberg.org",
-            "gutenberg.org",
-            "openlibrary.org"
-        };
-
-        private static readonly string[] AllowHostSuffixes =
-        {
-            ".aliyuncs.com",        /* 阿里云地域化域名（如 dashscope-intl.aliyuncs.com） */
-            ".libretranslate.com"   /* LibreTranslate 公开实例 */
-        };
-
-        /* 用户可在 <存档目录>/proxy-allow.txt 里追加允许转发的域名（每行一个；*.x.com 表示后缀匹配），
-           用于自建的 LibreTranslate 等；按目录缓存 5 秒。 */
-        private static readonly object AllowLock = new object();
-        private static string[] _extraAllow = new string[0];
-        private static string _extraAllowRoot = null;
-        private static DateTime _extraAllowAt = DateTime.MinValue;
-
-        private static string[] ExtraAllow(string storeRoot)
-        {
-            lock (AllowLock)
-            {
-                if (_extraAllowRoot == storeRoot && (DateTime.UtcNow - _extraAllowAt).TotalSeconds < 5)
-                    return _extraAllow;
-                _extraAllowAt = DateTime.UtcNow;
-                _extraAllowRoot = storeRoot;
-                var list = new List<string>();
-                try
-                {
-                    string f = Path.Combine(storeRoot, "proxy-allow.txt");
-                    if (File.Exists(f))
-                    {
-                        foreach (string line in File.ReadAllLines(f))
-                        {
-                            string s = line.Trim();
-                            if (s.Length == 0 || s.StartsWith("#")) continue;
-                            list.Add(s.ToLowerInvariant());
-                        }
-                    }
-                }
-                catch { /* 读取失败则忽略自定义白名单 */ }
-                _extraAllow = list.ToArray();
-                return _extraAllow;
-            }
-        }
+        /* 转发不再限制目标域名：支持用户自定义中转站 / 自建模型服务；仅校验 http/https 绝对地址。 */
 
         private static readonly Dictionary<string, string> Mime =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -577,16 +493,13 @@ namespace InkLadder
             }
 
             string target = GetQuery(req.Query, "url");
-            string storeRoot;
-            try { storeRoot = ResolveRoot(GetQuery(req.Query, "root")); }   /* 自定义白名单文件所处的目录 */
-            catch { storeRoot = DefaultStoreRoot(); }
+            /* 不再限制域名：自定义中转站 / 自建模型服务可直接填写；仅校验 http/https 绝对地址 */
             if (string.IsNullOrEmpty(target) ||
                 !Uri.TryCreate(target, UriKind.Absolute, out Uri uri) ||
-                (uri.Scheme != "http" && uri.Scheme != "https") ||
-                !IsAllowed(uri.Host, storeRoot))
+                (uri.Scheme != "http" && uri.Scheme != "https"))
             {
                 await WriteResponse(s, 403, "Forbidden", "application/json; charset=utf-8",
-                    Encoding.UTF8.GetBytes("{\"error\":\"url 缺失或不在白名单内\"}"), CorsHeaders);
+                    Encoding.UTF8.GetBytes("{\"error\":\"url 缺失或格式非法（仅支持 http/https）\"}"), CorsHeaders);
                 return;
             }
 
@@ -784,26 +697,6 @@ namespace InkLadder
                    name.Equals("Accept-Language", StringComparison.OrdinalIgnoreCase) ||
                    name.StartsWith("Sec-", StringComparison.OrdinalIgnoreCase) ||
                    name.StartsWith("x-ink", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static bool IsAllowed(string host, string storeRoot)
-        {
-            if (string.IsNullOrEmpty(host)) return false;
-            foreach (string h in AllowHosts)
-                if (string.Equals(host, h, StringComparison.OrdinalIgnoreCase)) return true;
-            foreach (string suffix in AllowHostSuffixes)
-                if (host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
-            /* 用户自定义白名单（<存档目录>/proxy-allow.txt） */
-            string h2 = host.ToLowerInvariant();
-            foreach (string e in ExtraAllow(storeRoot))
-            {
-                if (e.StartsWith("*.", StringComparison.Ordinal))
-                {
-                    if (h2.EndsWith(e.Substring(1), StringComparison.Ordinal)) return true;
-                }
-                else if (h2 == e) return true;
-            }
-            return false;
         }
 
         private static string GetQuery(string query, string key)

@@ -83,9 +83,16 @@ IR.settingsPage = {
       { id: 'custom', name: '自定义（OpenAI 兼容）', protocol: 'openai', baseUrl: '', contextWindow: 128000 }
     ];
     const aiProtocols = (IR.ai && IR.ai.PROTOCOLS) || [{ id: 'openai', name: 'OpenAI 兼容（/chat/completions）' }];
-    const aiStrategies = (IR.ai && IR.ai.STRATEGIES) || [{ id: 'engaging', name: '强钩子 · 追读感（推荐）', desc: '' }];
+    const aiStrategies = (IR.ai && IR.ai.strategies) ? IR.ai.strategies() : [{ id: 'engaging', name: '强钩子 · 追读感（推荐）', desc: '', prompt: '' }];
     const aiProviderName = id => (aiProviders.find(p => p.id === id) || { name: id || '自定义' }).name;
-    const aiStrategyName = id => (aiStrategies.find(p => p.id === id) || aiStrategies[0]).name;
+    const aiStrategyName = id => {
+      const list = (IR.ai && IR.ai.strategies) ? IR.ai.strategies() : aiStrategies;
+      return (list.find(p => p.id === id) || list[0] || { name: id || '默认' }).name;
+    };
+    const aiStrategyNames = m => {
+      const ids = Array.isArray(m.strategies) && m.strategies.length ? m.strategies : [m.strategy || 'engaging'];
+      return ids.map(aiStrategyName).join(' + ');
+    };
     const aiModelCard = (m, activeId) => {
       const active = m.id === activeId;
       return `
@@ -95,7 +102,7 @@ IR.settingsPage = {
             <span class="api-badge${active ? ' ok' : ''}">${active ? '当前使用' : '已导入'}</span>
           </div>
           <div class="llm-card-meta">${IR.esc(m.model || '（未填模型名）')} · ${IR.esc(aiProviderName(m.provider))} · ${IR.esc(m.protocol || 'openai')} · 上下文 ${Number(m.contextWindow || 0).toLocaleString()} tokens</div>
-          <div class="llm-card-meta">创作策略：${IR.esc(aiStrategyName(m.strategy))}</div>
+          <div class="llm-card-meta">创作策略：${IR.esc(aiStrategyNames(m))}</div>
           <div class="llm-card-foot">
             ${active ? '' : `<button class="btn btn-sm btn-primary" data-ai-set-active="${IR.esc(m.id)}">设为当前</button>`}
             <button class="btn btn-sm" data-ai-edit="${IR.esc(m.id)}">编辑</button>
@@ -344,7 +351,7 @@ IR.settingsPage = {
             <p><b>DeepL</b>：<a href="https://www.deepl.com/your-account/keys" target="_blank" rel="noopener">DeepL 账户 → API 密钥</a>，<b>只要一个 API Key</b>；免费版 Key 以 <code>:fx</code> 结尾，程序会自动选 api-free / api 端点。</p>
             <p><b>微软翻译（Azure）</b>：<a href="https://portal.azure.com/" target="_blank" rel="noopener">Azure 门户</a> 创建「翻译服务」资源 → 密钥和终结点 → KEY 1；<b>多服务/区域资源必须填区域</b>（如 eastasia），全局资源可留空。</p>
             <p><b>LibreTranslate</b>：<a href="https://libretranslate.com/" target="_blank" rel="noopener">官方实例</a> 或你自建的实例（Docker 一条命令即可）；自建通常不需要 Key。
-            自建域名若不在转发白名单里，把它写进 <code>&lt;存档目录&gt;/proxy-allow.txt</code>（每行一个域名，带 <code>*.</code> 前缀表示后缀匹配）。</p>
+            自建实例可留空 API Key，自建域名直接填写即可（本地转发不限制域名）。</p>
             <p class="settings-note"><b>代理怎么接（桌面版生效）</b>：Clash 默认混合端口 <code>7890</code> → <code>http://127.0.0.1:7890</code>；
             v2rayN 默认 HTTP <code>10809</code> / SOCKS <code>10808</code> → <code>http://127.0.0.1:10809</code> 或 <code>socks5://127.0.0.1:10808</code>（也支持 <code>socks5://</code>）。
             订阅链接只能导入到 Clash / v2rayN 客户端里（软件「订阅」→ 粘贴订阅 URL → 更新），程序不直连订阅。
@@ -717,19 +724,17 @@ IR.settingsPage = {
       const m = existing || {
         name: '', provider: aiProviders[0].id, protocol: aiProviders[0].protocol || 'openai',
         baseUrl: aiProviders[0].baseUrl || '', apiKey: '', model: '',
-        contextWindow: aiProviders[0].contextWindow || 128000, strategy: 'engaging'
+        contextWindow: aiProviders[0].contextWindow || 128000, strategy: 'engaging', strategies: ['engaging']
       };
       const provOpts = aiProviders.map(p => `<option value="${p.id}"${p.id === m.provider ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
       const protoOpts = aiProtocols.map(p => `<option value="${p.id}"${p.id === m.protocol ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
-      const stratOpts = aiStrategies.map(p => `<option value="${p.id}"${p.id === (m.strategy || 'engaging') ? ' selected' : ''}>${IR.esc(p.name)}</option>`).join('');
       const ctxPresets = (IR.ai && IR.ai.CONTEXT_PRESETS) || [8192, 16384, 32768, 65536, 128000, 200000, 1000000];
       const ctxOpts = ctxPresets.map(n => `<option value="${n}">${n >= 1000000 ? (n / 1000000) + 'M' : (n / 1024) + 'K'}</option>`).join('');
       const initProv = aiProviders.find(p => p.id === m.provider) || aiProviders[0];
-      const initStrat = aiStrategies.find(p => p.id === (m.strategy || 'engaging')) || aiStrategies[0];
       IR.modal.open(`
         <div class="llm-dialog">
           <h3 style="margin-top:0">${existing ? '编辑大模型' : '导入大模型'}</h3>
-          <p class="settings-note" style="margin-top:.2rem">服务商、调用协议、上下文窗口和创作策略都已内置预设；填好显示名称、Base URL、API Key 与模型名即可。模型名右侧的 ⟳ 可自动获取模型列表。</p>
+          <p class="settings-note" style="margin-top:.2rem">服务商、调用协议、上下文窗口和创作策略都已内置预设；创作策略可单选或多选，也可点开查看、编辑或新建；填好显示名称、Base URL、API Key 与模型名即可。模型名右侧的 ⟳ 可自动获取模型列表。</p>
           <div class="bd-row"><span>显示名称</span><input class="input" data-ai-f="name" value="${IR.esc(m.name || '')}" placeholder="例如：DeepSeek 主力模型" style="flex:1"></div>
           <div class="bd-row"><span>服务商</span><select class="input" data-ai-f="provider" style="flex:1">${provOpts}</select></div>
           <div class="settings-note" data-ai-prov-hint style="margin:-.1rem 0 .45rem 5.3rem">${IR.esc(initProv.hint || '')}</div>
@@ -749,8 +754,19 @@ IR.settingsPage = {
           </div>
           <div class="bd-row"><span>上下文窗口</span><input class="input" type="number" min="1024" step="1024" data-ai-f="contextWindow" list="aiCtxList" value="${Number(m.contextWindow || 128000)}" style="width:150px"><span class="settings-note" style="margin:0">tokens（预设：8K / 16K / 32K / 64K / 128K / 200K / 1M）</span></div>
           <datalist id="aiCtxList">${ctxOpts}</datalist>
-          <div class="bd-row"><span>创作策略</span><select class="input" data-ai-f="strategy" style="flex:1">${stratOpts}</select></div>
-          <div class="settings-note" data-ai-strategy-hint>${IR.esc(initStrat.desc || '')}</div>
+          <div class="bd-row" style="align-items:flex-start"><span style="padding-top:.4rem">创作策略</span>
+            <div class="strat-field">
+              <div class="strat-chips" data-ai-strategy-chips></div>
+              <div class="strat-tools">
+                <span class="settings-note" data-ai-strategy-hint></span>
+                <button type="button" class="btn btn-sm" data-ai-strategy-manage>查看 / 编辑策略</button>
+              </div>
+              <div class="strat-panel" data-ai-strategy-panel hidden>
+                <div class="strat-panel-head"><b>创作策略（点开可查看、编辑或新建）</b><button type="button" class="btn btn-sm" data-strat-new>+ 新建策略</button></div>
+                <div data-ai-strategy-list></div>
+              </div>
+            </div>
+          </div>
           <div class="api-status" data-ai-test-status></div>
           <div class="modal-foot">
             <button class="btn btn-sm" data-ai-test>测试连接</button>
@@ -760,10 +776,147 @@ IR.settingsPage = {
         </div>`, box => {
         const field = f => IR.$(`[data-ai-f="${f}"]`, box);
         const val = f => (field(f) ? field(f).value.trim() : '');
+        let selectedStrategies = (IR.ai && IR.ai.strategyIds) ? IR.ai.strategyIds(m) : [m.strategy || 'engaging'];
+        let editingStratId = null;
+        const getStratList = () => ((IR.ai && IR.ai.strategies) ? IR.ai.strategies() : aiStrategies);
+        const stratChipsEl = IR.$('[data-ai-strategy-chips]', box);
+        const stratPanelEl = IR.$('[data-ai-strategy-panel]', box);
+        const stratListEl = IR.$('[data-ai-strategy-list]', box);
+        const stratHintEl = IR.$('[data-ai-strategy-hint]', box);
+        const renderStratChips = () => {
+          const list = getStratList();
+          const valid = list.map(s => s.id);
+          selectedStrategies = selectedStrategies.filter(id => valid.indexOf(id) >= 0);
+          if (!selectedStrategies.length) selectedStrategies = [valid[0] || 'engaging'];
+          stratChipsEl.innerHTML = list.map(s => {
+            const on = selectedStrategies.indexOf(s.id) >= 0;
+            return `<button type="button" class="strat-chip${on ? ' on' : ''}" data-ai-strategy-chip="${IR.esc(s.id)}" aria-pressed="${on ? 'true' : 'false'}" title="${IR.esc(s.desc || '')}">${on ? '✓ ' : ''}${IR.esc(s.name)}</button>`;
+          }).join('');
+        };
+        const updateStratHint = () => {
+          const list = getStratList();
+          const sel = list.filter(s => selectedStrategies.indexOf(s.id) >= 0);
+          if (stratHintEl) stratHintEl.textContent = `已选 ${sel.length} 项：${sel.map(s => s.name).join('、')}（可单选，也可多选）`;
+        };
+        const syncStratPicks = () => {
+          box.querySelectorAll('[data-strat-pick]').forEach(b => {
+            const on = selectedStrategies.indexOf(b.dataset.stratPick) >= 0;
+            b.classList.toggle('on', on);
+            b.textContent = on ? '已选' : '选中';
+          });
+        };
+        const renderStratList = () => {
+          if (!stratListEl) return;
+          const list = getStratList();
+          if (editingStratId === null) {
+            stratListEl.innerHTML = list.map(s => {
+              const on = selectedStrategies.indexOf(s.id) >= 0;
+              return `<div class="strat-item${on ? ' on' : ''}">
+                <div class="strat-item-main"><b>${IR.esc(s.name)}</b><span class="strat-tag">${s.builtin ? '内置' : '自定义'}</span><p>${IR.esc(s.desc || '（暂无说明）')}</p></div>
+                <div class="strat-item-act">
+                  <button type="button" class="btn btn-sm${on ? ' strat-picked' : ''}" data-strat-pick="${IR.esc(s.id)}">${on ? '已选' : '选中'}</button>
+                  <button type="button" class="btn btn-sm" data-strat-edit="${IR.esc(s.id)}">查看 / 编辑</button>
+                </div>
+              </div>`;
+            }).join('');
+            return;
+          }
+          const isNew = editingStratId === '';
+          const s = isNew ? { id: '', name: '', desc: '', prompt: '' } : (list.find(x => x.id === editingStratId) || list[0]);
+          if (!s) { editingStratId = null; renderStratList(); return; }
+          const def = !isNew && IR.ai && IR.ai.STRATEGIES ? IR.ai.STRATEGIES.find(x => x.id === editingStratId) : null;
+          const edited = !!def && (s.name !== def.name || s.desc !== def.desc || s.prompt !== def.prompt);
+          stratListEl.innerHTML = `<div class="strat-edit">
+            <div class="strat-edit-title"><b>${isNew ? '新建策略' : '编辑策略'}</b><span class="strat-tag">${isNew ? '自定义' : (def ? '内置' : '自定义')}</span></div>
+            <label class="strat-label">策略名称<input class="input" data-strat-f="name" value="${IR.esc(s.name)}" placeholder="例如：悬疑慢热 · 强追读"></label>
+            <label class="strat-label">一句话说明<input class="input" data-strat-f="desc" value="${IR.esc(s.desc || '')}" placeholder="显示在模型卡片和策略标签上"></label>
+            <label class="strat-label">提示词（拼接到 AI 找书 / AI 生成书 / AI 翻译）<textarea class="input strat-textarea" data-strat-f="prompt" rows="5" placeholder="描述你希望 AI 怎么写、怎么选书、怎么翻译">${IR.esc(s.prompt || '')}</textarea></label>
+            <div class="strat-edit-foot">
+              <button type="button" class="btn btn-sm btn-primary" data-strat-save>保存策略</button>
+              ${def && edited ? '<button type="button" class="btn btn-sm" data-strat-reset>恢复默认</button>' : ''}
+              ${!isNew && !def ? '<button type="button" class="btn btn-sm btn-danger" data-strat-del>删除策略</button>' : ''}
+              <button type="button" class="btn btn-sm btn-ghost" data-strat-back>返回列表</button>
+            </div>
+          </div>`;
+        };
+        const renderAllStratUI = () => { renderStratChips(); updateStratHint(); renderStratList(); };
+        const toggleStrategy = id => {
+          if (selectedStrategies.indexOf(id) >= 0) {
+            if (selectedStrategies.length === 1) { IR.toast('至少保留一个创作策略', 'err'); return; }
+            selectedStrategies = selectedStrategies.filter(x => x !== id);
+          } else selectedStrategies.push(id);
+          renderStratChips(); updateStratHint(); syncStratPicks();
+        };
+        renderAllStratUI();
+        stratChipsEl.addEventListener('click', e => {
+          const b = e.target.closest('[data-ai-strategy-chip]');
+          if (b) toggleStrategy(b.dataset.aiStrategyChip);
+        });
+        const manageBtn = IR.$('[data-ai-strategy-manage]', box);
+        if (manageBtn) manageBtn.addEventListener('click', () => {
+          if (!stratPanelEl) return;
+          stratPanelEl.hidden = !stratPanelEl.hidden;
+          if (!stratPanelEl.hidden) { editingStratId = null; renderStratList(); }
+        });
+        const newStratBtn = IR.$('[data-strat-new]', box);
+        if (newStratBtn) newStratBtn.addEventListener('click', () => {
+          editingStratId = '';
+          renderStratList();
+          const inp = IR.$('[data-strat-f="name"]', box);
+          if (inp) inp.focus();
+        });
+        if (stratListEl) stratListEl.addEventListener('click', e => {
+          const editBtn = e.target.closest('[data-strat-edit]');
+          const pickBtn = e.target.closest('[data-strat-pick]');
+          const backBtn = e.target.closest('[data-strat-back]');
+          const saveBtn = e.target.closest('[data-strat-save]');
+          const resetBtn = e.target.closest('[data-strat-reset]');
+          const delBtn = e.target.closest('[data-strat-del]');
+          if (editBtn) { editingStratId = editBtn.dataset.stratEdit; renderStratList(); return; }
+          if (pickBtn) { toggleStrategy(pickBtn.dataset.stratPick); const item = pickBtn.closest('.strat-item'); if (item) item.classList.toggle('on', selectedStrategies.indexOf(pickBtn.dataset.stratPick) >= 0); return; }
+          if (backBtn) { editingStratId = null; renderStratList(); return; }
+          if (saveBtn) {
+            const name = (IR.$('[data-strat-f="name"]', box).value || '').trim();
+            const desc = (IR.$('[data-strat-f="desc"]', box).value || '').trim();
+            const prompt = (IR.$('[data-strat-f="prompt"]', box).value || '').trim();
+            if (!name) return IR.toast('请填写策略名称', 'err');
+            if (!prompt) return IR.toast('请填写策略提示词', 'err');
+            const isNew = editingStratId === '';
+            if (!IR.ai) return IR.toast('AI 模块未加载', 'err');
+            if (isNew) {
+              const item = IR.ai.addStrategy({ name, desc, prompt });
+              selectedStrategies.push(item.id);
+              IR.toast('已新建策略并选中', 'ok');
+            } else {
+              IR.ai.saveStrategy(editingStratId, { name, desc, prompt });
+              IR.toast('策略已保存', 'ok');
+            }
+            editingStratId = null;
+            renderAllStratUI();
+            return;
+          }
+          if (resetBtn && editingStratId) {
+            IR.ai.resetStrategy(editingStratId);
+            IR.toast('已恢复默认内容', 'ok');
+            renderAllStratUI();
+            return;
+          }
+          if (delBtn && editingStratId) {
+            const st = getStratList().find(x => x.id === editingStratId);
+            if (!st || !confirm('删除自定义策略「' + st.name + '」？')) return;
+            IR.ai.removeStrategy(editingStratId);
+            selectedStrategies = selectedStrategies.filter(x => x !== editingStratId);
+            if (!selectedStrategies.length) selectedStrategies = ['engaging'];
+            editingStratId = null;
+            renderAllStratUI();
+            IR.toast('策略已删除', 'ok');
+          }
+        });
         const collectForm = () => ({
           name: val('name'), provider: val('provider'), protocol: val('protocol'), baseUrl: val('baseUrl'),
           apiKey: val('apiKey'), model: val('model'),
-          contextWindow: parseInt(val('contextWindow'), 10) || 128000, strategy: val('strategy')
+          contextWindow: parseInt(val('contextWindow'), 10) || 128000,
+          strategy: selectedStrategies[0] || 'engaging', strategies: selectedStrategies.slice()
         });
         const setModelStatus = (cls, text) => {
           const el = IR.$('[data-ai-model-status]', box);
@@ -782,12 +935,7 @@ IR.settingsPage = {
           if (p.contextWindow) field('contextWindow').value = p.contextWindow;
           setModelStatus('', '模型输入框右侧 ⟳ 可自动获取列表');
         });
-        const stratHint = IR.$('[data-ai-strategy-hint]', box);
-        field('strategy').addEventListener('change', () => {
-          const st = aiStrategies.find(x => x.id === field('strategy').value) || aiStrategies[0];
-          if (stratHint) stratHint.textContent = st.desc || '';
-        });
-        IR.$('[data-ai-eye]', box).addEventListener('click', () => {
+                IR.$('[data-ai-eye]', box).addEventListener('click', () => {
           const inp = field('apiKey');
           const show = inp.type === 'password';
           inp.type = show ? 'text' : 'password';

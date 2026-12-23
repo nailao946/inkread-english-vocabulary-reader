@@ -5,7 +5,7 @@ let captured = [];
 let origCalled = 0;
 
 globalThis.window = globalThis;
-globalThis.location = { href: 'https://app.inkread/index.html' };
+globalThis.location = { href: 'https://app.inkread/index.html', origin: 'https://app.inkread' };
 globalThis.chrome = { webview: { postMessage(msg) { captured.push(JSON.parse(msg)); } } };
 const realFetch = async () => { origCalled++; return 'ORIGINAL'; };
 globalThis.fetch = realFetch;
@@ -82,6 +82,15 @@ await new Promise(r => setTimeout(r, 30));
 const m6 = captured[captured.length - 1];
 const b6 = Buffer.from(m6.bodyB64, 'base64').toString('utf8');
 check('中文/特殊字符体无损', b6 === 'q=锚点&符号=+/=');
+
+/* 7. 取消域名白名单：任意跨域中转站/自建模型地址都进桥转发 */
+const p7 = fetch('https://relay.example.com/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+await new Promise(r => setTimeout(r, 30));
+const m7 = captured[captured.length - 1];
+check('自定义中转站域名也被桥接转发（不再依赖白名单）', m7 && m7.__ink === 1 && m7.url === 'https://relay.example.com/v1/chat/completions');
+window.__inkProxyDone({ id: m7.id, status: 200, contentType: 'application/json', bodyB64: Buffer.from('{"ok":true}').toString('base64') });
+const resp7 = await p7;
+check('自定义中转站响应回灌成功', resp7.ok === true && (await resp7.json()).ok === true);
 
 console.log(results.join('\n'));
 const fails = results.filter(r => r.startsWith('FAIL')).length;

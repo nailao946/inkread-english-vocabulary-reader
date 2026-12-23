@@ -160,11 +160,43 @@ try {
     await evl("document.querySelector('[data-ai-model-status]').textContent"));
   await evl(`(() => { const sel = document.querySelector('[data-ai-model-pick]'); sel.value = 'mock-model-b'; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   check('从列表选择模型会回填输入框', await evl("document.querySelector('[data-ai-f=\"model\"]').value") === 'mock-model-b');
-  check('上下文窗口与创作策略有预设值', await evl("document.querySelector('[data-ai-f=\"contextWindow\"]').value === '128000' && document.querySelector('[data-ai-f=\"strategy\"]').options.length >= 4") === true);
+  check('上下文窗口与创作策略有预设值', await evl("document.querySelector('[data-ai-f=\"contextWindow\"]').value === '128000' && document.querySelectorAll('.strat-chip').length >= 5 && document.querySelector('.strat-chip.on') && document.querySelector('.strat-chip.on').dataset.aiStrategyChip === 'engaging'") === true);
+  await evl("document.querySelector('.strat-chip[data-ai-strategy-chip=\"graded\"]').click()");
+  check('创作策略可多选（已选 2 项）', await evl("document.querySelectorAll('.strat-chip.on').length === 2 && document.querySelector('[data-ai-strategy-hint]').textContent.includes('已选 2 项')") === true,
+    await evl("document.querySelector('[data-ai-strategy-hint]').textContent"));
+  await evl("document.querySelector('[data-ai-strategy-manage]').click()");
+  await waitFor("!document.querySelector('[data-ai-strategy-panel]').hidden && document.querySelectorAll('.strat-item').length >= 5", 4000, 'strategy panel');
+  check('点「查看 / 编辑策略」展开全部策略列表', await evl("document.querySelectorAll('.strat-item').length >= 5 && !!document.querySelector('[data-strat-edit]')") === true);
+  await evl("document.querySelector('[data-strat-edit=\"graded\"]').click()");
+  await waitFor("document.querySelector('[data-strat-f=\"prompt\"]')", 4000, 'strategy editor');
+  await evl(`(() => {
+    const f = (k, v) => { const el = document.querySelector('[data-strat-f="' + k + '"]'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    f('desc', 'E2E 修改后的说明');
+    f('prompt', '只用 800 个高频词，每段不超过三句。');
+    return true;
+  })()`);
+  await evl("document.querySelector('[data-strat-save]').click()");
+  await waitFor("!document.querySelector('[data-strat-f=\"prompt\"]')", 4000, 'strategy saved');
+  check('策略可查看并编辑内置内容且持久化', await evl("IR.ai.strategy('graded').prompt.includes('800 个高频词') && IR.settings.data.ai.strategyEdits && !!IR.settings.data.ai.strategyEdits.graded && !!document.querySelector('.strat-item')") === true);
+  await evl("document.querySelector('[data-strat-new]').click()");
+  await waitFor("document.querySelector('[data-strat-f=\"name\"]')", 4000, 'new strategy editor');
+  await evl(`(() => {
+    const f = (k, v) => { const el = document.querySelector('[data-strat-f="' + k + '"]'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    f('name', 'E2E 反转策略');
+    f('desc', '每章结尾都有反转');
+    f('prompt', '每章结尾必须留一个反转，节奏先慢后快。');
+    return true;
+  })()`);
+  await evl("document.querySelector('[data-strat-save]').click()");
+  await waitFor("document.querySelectorAll('.strat-chip.on').length === 3", 4000, 'new strategy selected');
+  check('可新建自定义策略并自动加入已选', await evl("document.querySelectorAll('.strat-chip.on').length === 3 && IR.ai.strategies().some(s => s.name === 'E2E 反转策略') && document.querySelector('[data-ai-strategy-hint]').textContent.includes('E2E 反转策略')") === true,
+    await evl("document.querySelector('[data-ai-strategy-hint]').textContent"));
   await shoot('01-llm-dialog.png');
   await evl("document.querySelector('[data-ai-save]').click()");
   await waitFor("document.querySelectorAll('.llm-card').length === 1", 5000, 'llm card');
   check('保存后大模型卡片出现在设置页并设为当前', await evl("document.querySelector('.llm-card').textContent.includes('E2E 测试模型') && !!document.querySelector('.llm-card .api-badge.ok') && IR.ai.active().model === 'mock-model-b'") === true);
+  check('保存后模型记录多选策略并在卡片显示组合', await evl("IR.ai.active().strategies.length === 3 && IR.ai.active().strategy === 'engaging' && document.querySelector('.llm-card').textContent.includes('强钩子') && document.querySelector('.llm-card').textContent.includes('分级阅读') && document.querySelector('.llm-card').textContent.includes('E2E 反转策略')") === true,
+    await evl("JSON.stringify({s:IR.ai.active().strategies, card:document.querySelector('.llm-card').textContent.replace(/\\s+/g,' ').slice(0,200)})"));
   await shoot('02-llm-settings.png');
 
   /* ---------- 2. 阅读器段落翻译：译 + AI 两个按钮同样大小 ---------- */

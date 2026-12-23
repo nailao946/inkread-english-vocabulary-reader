@@ -26,11 +26,11 @@ IR.ai = {
     { id: 'gemini', name: 'Google Gemini（generateContent）' }
   ],
   STRATEGIES: [
-    { id: 'engaging', name: '强钩子 · 追读感（推荐）', desc: '开篇即冲突，章末留悬念，句子有画面感；AI 生成书首选。' },
-    { id: 'graded', name: '分级阅读 · i+1', desc: '严控生词比例，多用高频词与已学词，生词少量复现。' },
-    { id: 'literary', name: '文学细腻', desc: '重视文笔、氛围与句式变化，译文保留原文语气。' },
-    { id: 'concise', name: '简洁高效', desc: '短句为主、信息密度高，不绕弯。' },
-    { id: 'balanced', name: '均衡', desc: '自然流畅，难度与趣味兼顾。' }
+    { id: 'engaging', name: '强钩子 · 追读感（推荐）', desc: '开篇即冲突，章末留悬念，句子有画面感；AI 生成书首选。', prompt: '开篇三句内制造冲突或悬念，主角目标明确、阻碍不断升级，每章结尾必须留一个让人想立刻翻下一章的钩子，避免平铺直叙。' },
+    { id: 'graded', name: '分级阅读 · i+1', desc: '严控生词比例，多用高频词与已学词，生词少量复现。', prompt: '严格控制难度，以高频词与学习者已学词为主，少量生词必须能从上下文猜出并在后续反复出现，句子不要过于绕。' },
+    { id: 'literary', name: '文学细腻', desc: '重视文笔、氛围与句式变化，译文保留原文语气。', prompt: '重视氛围、意象与句式变化，用词讲究但不堆砌辞藻，译文保留原文的文学语气。' },
+    { id: 'concise', name: '简洁高效', desc: '短句为主、信息密度高，不绕弯。', prompt: '短句为主，信息密度高，少用形容词堆砌，节奏明快。' },
+    { id: 'balanced', name: '均衡', desc: '自然流畅，难度与趣味兼顾。', prompt: '自然流畅，难度与趣味兼顾，叙事推进清楚。' }
   ],
   CONTEXT_PRESETS: [8192, 16384, 32768, 65536, 128000, 200000, 1000000],
 
@@ -43,12 +43,106 @@ IR.ai = {
     if (!s.ai || typeof s.ai !== 'object') s.ai = { models: [], activeId: '' };
     if (!Array.isArray(s.ai.models)) s.ai.models = [];
     if (typeof s.ai.activeId !== 'string') s.ai.activeId = '';
+    if (!s.ai.strategyEdits || typeof s.ai.strategyEdits !== 'object' || Array.isArray(s.ai.strategyEdits)) s.ai.strategyEdits = {};
+    if (!Array.isArray(s.ai.customStrategies)) s.ai.customStrategies = [];
     return s.ai;
   },
   models() { return this._cfg().models; },
   provider(id) { return this.PROVIDERS.find(p => p.id === id) || this.PROVIDERS[this.PROVIDERS.length - 1]; },
   protocol(id) { return this.PROTOCOLS.find(p => p.id === id) ? id : 'openai'; },
-  strategy(id) { return this.STRATEGIES.find(p => p.id === id) || this.STRATEGIES[0]; },
+  /* 生效的策略列表：内置预设 + 用户编辑覆盖 + 自定义策略 */
+  strategies() {
+    const cfg = this._cfg();
+    const edits = cfg.strategyEdits || {};
+    const out = this.STRATEGIES.map(s => {
+      const e = edits[s.id] || {};
+      return {
+        id: s.id, builtin: true,
+        name: (e.name != null && e.name !== '') ? e.name : s.name,
+        desc: e.desc != null ? e.desc : s.desc,
+        prompt: e.prompt != null && e.prompt !== '' ? e.prompt : s.prompt
+      };
+    });
+    (cfg.customStrategies || []).forEach(c => {
+      if (!c || !c.id || out.some(x => x.id === c.id)) return;
+      out.push({ id: c.id, builtin: false, name: String(c.name || '自定义策略'), desc: String(c.desc || ''), prompt: String(c.prompt || '') });
+    });
+    return out;
+  },
+  strategy(id) { const list = this.strategies(); return list.find(p => p.id === id) || list[0]; },
+  saveStrategy(id, data) {
+    const cfg = this._cfg();
+    const def = this.STRATEGIES.find(s => s.id === id);
+    const clean = {
+      name: String((data && data.name) || '').trim(),
+      desc: String((data && data.desc) || '').trim(),
+      prompt: String((data && data.prompt) || '').trim()
+    };
+    if (def) {
+      const edit = {};
+      if (clean.name && clean.name !== def.name) edit.name = clean.name;
+      if (clean.desc !== def.desc) edit.desc = clean.desc;
+      if (clean.prompt && clean.prompt !== def.prompt) edit.prompt = clean.prompt;
+      if (Object.keys(edit).length) cfg.strategyEdits[id] = edit; else delete cfg.strategyEdits[id];
+    } else {
+      const c = cfg.customStrategies.find(s => s.id === id);
+      if (c) {
+        c.name = clean.name || c.name;
+        c.desc = clean.desc;
+        c.prompt = clean.prompt || c.prompt;
+      }
+    }
+    IR.settings.save();
+    return this.strategy(id);
+  },
+  resetStrategy(id) {
+    const cfg = this._cfg();
+    delete cfg.strategyEdits[id];
+    IR.settings.save();
+    return this.strategy(id);
+  },
+  addStrategy(data) {
+    const cfg = this._cfg();
+    const id = 'st_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const item = {
+      id,
+      name: String((data && data.name) || '').trim() || '自定义策略',
+      desc: String((data && data.desc) || '').trim(),
+      prompt: String((data && data.prompt) || '').trim()
+    };
+    cfg.customStrategies.push(item);
+    IR.settings.save();
+    return item;
+  },
+  removeStrategy(id) {
+    const cfg = this._cfg();
+    if (this.STRATEGIES.some(s => s.id === id)) return false;
+    const i = cfg.customStrategies.findIndex(s => s.id === id);
+    if (i < 0) return false;
+    cfg.customStrategies.splice(i, 1);
+    cfg.models.forEach(m => {
+      if (Array.isArray(m.strategies)) m.strategies = m.strategies.filter(x => x !== id);
+      if (m.strategies && !m.strategies.length) m.strategies = [this.DEFAULT_STRATEGY];
+      if (m.strategy === id) m.strategy = (m.strategies && m.strategies[0]) || this.DEFAULT_STRATEGY;
+    });
+    IR.settings.save();
+    return true;
+  },
+  /* 把模型里的策略配置（旧字段 strategy 字符串 / 新字段 strategies 数组）统一成有效 id 数组 */
+  strategyIds(input) {
+    const valid = this.strategies().map(s => s.id);
+    let arr = [];
+    if (Array.isArray(input)) arr = input.slice();
+    else if (input && typeof input === 'object') {
+      if (Array.isArray(input.strategies)) arr = input.strategies.slice();
+      else if (typeof input.strategies === 'string' && input.strategies) arr = [input.strategies];
+      if (!arr.length && input.strategy) arr = Array.isArray(input.strategy) ? input.strategy.slice() : [input.strategy];
+    } else if (typeof input === 'string' && input) arr = [input];
+    const out = [];
+    arr.forEach(id => { if (valid.indexOf(id) >= 0 && out.indexOf(id) < 0) out.push(id); });
+    if (!out.length) out.push(valid.indexOf(this.DEFAULT_STRATEGY) >= 0 ? this.DEFAULT_STRATEGY : valid[0]);
+    return out;
+  },
   normalize(c) {
     c = c || {};
     const p = this.provider(c.provider || 'custom');
@@ -56,6 +150,7 @@ IR.ai = {
     if (baseUrl && !/^https?:\/\//i.test(baseUrl)) baseUrl = 'https://' + baseUrl;
     let n = parseInt(c.contextWindow, 10);
     if (!Number.isFinite(n) || n < 1024) n = p.contextWindow || this.DEFAULT_CONTEXT;
+    const ids = this.strategyIds(c);
     return {
       id: c.id || '',
       name: String(c.name || '').trim() || (c.model ? String(c.model).trim() : p.name),
@@ -65,7 +160,8 @@ IR.ai = {
       apiKey: String(c.apiKey || '').trim(),
       model: String(c.model || '').trim(),
       contextWindow: n,
-      strategy: this.strategy(c.strategy || this.DEFAULT_STRATEGY).id,
+      strategy: ids[0],
+      strategies: ids,
       createdAt: c.createdAt || Date.now(),
       updatedAt: c.updatedAt || Date.now()
     };
@@ -114,13 +210,11 @@ IR.ai = {
     return true;
   },
   label(cfg) { return cfg ? (cfg.name || cfg.model || 'AI 模型') : 'AI'; },
-  strategyPrompt(id) {
-    const s = this.strategy(id || this.DEFAULT_STRATEGY).id;
-    if (s === 'engaging') return '创作策略：强钩子·追读感——开篇三句内制造冲突或悬念，主角目标明确、阻碍不断升级，每章结尾必须留一个让人想立刻翻下一章的钩子，避免平铺直叙。';
-    if (s === 'graded') return '创作策略：分级阅读·i+1——严格控制难度，以高频词与学习者已学词为主，少量生词必须能从上下文猜出并在后续反复出现，句子不要过于绕。';
-    if (s === 'literary') return '创作策略：文学细腻——重视氛围、意象与句式变化，用词讲究但不堆砌辞藻，译文保留原文的文学语气。';
-    if (s === 'concise') return '创作策略：简洁高效——短句为主，信息密度高，少用形容词堆砌，节奏明快。';
-    return '创作策略：均衡——自然流畅，难度与趣味兼顾，叙事推进清楚。';
+  strategyPrompt(input) {
+    const list = this.strategyIds(input).map(id => this.strategy(id));
+    if (list.length === 1) return `创作策略：${list[0].name}——${list[0].prompt}`;
+    return '创作策略（可同时遵循以下多条，互为补充、不冲突时都要满足）：\n' +
+      list.map((s, i) => `${i + 1}. ${s.name}：${s.prompt}`).join('\n');
   },
 
   /* ---------- 请求底层（统一走本地转发） ---------- */
@@ -157,9 +251,9 @@ IR.ai = {
     const msg = this._errText(r, j, txt);
     const status = r ? r.status : 0;
     let hint = '';
-    if (status === 403 && /白名单|not allowed|forbidden/i.test(msg)) {
-      hint = '（该域名不在本地转发白名单：把域名写入 <存档目录>/proxy-allow.txt 后重试；本地地址可直接用 localhost）';
-    } else if (status === 401 || status === 403) {
+    if (status === 403) {
+      hint = '（模型服务拒绝访问：请检查 API Key 权限、Base URL 路径，或该中转站是否允许调用此模型）';
+    } else if (status === 401) {
       hint = '（API Key 无效、过期或没有权限）';
     } else if (status === 404) {
       hint = '（模型名不存在，或 Base URL / 接口地址填错了；点模型框右侧 ⟳ 重新获取模型列表）';
@@ -311,14 +405,15 @@ IR.ai = {
   },
 
   /* ---------- AI 段落翻译 ---------- */
-  _translationSystem(strategy) {
-    const s = this.strategy(strategy).id;
-    let extra = '';
-    if (s === 'literary') extra = ' 尽量保留原文的文学语气、节奏与画面感。';
-    else if (s === 'graded') extra = ' 优先使用清晰常见的汉语表达，长难句可适当拆分，便于英语学习者对照理解。';
-    else if (s === 'concise') extra = ' 译文简洁利落，不增删原意。';
-    else if (s === 'engaging') extra = ' 译文自然流畅、有画面感，保留原文的张力与语气。';
-    return '你是专业英汉翻译。把用户给出的英文翻译成准确、自然、流畅的简体中文；保持原意、语气与段落节奏。只输出译文本身，不要解释、不要加引号、不要任何前后缀。' + extra;
+  _translationSystem(input) {
+    const ids = this.strategyIds(input);
+    const extras = [];
+    if (ids.includes('literary')) extras.push('尽量保留原文的文学语气、节奏与画面感。');
+    if (ids.includes('graded')) extras.push('优先使用清晰常见的汉语表达，长难句可适当拆分，便于英语学习者对照理解。');
+    if (ids.includes('concise')) extras.push('译文简洁利落，不增删原意。');
+    if (ids.includes('engaging')) extras.push('译文自然流畅、有画面感，保留原文的张力与语气。');
+    return '你是专业英汉翻译。把用户给出的英文翻译成准确、自然、流畅的简体中文；保持原意、语气与段落节奏。只输出译文本身，不要解释、不要加引号、不要任何前后缀。' +
+      (extras.length ? ' ' + extras.join(' ') : '');
   },
   _chunks(text, cfg) {
     const maxChars = Math.max(1200, Math.min(12000, Math.floor((cfg.contextWindow || this.DEFAULT_CONTEXT) * 1.1)));
@@ -346,7 +441,7 @@ IR.ai = {
     for (const ch of chunks) {
       if (!ch.trim()) continue;
       const out = await this.chat([
-        { role: 'system', content: this._translationSystem(cfg.strategy) },
+        { role: 'system', content: this._translationSystem(cfg) },
         { role: 'user', content: ch }
       ], { config: cfg, temperature: 0.2, maxTokens: Math.min(4096, Math.max(512, Math.ceil(ch.length * 1.3))) });
       outs.push(out.replace(/^["“]|["”]$/g, ''));
@@ -412,7 +507,7 @@ IR.ai = {
 3. 题材要有吸引力、能让人想一直读下去；兼顾篇幅与语言难度。
 4. 只输出 JSON 数组，不要 markdown 代码块、不要任何解释。每项字段：
    title（书名原文）, author（作者）, year（出版年，可空字符串）, level（难度，如 B1/B2/C1 或 i+1）, fit（可理解度估计，如 "96%"）, reason（中文推荐理由，说明为什么适合我、能怎么进步，60–120字）, tags（2–4 个中文标签数组）, searchQuery（用于搜索的书名 + 作者）。
-${this.strategyPrompt(cfg.strategy)}`;
+${this.strategyPrompt(cfg)}`;
     const user = `我的词汇情况：\n${profile}\n\n${opts.genre ? '我这次想看的题材 / 方向：' + opts.genre + '\n' : ''}请推荐 ${count} 本适合我下一阶段阅读的英文书。`;
     const raw = await this.chat([{ role: 'system', content: system }, { role: 'user', content: user }], { config: cfg, temperature: 0.65, maxTokens: 2600 });
     const arr = this._parseJson(raw, true);
@@ -543,7 +638,7 @@ ${this.strategyPrompt(cfg.strategy)}`;
     nCh = Math.round(this._clamp(nCh, 1, 24));
     const difficultyText = this._difficultyText(spec.difficulty || 'auto');
     const profile = this.vocabProfile(3200).text;
-    const strategyText = this.strategyPrompt(cfg.strategy);
+    const strategyText = this.strategyPrompt(cfg);
     const notify = (stage, cur, total, extra) => { try { hooks.onProgress && hooks.onProgress(Object.assign({ stage, current: cur, total, extra: extra || '' })); } catch (e) {} };
     const cancelled = () => !!(hooks.isCancelled && hooks.isCancelled());
 
@@ -659,7 +754,7 @@ ${prevTail ? '上一章结尾（必须自然承接）：\n' + trim(prevTail, Mat
       aiMeta: {
         genre: spec.genre || '', theme: spec.theme || '', outline: spec.outline || '',
         requestedWords: words, difficulty: spec.difficulty || 'auto',
-        model: cfg.model, modelName: cfg.name, strategy: cfg.strategy, createdAt: Date.now()
+        model: cfg.model, modelName: cfg.name, strategy: cfg.strategy, strategies: (cfg.strategies || [cfg.strategy]).slice(), createdAt: Date.now()
       }
     };
     await IR.bookStore.put(book);

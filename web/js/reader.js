@@ -42,6 +42,17 @@ IR.reader = {
   groupIcon(id) { const g = this.groups().find(x => x.id === id); return g ? (g.icon || '') : ''; },
   /* 可选分组图标（含"无图标"） */
   GROUP_ICONS: ['', '📁', '📚', '🌟', '🧙', '🚀', '🕵️', '🏰', '🌍', '🧠', '🎯', '❤️', '🔍', '🐉', '🌙'],
+  /* 词汇等级（按「已学 + 在学」的词汇量计算；下一等级门槛 min 用于显示还差多少词） */
+  VOCAB_LEVELS: [
+    { lv: 1, name: '启程', band: 'A1', min: 0 },
+    { lv: 2, name: '基础', band: 'A2', min: 100 },
+    { lv: 3, name: '进阶', band: 'B1', min: 300 },
+    { lv: 4, name: '熟练', band: 'B2', min: 700 },
+    { lv: 5, name: '高阶', band: 'C1', min: 1500 },
+    { lv: 6, name: '精通', band: 'C2', min: 3000 },
+    { lv: 7, name: '大师', band: 'C2+', min: 6000 },
+    { lv: 8, name: '传奇', band: '∞', min: 10000 }
+  ],
   newGroup(name, icon) {
     const g = {
       id: 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
@@ -158,7 +169,11 @@ IR.reader = {
     const b = this.currentBook;
     if (!b || !this._readStart) return;
     const now = Date.now();
-    b.readSeconds = (b.readSeconds || 0) + Math.round((now - this._readStart) / 1000);
+    const delta = Math.round((now - this._readStart) / 1000);
+    if (delta > 0) {
+      b.readSeconds = (b.readSeconds || 0) + delta;
+      this._logRead(delta, b);
+    }
     b.lastOpenedAt = now;
     this._readStart = now;
     if ((b.progress || 0) >= 0.995) { b.readState = 'done'; b.finishedAt = b.finishedAt || now; }
@@ -190,6 +205,121 @@ IR.reader = {
     const d = new Date(ms), p = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   },
+
+  /* ---------- 词汇等级 / 每日阅读记录 / 书架右下角悬浮组件 ---------- */
+  _dayKey(ts) {
+    const d = new Date(ts == null ? Date.now() : ts), p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  },
+  _logRead(sec, book) {
+    if (!(sec > 0)) return;
+    const s = IR.settings.data;
+    if (!s.reader) s.reader = {};
+    const log = (s.reader.readLog = s.reader.readLog || {});
+    const k = this._dayKey();
+    const day = log[k] || (log[k] = { sec: 0, books: [] });
+    day.sec = (day.sec || 0) + sec;
+    if (book && book.id && day.books.indexOf(book.id) < 0) day.books.push(book.id);
+    /* 只保留最近 60 天，避免 settings.json 无限膨胀 */
+    const keys = Object.keys(log).sort();
+    while (keys.length > 60) delete log[keys.shift()];
+    IR.settings.save();
+  },
+  vocabStats() {
+    const all = (IR.vocab && Array.isArray(IR.vocab.cache)) ? IR.vocab.cache : [];
+    let known = 0, learning = 0, fresh = 0;
+    for (const e of all) {
+      if (e.status === 'known') known++;
+      else if (e.status === 'learning') learning++;
+      else fresh++;
+    }
+    const size = known + learning;          /* 词汇量 = 已学 + 在学（正在掌握/已掌握登记的词） */
+    let idx = 0;
+    for (let i = 0; i < this.VOCAB_LEVELS.length; i++) if (size >= this.VOCAB_LEVELS[i].min) idx = i;
+    const cur = this.VOCAB_LEVELS[idx], next = this.VOCAB_LEVELS[idx + 1] || null;
+    const need = next ? Math.max(0, next.min - size) : 0;
+    const pct = next ? Math.max(0, Math.min(100, Math.round((size - cur.min) / (next.min - cur.min) * 100))) : 100;
+    return { total: all.length, known, learning, fresh, size, cur, next, need, pct };
+  },
+  recentReading(days) {
+    const n = days || 7;
+    const log = (IR.settings.data.reader && IR.settings.data.reader.readLog) || {};
+    const books = this._hudBooks || [];
+    const base = new Date(); base.setHours(12, 0, 0, 0);
+    const out = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(base.getTime() - i * 86400000);
+      const key = this._dayKey(d.getTime());
+      let sec = 0, ids = [];
+      if (log[key]) { sec = log[key].sec || 0; ids = Array.isArray(log[key].books) ? log[key].books.slice() : []; }
+      /* 兼容旧数据：没有每日日志时，用书籍 lastOpenedAt 回填那一天的记录 */
+      if (!sec && !ids.length) {
+        const touched = books.filter(b => b.lastOpenedAt && this._dayKey(b.lastOpenedAt) === key);
+        if (touched.length) { ids = touched.map(b => b.id); sec = touched.reduce((sum, b) => sum + (b.readSeconds || 0), 0); }
+      }
+      const titles = ids.map(id => { const b = books.find(x => x.id === id); return b ? (b.title || '未命名') : ''; }).filter(Boolean);
+      out.push({
+        key, sec, titles, isToday: i === 0,
+        label: i === 0 ? '今天' : i === 1 ? '昨天' : `${d.getMonth() + 1}/${d.getDate()} ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}`
+      });
+    }
+    return out;
+  },
+  renderVocabHud() {
+    const btn = IR.$('#vocabHudBtn');
+    if (!btn) return;
+    const st = this.vocabStats();
+    const lv = IR.$('#vocabHudLv'), cnt = IR.$('#vocabHudCount');
+    if (lv) lv.textContent = 'Lv.' + st.cur.lv;
+    if (cnt) cnt.textContent = st.size.toLocaleString();
+    btn.title = `词汇量 ${st.size} · Lv.${st.cur.lv} ${st.cur.name}（${st.cur.band}）｜点击查看等级与近期阅读`;
+    const pop = IR.$('#vocabHudPop');
+    if (pop && !pop.hidden) this.renderVocabHudPop();
+  },
+  renderVocabHudPop() {
+    const pop = IR.$('#vocabHudPop');
+    if (!pop) return;
+    const st = this.vocabStats();
+    const hist = this.recentReading(7);
+    const maxSec = Math.max(1, ...hist.map(x => x.sec));
+    const weekSec = hist.reduce((sum, x) => sum + x.sec, 0);
+    const weekBooks = new Set(hist.flatMap(x => x.titles)).size;
+    const rows = hist.map(d => {
+      const barW = d.sec > 0 ? Math.max(4, Math.round(d.sec / maxSec * 100)) : 0;
+      return `<div class="vh-day${d.isToday ? ' today' : ''}">
+        <span class="vh-day-name">${IR.esc(d.label)}</span>
+        <div class="vh-day-bar"><i style="width:${barW}%"></i></div>
+        <span class="vh-day-time">${d.sec > 0 ? IR.esc(this.fmtDuration(d.sec)) : '未读'}</span>
+      </div>${d.titles.length ? `<div class="vh-day-books" title="${IR.esc(d.titles.join(' · '))}">${IR.esc(d.titles.join(' · '))}</div>` : ''}`;
+    }).join('');
+    pop.innerHTML = `
+      <div class="vh-pop-head"><b>词汇等级与阅读</b><button class="vh-close" type="button" data-vh-close title="关闭">✕</button></div>
+      <div class="vh-top">
+        <div class="vh-metric"><span class="vh-metric-num">${st.size.toLocaleString()}</span><span class="vh-metric-unit">词汇量</span></div>
+        <div class="vh-rating"><span class="vh-rating-badge">Lv.${st.cur.lv} ${IR.esc(st.cur.name)}</span><span class="vh-rating-band">${IR.esc(st.cur.band)}</span></div>
+      </div>
+      <div class="vh-breakdown">已学 <b>${st.known}</b> · 在学 <b>${st.learning}</b> · 生词本 <b>${st.fresh}</b><span>（词库共 ${st.total} 词）</span></div>
+      <div class="vh-progress-box">
+        <div class="vh-progress"><i style="width:${st.pct}%"></i></div>
+        <div class="vh-next">${st.next ? `距离 <b>Lv.${st.next.lv} ${IR.esc(st.next.name)}（${IR.esc(st.next.band)}）</b> 还差 <b>${st.need}</b> 词` : '已到最高等级 · 继续保持阅读 🎉'}</div>
+      </div>
+      <div class="vh-hist-head"><b>最近 7 天阅读</b><span>${weekSec > 0 ? `本周 ${this.fmtDuration(weekSec)}${weekBooks ? ' · ' + weekBooks + ' 本' : ''}` : '还没有阅读记录'}</span></div>
+      <div class="vh-hist">${rows}</div>`;
+  },
+  bindVocabHud() {
+    const btn = IR.$('#vocabHudBtn'), pop = IR.$('#vocabHudPop');
+    if (!btn || !pop) return;
+    const close = () => { pop.hidden = true; btn.classList.remove('open'); };
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (pop.hidden) { this.renderVocabHudPop(); pop.hidden = false; btn.classList.add('open'); }
+      else close();
+    });
+    document.addEventListener('click', e => { if (!pop.hidden && !e.target.closest('#vocabHud')) close(); });
+    pop.addEventListener('click', e => { if (e.target.closest('[data-vh-close]')) close(); });
+    document.addEventListener('ir:vocabchange', () => this.renderVocabHud());
+  },
+
   /* 兼容旧调用 */
   renameGroup(id, name) { this.updateGroup(id, name, undefined); },
 
@@ -300,11 +430,17 @@ IR.reader = {
     return `<div class="shelf-grid">${books.map(b => this._coverCellHtml(b)).join('')}</div>`;
   },
 
+  /* 分组内按阅读顺序排列：最近打开/读过的排最前，其次按导入时间 */
+  sortByReading(books) {
+    return books.slice().sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0) || (b.addedAt || 0) - (a.addedAt || 0));
+  },
   async initShelf() {
     const listEl = IR.$('#shelfList');
     const barEl = IR.$('#shelfGroups');
     const books = await IR.bookStore.getAll();
     books.sort((a, b) => b.addedAt - a.addedAt);
+    this._hudBooks = books;
+    this.renderVocabHud();
     IR.$('#shelfEmptyActions').hidden = books.length > 0;
 
     if (!books.length) {
@@ -330,7 +466,7 @@ IR.reader = {
       /* 全部视图（手机桌面式）：分组＝文件夹卡（占一个书位，点开进入分组），
          未分组的书像散落的 App 一样直接平铺在同一宫格 */
       const cells = [];
-      groups.forEach(g => cells.push(this._folderCellHtml(g, books.filter(b => b.grpId === g.id))));
+      groups.forEach(g => cells.push(this._folderCellHtml(g, this.sortByReading(books.filter(b => b.grpId === g.id)))));
       const un = books.filter(b => !b.grpId);
       un.forEach(b => cells.push(this._coverCellHtml(b)));
       listEl.className = 'shelf-grid-wrap';
@@ -340,9 +476,9 @@ IR.reader = {
     } else {
       /* 分组视图（含"未分组"）：封面宫格 */
       const g = this.shelfFilter === '__none__' ? null : groups.find(x => x.id === this.shelfFilter);
-      const inGroup = this.shelfFilter === '__none__'
+      const inGroup = this.sortByReading(this.shelfFilter === '__none__'
         ? books.filter(b => !b.grpId)
-        : books.filter(b => b.grpId === this.shelfFilter);
+        : books.filter(b => b.grpId === this.shelfFilter));
       listEl.className = 'shelf-grid-wrap';
       listEl.innerHTML = inGroup.length
         ? this._coverGridHtml(inGroup)
@@ -879,6 +1015,7 @@ IR.reader = {
 
   bindShelf() {
     const input = IR.$('#bookFileInput');
+    this.bindVocabHud();
     IR.$('#btnImportBook').addEventListener('click', () => input.click());
     const aiBookBtn = IR.$('#btnAiBook');
     if (aiBookBtn) aiBookBtn.addEventListener('click', () => this.openAiBookDialog());
@@ -919,6 +1056,7 @@ IR.reader = {
   showShelf() {
     this._flushRead();          /* 回到书架：把阅读时长与进度落库 */
     this._stopReadTimer();
+    this._stopPageRest();
     this.speech.stop();
     IR.$('#shelfView').hidden = false;
     IR.$('#readingView').hidden = true;
@@ -944,6 +1082,9 @@ IR.reader = {
   async openBook(id) {
     const book = await IR.bookStore.get(id);
     if (!book) return IR.toast('书本不存在', 'err');
+    this._stopPageRest();
+    const vhPop = IR.$('#vocabHudPop');
+    if (vhPop) { vhPop.hidden = true; const vhBtn = IR.$('#vocabHudBtn'); if (vhBtn) vhBtn.classList.remove('open'); }
     this.currentBook = book;
     /* 打开即视为「在读」；记录最后阅读时间并开始累计阅读时长 */
     book.lastOpenedAt = Date.now();
@@ -954,6 +1095,7 @@ IR.reader = {
     this.rendered = 0;
     this.counts = { total: 0, unknown: 0, learning: 0, known: 0 };
     this._seenKeys = new Map();
+    this._wsCache = new Map();
     /* 记忆上次的阅读模式：上次用翻页模式，这次进来还是翻页模式 */
     this.mode = book.mode === 'page' ? 'page' : 'scroll';
     this.articleEl = IR.$('#article');
@@ -968,14 +1110,23 @@ IR.reader = {
     /* 词组索引（数据驱动词组识别）：先就位再渲染，保证全文词组线一致；失败则退回启发式 */
     if (IR.phrases && IR.phrases.ensure) { try { await IR.phrases.ensure(); } catch (e) { /* 静默降级 */ } }
     this._applyMode();
-    this._appendBlocks();
+    /* 翻页模式：先只渲染到当前阅读位置（通常 1 屏），立刻显示第一页；剩余章节由后台分片排版，不再卡点击 */
+    if (this.mode === 'page') {
+      const target = (typeof book.bi === 'number' && book.bi >= 0) ? Math.min(book.bi, Math.max(0, this.blocks.length - 1)) : 0;
+      this._appendBlocks();
+      while (this.rendered <= target && this.rendered < this.blocks.length) this._appendBlocks();
+      this._toPageMode();
+      this._gotoBi(book.bi);
+    } else {
+      this._appendBlocks();
+      /* 记忆上次读到哪儿：优先按段落号精确定位，老数据退回百分比 */
+      this._restoreScroll(book);
+    }
     this._updateStats();
-    /* 记忆上次读到哪儿：优先按段落号精确定位，老数据退回百分比 */
-    if (this.mode === 'page') { this._toPageMode(); this._gotoBi(book.bi); }
-    else this._restoreScroll(book);
     this._updateProgress();
     if (!this._io) {
       this._io = new IntersectionObserver(entries => {
+        if (this.mode !== 'scroll') return;          /* 翻页模式由 _extendPagesChunk 排版，不能往 article 里直接塞段落 */
         if (entries[0].isIntersecting && this.rendered < this.blocks.length) {
           this._appendBlocks();
           this._updateStats();
@@ -1027,10 +1178,12 @@ IR.reader = {
     return +els[ans].dataset.bi;
   },
 
-  _appendBlocks() {
+  _appendBlocks(target) {
     const CH = 60;
     const frag = document.createDocumentFragment();
     const end = Math.min(this.rendered + CH, this.blocks.length);
+    /* 真浏览器走 innerHTML 快速路径：一本长篇约 9 万个词，逐个 createElement 会卡 1–2 秒 */
+    const fast = typeof getComputedStyle === 'function' && typeof document.createRange === 'function';
     for (let i = this.rendered; i < end; i++) {
       const b = this.blocks[i];
       if (b.t === 'img') {
@@ -1051,6 +1204,18 @@ IR.reader = {
         continue;
       }
       const isP = b.t !== 'h';
+      if (fast) {
+        const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
+        let html = this._tokensHtml(b.text);
+        /* 段落末尾挂「译」（翻译平台）与「AI」（调用我导入的大模型翻译本段），两个按钮同样大小 */
+        if (isP && b.text) {
+          html += `<button class="para-tr" type="button" data-tb="${i}" title="用翻译平台翻译本段">译</button>` +
+                  `<button class="para-tr para-ai" type="button" data-tb="${i}" data-mode="ai" title="用我的大模型翻译本段（AI 翻译）">AI</button>`;
+        }
+        el.innerHTML = html;
+        frag.appendChild(el);
+        continue;
+      }
       const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
       this._renderTokens(el, b.text);
       /* 段落末尾挂「译」（翻译平台）与「AI」（调用我导入的大模型翻译本段），两个按钮同样大小 */
@@ -1061,7 +1226,48 @@ IR.reader = {
       frag.appendChild(el);
     }
     this.rendered = end;
-    this.articleEl.appendChild(frag);
+    (target || this.articleEl).appendChild(frag);
+  },
+
+  /* 与 _renderTokens 同样的统计与词组逻辑，但直接产出 HTML 字符串（批量写入 innerHTML 快很多） */
+  _wordHtml(seg) {
+    const { key, status } = this._wordStatus(seg);
+    this.counts.total++;
+    if (!this._seenKeys.has(key)) {
+      this._seenKeys.set(key, status);
+      if (this.counts[status] != null) this.counts[status]++;
+    }
+    const esc = IR.esc(seg), k = IR.esc(key);
+    return { html: `<span class="w w-${status}" data-w="${esc}" data-k="${k}">${esc}</span>`, status, text: seg };
+  },
+  _tokensHtml(text) {
+    const items = IR.tokenize(text).map(s => ({ t: IR.WORD_RE.test(s) ? 'w' : 'x', s }));
+    const at = i => items[i];
+    let out = '';
+    for (let i = 0; i < items.length; i++) {
+      if (at(i).t !== 'w') { out += IR.esc(at(i).s); continue; }
+      const m = (typeof IR.phraseMatch === 'function')
+        ? IR.phraseMatch(items, i)
+        : (IR.phraseLen(items, i) >= 2 ? { n: IR.phraseLen(items, i), base: null, meaning: '' } : null);
+      if (!m || m.n < 2) { out += this._wordHtml(at(i).s).html; continue; }
+      const n = m.n;
+      const words = [], gaps = [];
+      for (let k = 0; k < n; k++) {
+        words.push(this._wordHtml(at(i + k * 2).s));
+        if (k) gaps.push(at(i + (k - 1) * 2 + 1).s);
+      }
+      i += n * 2 - 2;
+      if (!words.some(w => w.status === 'unknown')) {
+        for (let k = 0; k < words.length; k++) { if (k) out += IR.esc(gaps[k - 1]); out += words[k].html; }
+        continue;
+      }
+      const surface = words.map(w => w.text).join(' ');
+      const base = m.base || words.map(w => w.text.toLowerCase()).join(' ');
+      out += `<span class="ph" data-ph="${IR.esc(surface)}" data-phk="${IR.esc(base)}">`;
+      for (let k = 0; k < words.length; k++) { if (k) out += IR.esc(gaps[k - 1]); out += words[k].html; }
+      out += '</span>';
+    }
+    return out;
   },
 
   /* 把一段文本渲染成词 span。
@@ -1122,16 +1328,23 @@ IR.reader = {
   },
 
   _wordStatus(word) {
+    const ck = String(word).toLowerCase();
+    const hit = this._wsCache && this._wsCache.get(ck);
+    if (hit) return hit;
     const map = IR.vocab.statusMap;
+    let res = null;
     for (const c of IR.lemmas(word)) {
       const st = map && map.get(c);
       /* 生词本（new）按「生词」样式着色，与未入库的 unknown 一致 */
-      if (st) return { key: c, status: st === 'new' ? 'unknown' : st };
+      if (st) { res = { key: c, status: st === 'new' ? 'unknown' : st }; break; }
     }
-    return { key: word.toLowerCase(), status: 'unknown' };
+    if (!res) res = { key: ck, status: 'unknown' };
+    if (this._wsCache) this._wsCache.set(ck, res);
+    return res;
   },
 
   _restyleWord(key, status) {
+    if (this._wsCache) this._wsCache.delete(String(key).toLowerCase());
     IR.$$(`.article .w[data-k="${CSS.escape(key)}"]`).forEach(sp => {
       sp.classList.remove('w-unknown', 'w-learning', 'w-known');
       /* 'new'（生词本）用生词样式 */
@@ -1179,8 +1392,9 @@ IR.reader = {
   _applyTocLayout() {
     const hasToc = !!(this.currentBook && this.currentBook.toc && this.currentBook.toc.length);
     const pinned = !!IR.settings.data.tocPinned;
-    IR.$('#tocSide').hidden = !(pinned && hasToc);
-    IR.$('#tocFab').hidden = !(hasToc && !pinned);
+    const reading = !IR.$('#readingView').hidden;      /* 停在书架上时不要把目录按钮/侧栏浮到书架 */
+    IR.$('#tocSide').hidden = !(reading && pinned && hasToc);
+    IR.$('#tocFab').hidden = !(reading && hasToc && !pinned);
   },
   pinToc() {
     IR.settings.data.tocPinned = true;
@@ -1204,6 +1418,7 @@ IR.reader = {
   },
   jumpToBlock(bi) {
     if (this.mode === 'page') {
+      while (this.pageEls && this.rendered <= bi && this.rendered < this.blocks.length) this._extendPagesChunk();
       const idx = this.pages.findIndex(page => page.some(el => +el.dataset.bi === bi));
       if (idx >= 0) { this.pageIndex = idx; this._showPage(); }
       return;
@@ -1264,7 +1479,6 @@ IR.reader = {
   },
   _toPageMode() {
     const art = this.articleEl;
-    while (this.rendered < this.blocks.length) this._appendBlocks();
     /* 摊平（若曾分页） */
     if (this.pageEls) {
       const frag = document.createDocumentFragment();
@@ -1276,7 +1490,7 @@ IR.reader = {
     art.style.position = 'relative';
     /* 测量切页（基于 offsetTop）；页高由窗口决定 → 窗口越大每页装得越多 */
     const pageH = this._pageHeight();
-    const children = Array.from(art.children);
+    const children = Array.from(art.children).filter(el => !(el.classList && el.classList.contains('page-measure')));
     const pages = [];
     if (pageH > 20) {
       let cur = [], baseTop = -1;
@@ -1302,6 +1516,73 @@ IR.reader = {
     });
     this.pageIndex = 0;
     this._updatePageUI();
+    /* 剩余内容后台分片渲染、增量接页，避免打开长书时一次性卡 1–2 秒 */
+    this._schedulePageRest();
+  },
+  _stopPageRest() {
+    this._pageRestToken = (this._pageRestToken || 0) + 1;
+    if (this._pageRestTimer) { clearTimeout(this._pageRestTimer); this._pageRestTimer = null; }
+  },
+  _schedulePageRest() {
+    this._stopPageRest();
+    const token = this._pageRestToken;
+    if (this.mode !== 'page' || !this.pageEls || this.rendered >= this.blocks.length) { this._updatePageUI(); return; }
+    const step = () => {
+      if (token !== this._pageRestToken) return;
+      if (this.mode !== 'page' || IR.$('#readingView').hidden || !this.pageEls) return;
+      this._pageRestTimer = null;
+      if (this._pageHeight() <= 20) return;          /* 视图暂时隐藏：等切回阅读标签再继续 */
+      const t0 = performance.now();
+      const before = this.rendered;
+      while (this.rendered < this.blocks.length && performance.now() - t0 < 10) this._extendPagesChunk();
+      if (this.rendered === before) return;          /* 无法测量时停住，避免空转 */
+      this._updateStats();
+      this._updatePageUI();
+      if (this.rendered >= this.blocks.length) { this._updateProgress(); return; }
+      this._pageRestTimer = setTimeout(step, 0);
+    };
+    this._pageRestTimer = setTimeout(step, 16);
+  },
+  /* 把下一批段落接在最后一页后面：逐块量高，放得下就留在最后一页，放不下就开新页（不改动已排好的页） */
+  _extendPagesChunk() {
+    const art = this.articleEl;
+    if (!this.pageEls || !this.pageEls.length || this.rendered >= this.blocks.length) return;
+    const pageH = this._pageHeight();
+    if (pageH <= 20) return;
+    const lastIdx = this.pageEls.length - 1;
+    const lastPage = this.pageEls[lastIdx];
+    let m = null;
+    for (const ch of art.children) if (ch.classList && ch.classList.contains('page-measure')) { m = ch; break; }
+    if (!m) { m = IR.el('div', { class: 'page-measure', 'aria-hidden': 'true' }); art.appendChild(m); }
+    const oldNodes = Array.from(lastPage.children);
+    oldNodes.forEach(n => m.appendChild(n));
+    const before = this.rendered;
+    this._appendBlocks(m);
+    if (this.rendered === before) { oldNodes.forEach(n => lastPage.appendChild(n)); return; }
+    const all = Array.from(m.children);
+    if (!all.length) return;
+    /* 先量完再搬：搬走节点会让后续 offsetTop 变化 */
+    const metrics = all.map(el => ({ el, top: el.offsetTop, h: el.offsetHeight }));
+    const prefix = oldNodes.length;
+    let curPage = lastPage, curIdx = lastIdx, baseTop = metrics[0].top;
+    for (let i = 0; i < prefix; i++) curPage.appendChild(metrics[i].el);
+    for (let i = prefix; i < metrics.length; i++) {
+      const x = metrics[i];
+      if (!curPage.children.length) {
+        baseTop = x.top;
+      } else if (x.top - baseTop + x.h > pageH) {
+        const pg = IR.el('div', { class: 'reader-page', 'data-page': this.pageEls.length });
+        pg.hidden = true;
+        art.insertBefore(pg, m);
+        this.pageEls.push(pg);
+        this.pages.push([]);
+        curPage = pg;
+        curIdx = this.pageEls.length - 1;
+        baseTop = x.top;
+      }
+      curPage.appendChild(x.el);
+      this.pages[curIdx].push(x.el);
+    }
   },
   /* 窗口尺寸变化 → 按新页高重新分页，并停在同一段文字上（窗口越大每页装得越多） */
   _repaginate() {
@@ -1318,6 +1599,7 @@ IR.reader = {
 
   _toScrollMode() {
     const art = this.articleEl;
+    this._stopPageRest();
     const totalPages = this.pages ? this.pages.length : 1;
     const pageIdx = this.pageIndex;
     if (this.pageEls) {
@@ -1349,7 +1631,8 @@ IR.reader = {
     }
   },
   _updatePageUI() {
-    IR.$('#pageIndicator').textContent = `${this.pageIndex + 1} / ${this.pageEls ? this.pageEls.length : 1}`;
+    const loading = this.mode === 'page' && this.pageEls && this.pageEls.length && this.rendered < this.blocks.length;
+    IR.$('#pageIndicator').textContent = `${this.pageIndex + 1} / ${this.pageEls ? this.pageEls.length : 1}${loading ? '+' : ''}`;
   },
   nextPage() { if (this.mode === 'page' && this.pageEls && this.pageIndex < this.pageEls.length - 1) { this.pageIndex++; this._showPage(); } },
   prevPage() { if (this.mode === 'page' && this.pageIndex > 0) { this.pageIndex--; this._showPage(); } },
@@ -1969,12 +2252,19 @@ IR.reader = {
       if (!isReader) this.speech.stop();
       /* 目录按钮 / 翻页箭头 / 页码都是全局 fixed 元素，不会随页面切换自动隐藏，要手动收 */
       if (!isReader) {
+        this._stopPageRest();      /* 离开阅读标签时暂停后台分页，回来再继续，避免在其他页面抢主线程 */
         IR.$('#tocFab').hidden = true;
         IR.$('#pageNav').hidden = true;
         IR.$('#pageIndicator').hidden = true;
         this.closeToc();
       } else {
-        setTimeout(() => { this._applyTocLayout(); this._applyMode(); }, 0);
+        setTimeout(() => {
+          this._applyTocLayout(); this._applyMode();
+          /* 切回阅读标签：如果翻页模式后台还有没排完的内容，继续分片接页 */
+          if (this.mode === 'page' && this.pageEls && this.rendered < this.blocks.length) {
+            this._schedulePageRest();
+          }
+        }, 0);
       }
     }));
   },

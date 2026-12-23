@@ -156,26 +156,42 @@ IR.reader = {
     this.initShelf();
   },
 
-  /* 阅读时长：进入书籍后累计，落库节流（避免把整本书反复写盘） */
+  /* 阅读时长：只在「阅读页可见 + 阅读标签激活 + 页面在前台」时累计，避免挂机/切后台把时间算进去 */
+  _isReadingActive() {
+    const pv = IR.$('#page-reader');
+    return !!(this.currentBook && pv && pv.classList.contains('active') && !IR.$('#readingView').hidden && !document.hidden);
+  },
   _startReadTimer(book) {
-    this._stopReadTimer();
+    if (!book) return;
+    if (this._readTimer) return;
     this._readStart = Date.now();
-    this._readTimer = setInterval(() => this._flushRead(), 60000);
+    this._readPendingMs = 0;
+    this._readTimer = setInterval(() => {
+      /* 兜底：只要任一「前台且正在阅读」条件不成立就立刻结算并停表 */
+      if (!this._isReadingActive()) { this._flushRead(); this._stopReadTimer(); return; }
+      this._flushRead();
+    }, 60000);
   },
   _stopReadTimer() {
     if (this._readTimer) { clearInterval(this._readTimer); this._readTimer = null; }
+    this._readStart = 0;
+    this._readPendingMs = 0;
   },
   _flushRead() {
     const b = this.currentBook;
     if (!b || !this._readStart) return;
     const now = Date.now();
-    const delta = Math.round((now - this._readStart) / 1000);
+    /* 用毫秒累计再向下取整秒，避免每次 60 秒取整造成长期少算/多算 */
+    const elapsed = Math.max(0, now - this._readStart);
+    this._readStart = now;
+    this._readPendingMs = (this._readPendingMs || 0) + elapsed;
+    const delta = Math.floor(this._readPendingMs / 1000);
     if (delta > 0) {
+      this._readPendingMs -= delta * 1000;
       b.readSeconds = (b.readSeconds || 0) + delta;
       this._logRead(delta, b);
     }
     b.lastOpenedAt = now;
-    this._readStart = now;
     if ((b.progress || 0) >= 0.995) { b.readState = 'done'; b.finishedAt = b.finishedAt || now; }
     else if (!b.readState || b.readState === 'unread') b.readState = 'reading';
     IR.bookStore.put(b);
@@ -243,6 +259,8 @@ IR.reader = {
   },
   recentReading(days) {
     const n = days || 7;
+    /* 只统计真实写入的每日阅读日志：旧数据没有日志就保持 0，
+       绝不再拿书籍累计 readSeconds 回填到「最后打开那天」（会把整本累计时长错算成一天） */
     const log = (IR.settings.data.reader && IR.settings.data.reader.readLog) || {};
     const books = this._hudBooks || [];
     const base = new Date(); base.setHours(12, 0, 0, 0);
@@ -250,13 +268,9 @@ IR.reader = {
     for (let i = n - 1; i >= 0; i--) {
       const d = new Date(base.getTime() - i * 86400000);
       const key = this._dayKey(d.getTime());
-      let sec = 0, ids = [];
-      if (log[key]) { sec = log[key].sec || 0; ids = Array.isArray(log[key].books) ? log[key].books.slice() : []; }
-      /* 兼容旧数据：没有每日日志时，用书籍 lastOpenedAt 回填那一天的记录 */
-      if (!sec && !ids.length) {
-        const touched = books.filter(b => b.lastOpenedAt && this._dayKey(b.lastOpenedAt) === key);
-        if (touched.length) { ids = touched.map(b => b.id); sec = touched.reduce((sum, b) => sum + (b.readSeconds || 0), 0); }
-      }
+      const entry = log[key];
+      const sec = Math.max(0, Math.round(Number(entry && entry.sec) || 0));
+      const ids = entry && Array.isArray(entry.books) ? entry.books.slice() : [];
       const titles = ids.map(id => { const b = books.find(x => x.id === id); return b ? (b.title || '未命名') : ''; }).filter(Boolean);
       out.push({
         key, sec, titles, isToday: i === 0,
@@ -264,6 +278,16 @@ IR.reader = {
       });
     }
     return out;
+  },
+  /* 悬浮组件内单行用的紧凑时长：保证「时长」一列不换行、不挤进度条 */
+  fmtHudDuration(sec) {
+    sec = Math.round(sec || 0);
+    if (sec <= 0) return '未读';
+    if (sec < 60) return sec + ' 秒';
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + ' 分钟';
+    const h = Math.floor(m / 60), rem = m % 60;
+    return rem ? `${h} 小时 ${rem} 分` : `${h} 小时`;
   },
   renderVocabHud() {
     const btn = IR.$('#vocabHudBtn');
@@ -289,7 +313,7 @@ IR.reader = {
       return `<div class="vh-day${d.isToday ? ' today' : ''}">
         <span class="vh-day-name">${IR.esc(d.label)}</span>
         <div class="vh-day-bar"><i style="width:${barW}%"></i></div>
-        <span class="vh-day-time">${d.sec > 0 ? IR.esc(this.fmtDuration(d.sec)) : '未读'}</span>
+        <span class="vh-day-time">${IR.esc(this.fmtHudDuration(d.sec))}</span>
       </div>${d.titles.length ? `<div class="vh-day-books" title="${IR.esc(d.titles.join(' · '))}">${IR.esc(d.titles.join(' · '))}</div>` : ''}`;
     }).join('');
     pop.innerHTML = `
@@ -1082,6 +1106,8 @@ IR.reader = {
   async openBook(id) {
     const book = await IR.bookStore.get(id);
     if (!book) return IR.toast('书本不存在', 'err');
+    /* 从另一本书直接切过来时，先把上一本的阅读时长结算到上一本再停表 */
+    if (this._readTimer) { this._flushRead(); this._stopReadTimer(); }
     this._stopPageRest();
     const vhPop = IR.$('#vocabHudPop');
     if (vhPop) { vhPop.hidden = true; const vhBtn = IR.$('#vocabHudBtn'); if (vhBtn) vhBtn.classList.remove('open'); }
@@ -2244,14 +2270,16 @@ IR.reader = {
     window.addEventListener('resize', IR.debounce(() => this._repaginate(), 180));
     window.addEventListener('orientationchange', () => setTimeout(() => this._repaginate(), 260));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { this._flushRead(); }
-      else if (this.currentBook && !IR.$('#readingView').hidden) { this._readStart = Date.now(); }
+      if (document.hidden) { this._flushRead(); this._stopReadTimer(); }
+      else if (this._isReadingActive() && !this._readTimer) { this._startReadTimer(this.currentBook); }
     });
     IR.$$('.nav-btn').forEach(b => b.addEventListener('click', () => {
       const isReader = b.dataset.page === 'reader';
       if (!isReader) this.speech.stop();
       /* 目录按钮 / 翻页箭头 / 页码都是全局 fixed 元素，不会随页面切换自动隐藏，要手动收 */
       if (!isReader) {
+        this._flushRead();          /* 离开阅读标签：先结算并停表，避免在词库/设置页继续累计阅读时长 */
+        this._stopReadTimer();
         this._stopPageRest();      /* 离开阅读标签时暂停后台分页，回来再继续，避免在其他页面抢主线程 */
         IR.$('#tocFab').hidden = true;
         IR.$('#pageNav').hidden = true;
@@ -2260,6 +2288,8 @@ IR.reader = {
       } else {
         setTimeout(() => {
           this._applyTocLayout(); this._applyMode();
+          /* 回到阅读标签且仍停留在书内：恢复计时；仍在书架则不计 */
+          if (this._isReadingActive() && !this._readTimer) this._startReadTimer(this.currentBook);
           /* 切回阅读标签：如果翻页模式后台还有没排完的内容，继续分片接页 */
           if (this.mode === 'page' && this.pageEls && this.rendered < this.blocks.length) {
             this._schedulePageRest();

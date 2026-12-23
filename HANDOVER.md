@@ -225,7 +225,9 @@ InkLadder.exe
       避免点「词库 → 阅读」时目录按钮/翻页箭头浮到书架。
     - 书架右下角 `#vocabHud`：#vocabHudBtn 展示 Lv 与词汇量，点开 #vocabHudPop 显示评级（`VOCAB_LEVELS` 8 档，词汇量=已学+在学）、
       距下一等级差额与进度条、最近 7 天阅读记录。`_flushRead()` 按实际秒数写 `settings.reader.readLog`（保留 60 天），
-      `recentReading(7)` 读日志、旧数据用书籍 `lastOpenedAt/readSeconds` 回填；监听 `ir:vocabchange` 刷新。
+      `recentReading(7)` **只读真实每日日志**（旧数据没有日志就显示未读，绝不用书籍累计 `readSeconds` 回填当天）；
+      计时只在「阅读页可见 + 阅读标签激活 + 页面在前台」时累计，切到词库/设置、切后台、回书架都会结算并停表，回来再恢复；
+      `_flushRead()` 用毫秒余数累计避免每分钟取整误差；监听 `ir:vocabchange` 刷新。悬浮组件行用三列对齐（日期/周几・进度条・紧凑时长）。
 
 18. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
 

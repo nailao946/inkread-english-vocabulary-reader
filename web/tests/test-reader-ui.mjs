@@ -230,17 +230,63 @@ try {
     const pop = document.querySelector('#vocabHudPop');
     const txt = pop.textContent.replace(/\\s+/g, ' ');
     const open = { hidden: pop.hidden, txt };
+    const rows = [...pop.querySelectorAll('.vh-day')];
+    const layoutOk = rows.length === 7 && rows.every(row => {
+      const n = row.querySelector('.vh-day-name'), b = row.querySelector('.vh-day-bar'), t = row.querySelector('.vh-day-time');
+      if (!n || !b || !t) return false;
+      const nr = n.getBoundingClientRect(), br = b.getBoundingClientRect(), tr = t.getBoundingClientRect();
+      const cy = r => r.top + r.height / 2;
+      return Math.abs(cy(nr) - cy(br)) <= 2 && Math.abs(cy(tr) - cy(br)) <= 2 &&
+        nr.height < 26 && n.scrollWidth <= n.clientWidth + 1 && tr.height < 26 && t.scrollWidth <= t.clientWidth + 1;
+    });
+    /* 旧数据兼容不能把整本累计时长算到「最后打开那天」 */
+    IR.reader._hudBooks = (IR.reader._hudBooks || []).concat([{ id: 'ghost_legacy', title: 'Ghost Legacy', lastOpenedAt: Date.now() - 86400000, readSeconds: 18000 }]);
+    const hist = IR.reader.recentReading(7);
+    const yest = hist.find(x => x.label === '昨天');
+    const legacyIgnored = !!yest && yest.sec === 0;
     document.querySelector('#shelfList').click();
     await new Promise(res => setTimeout(res, 40));
-    return JSON.stringify({ before, open, closed: pop.hidden });
+    return JSON.stringify({ before, open, closed: pop.hidden, layoutOk, legacyIgnored });
   })()`);
   let hud = {}; try { hud = JSON.parse(hudInfo); } catch (e) {}
   const hb = (() => { try { return JSON.parse(hud.before); } catch (e) { return {}; } })();
   check('书架右下角有词汇悬浮按钮（词汇量/等级实时计算）', hb.lv === 'Lv.2' && hb.cnt === '170' && hb.nearBR === true, hud.before);
   check('点开悬浮组件显示评级、升级差额与最近阅读记录', hud.open && hud.open.hidden === false &&
     /Lv\.2 基础/.test(hud.open.txt) && /A2/.test(hud.open.txt) && /还差\s*130\s*词/.test(hud.open.txt) &&
-    hud.open.txt.includes('最近 7 天阅读') && hud.open.txt.includes('1 小时 1 分钟') && hud.open.txt.includes('Group Beta'), hud.open && hud.open.txt.slice(0, 220));
+    hud.open.txt.includes('最近 7 天阅读') && hud.open.txt.includes('1 小时 1 分钟') && hud.open.txt.includes('1 小时 1 分') && hud.open.txt.includes('Group Beta'), hud.open && hud.open.txt.slice(0, 220));
+  check('最近 7 天排版：日期/周几、进度条、时长各在同一条线上且不换行', hud.layoutOk === true, JSON.stringify({ layoutOk: hud.layoutOk }));
+  check('没有每日日志时不拿书籍累计 readSeconds 冒充当天阅读时长', hud.legacyIgnored === true, JSON.stringify({ legacyIgnored: hud.legacyIgnored }));
   check('点击外部可关闭词汇悬浮弹层', hud.closed === true, hud.closed);
+
+  const timerInfo = await evl(`(async () => {
+    await IR.reader.openBook('grp_beta');
+    await new Promise(r => setTimeout(r, 80));
+    const started = !!IR.reader._readTimer;
+    const b0 = IR.reader.currentBook.readSeconds || 0;
+    IR.reader._readStart = Date.now() - 125000;
+    IR.reader._readPendingMs = 0;
+    IR.reader._flushRead();
+    const k = IR.reader._dayKey();
+    const logSec = (IR.settings.data.reader.readLog[k] && IR.settings.data.reader.readLog[k].sec) || 0;
+    const bookDelta = (IR.reader.currentBook.readSeconds || 0) - b0;
+    document.querySelector('[data-page="vocab"]').click();
+    await new Promise(r => setTimeout(r, 120));
+    const paused = !IR.reader._readTimer && !IR.reader._readStart;
+    const secPaused = (IR.settings.data.reader.readLog[k] && IR.settings.data.reader.readLog[k].sec) || 0;
+    await new Promise(r => setTimeout(r, 1200));
+    const secAfterWait = (IR.settings.data.reader.readLog[k] && IR.settings.data.reader.readLog[k].sec) || 0;
+    document.querySelector('[data-page="reader"]').click();
+    await new Promise(r => setTimeout(r, 150));
+    const resumed = !!IR.reader._readTimer;
+    IR.reader.showShelf();
+    await new Promise(r => setTimeout(r, 80));
+    const stopped = !IR.reader._readTimer && !IR.reader._readStart;
+    return JSON.stringify({ started, logSec, bookDelta, paused, unchanged: secAfterWait === secPaused, resumed, stopped });
+  })()`);
+  let tm = {}; try { tm = JSON.parse(timerInfo); } catch (e) {}
+  check('阅读计时：只累计真实阅读时间（约 125 秒），离开阅读标签暂停、回来恢复、回书架停表',
+    tm.started === true && tm.bookDelta === 125 && tm.logSec === 3660 + 125 && tm.paused === true &&
+    tm.unchanged === true && tm.resumed === true && tm.stopped === true, timerInfo);
 
   const perfInfo = await evl(`(async () => {
     const blocks = Array.from({ length: 360 }, (_, i) => ({ t: i === 0 ? 'h' : 'p', text: 'The lantern burned quietly beside the narrow harbor road while every traveller listened for a distant bell. '.repeat(2) + ' Block ' + i }));

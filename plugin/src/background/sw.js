@@ -2,7 +2,7 @@
  *
  * 职责：① 视频：识别站点 → 取播放器元数据 → 抓字幕 → 与墨阶词库比对 → 产出「词汇画像」→ 缓存 + 角标。
  *       ② 文章：接收内容脚本抽好的正文 → 用同一套内核分析 → 回传报告 + 阅读模式需要的逐词状态。
- *       ③ 查词：代理墨阶本地服务的离线词典（/dict/<字母>.json，带 CORS），供阅读模式点词看释义。
+ *       ③ 查词：扩展**内置**离线词典（data/dict/<字母>.json，随包分发），点词即查、不依赖墨阶本地服务。
  * 所有跨域请求都放在这里做：扩展 Service Worker 带 host_permissions，可绕开页面 CORS。
  */
 import { api, url, fetchWithTimeout, onMessage } from '../shared/api.js';
@@ -641,8 +641,12 @@ function hostLabel(href) {
   try { return new URL(href).hostname.replace(/^www\./, ''); } catch (e) { return '网页'; }
 }
 
-/* ================= 离线词典（阅读模式点词查释义） ================= */
-const _shards = new Map();        /* `${base}|${letter}` → Promise<obj|null> */
+/* ================= 离线词典（阅读模式 / 划词点词查释义） =================
+ * 词典分片随扩展一起分发：data/dict/<字母>.json（ECDICT 分片，由 tools/sync-dict.mjs 从 web/dict 同步，
+ * build.mjs 打包时自动带上）。点词查词完全在扩展内部完成，不需要墨阶桌面版 / 本地服务。
+ * 兜底：万一扩展包里没有词典文件（开发期没同步 / 不完整的包），再退回旧的本地服务 /dict/<letter>.json。 */
+const _bundleShards = new Map();  /* letter → Promise<obj|null>（扩展内置分片） */
+const _shards = new Map();        /* `${base}|${letter}` → Promise<obj|null>（本地服务兜底） */
 
 function shardName(w) {
   const c = String(w || '')[0] ? String(w)[0].toLowerCase() : '';
@@ -655,6 +659,20 @@ async function getServerBase(settings) {
   const hit = await vs.detectServer({ custom: s.link.serverUrl, ports: s.link.ports, timeoutMs: 1200 });
   if (hit) _serverBase = hit.base;
   return _serverBase;
+}
+
+function loadBundledShard(letter) {
+  if (_bundleShards.has(letter)) return _bundleShards.get(letter);
+  const p = (async () => {
+    try {
+      const r = await fetch(url('data/dict/' + letter + '.json'), { cache: 'force-cache' });
+      if (!r.ok) return null;
+      const j = await r.json();
+      return (j && typeof j === 'object') ? j : null;
+    } catch (e) { return null; }
+  })();
+  _bundleShards.set(letter, p);
+  return p;
 }
 
 async function loadShard(base, letter) {
@@ -690,19 +708,38 @@ function lemmaCands(w) {
 async function dictLookup(msg) {
   const word = String((msg && msg.word) || '').trim().toLowerCase();
   if (!word) return { ok: false, error: 'empty' };
-  const settings = await store.getSettings();
-  const base = await getServerBase(settings);
-  if (!base) return { ok: false, error: 'no-server', message: '未检测到墨阶本地服务，无法查词' };
 
   const cands = lemmaCands(word);
   const letters = Array.from(new Set(cands.map(shardName)));
-  const shards = await Promise.all(letters.map(l => loadShard(base, l)));
+
+  /* ① 扩展内置词典（随包分发，完全离线、不依赖墨阶本地服务） */
+  let shards = await Promise.all(letters.map(l => loadBundledShard(l)));
+  let base = 'bundled';
+  if (shards.every(s => !s)) {
+    /* ② 兜底：扩展包里没带词典文件时，再试本地服务 /dict/<letter>.json */
+    const settings = await store.getSettings();
+    const srv = await getServerBase(settings);
+    if (srv) {
+      base = srv;
+      shards = await Promise.all(letters.map(l => loadShard(srv, l)));
+    } else {
+      base = '';
+    }
+  }
+
   for (const c of cands) {
     const sh = shards[letters.indexOf(shardName(c))];
     const e = sh && sh[c];
     if (e) {
       return { ok: true, word: c, phonetic: e.p || '', meaning: e.t || '', pos: e.pos || '', base };
     }
+  }
+  if (!shards.some(Boolean)) {
+    return {
+      ok: false,
+      error: 'no-dict',
+      message: '离线词典未就绪：扩展包里缺少 data/dict 词典文件（请运行 node plugin/tools/sync-dict.mjs 后重新打包 / 重新加载扩展）'
+    };
   }
   return { ok: false, error: 'not-found', word, message: '离线词典里没有这个词' };
 }
@@ -829,6 +866,71 @@ onMessage(async (msg, sender, reply) => {
       if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨阶」本地服务' };
       try { return await pcImportApiFromBase(pc.base); }
       catch (e) { return { ok: false, error: 'import-failed', message: String(e && e.message || e) }; }
+    }
+
+    case 'syncAll': {
+      /* 设置页顶部「立即同步」：一次把 词库 vocab.json + 翻译接口配置 settings.json 都对齐。
+         ① 已绑定存档目录 → 直接读该目录（可离线，之后不打开桌面版也能用）；
+         ② 否则若墨阶本地服务在线 → 从服务读 vocab.json 与 settings.json（读到的词库会缓存进扩展，
+            配置存进扩展 storage，关掉桌面版后继续有效）；
+         ③ 都不行 → 返回明确失败原因 + 现有缓存。 */
+      try {
+        let st = null;
+        try { st = await fsx.dirStatus(); } catch (e) { st = null; }
+        const dirBound = !!(st && st.ok);
+        const out = {
+          ok: false, via: '', count: 0, name: '',
+          dir: { supported: fsx.dirSupported(), bound: dirBound, name: (st && st.name) || '' },
+          config: null, pc: null
+        };
+        let got = null;
+
+        if (dirBound) {
+          try { got = await readVocabFromDir(); } catch (e) { got = null; }
+          if (got) {
+            const rec = await store.setVocab('dir', got.label, got.entries);
+            out.ok = true; out.via = 'dir'; out.count = rec.count; out.name = got.root;
+            try {
+              const c = await importConfigFromDir();
+              out.config = c && c.ok
+                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'dir' }
+                : { ok: false, message: (c && (c.message || c.error)) || '' };
+            } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
+          }
+        }
+
+        if (!out.ok) {
+          const pc = await pcServer(true);
+          out.pc = { online: !!pc.base, base: pc.base || '', root: pc.root || '' };
+          if (pc.base) {
+            try {
+              const g = await vs.readVocabFromServer(pc.base, 4000);
+              const rec = await store.setVocab('local', g.label, g.entries);
+              got = g;
+              out.ok = true; out.via = 'local'; out.count = rec.count; out.name = g.root || pc.root || '';
+            } catch (e) { out.vocabError = String(e && e.message || e); }
+            try {
+              const c = await pcImportApiFromBase(pc.base);
+              out.config = c && c.ok
+                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'local' }
+                : { ok: false, message: (c && (c.message || c.error)) || '' };
+            } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
+          }
+        }
+
+        /* 让下一次 ensureVocab 重新按刚写入的词库构建 map / link */
+        _vocab = { map: null, rec: null, link: null, at: 0 };
+        _articles.clear();
+        const v = await ensureVocab(false);
+        out.vocab = v.link;
+        if (!out.ok) {
+          out.error = out.vocabError || '没检测到墨阶本地服务，也未绑定存档目录';
+          out.cached = v.rec ? { count: v.rec.count, label: v.rec.label } : null;
+        }
+        return out;
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
     }
 
     case 'translateStatus': {

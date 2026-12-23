@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "InkLadder 墨阶 — 视频与文章生词量",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "识别哔哩哔哩 / YouTube 视频与网页文章的生词量：联动墨阶词库给出 L1–L4 / CEFR / 蓝思三套评级；字幕与正文逐词上色、点词查离线释义与在线翻译，支持 2.4 万条常用词组。",
   "browser_specific_settings": {
     "gecko": {

@@ -9,9 +9,15 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync } from 'node:fs'
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeZip, walkFiles } from './tools/zip.mjs';
+import { syncDict } from './tools/sync-dict.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)));
 const DIST = resolve(ROOT, 'dist');
+
+/* 打包前先把离线词典分片（web/dict → plugin/data/dict）同步进来：
+   扩展自己带词典，阅读模式点词查释义不再依赖墨阶本地服务（/dict/<letter>.json）。 */
+try { syncDict({ quiet: true }); }
+catch (e) { console.error('词典分片同步失败（点词释义将在没有本地服务时不可用）：' + ((e && e.message) || e)); }
 
 /* 打进包里的运行时文件/目录（其余都属开发件，不进包） */
 const INCLUDE = ['src', 'icons', 'data'];

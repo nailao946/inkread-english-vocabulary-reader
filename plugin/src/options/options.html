@@ -22,9 +22,9 @@
       <span class="dot"></span>
       <div class="banner-t">
         <b id="bannerTitle">正在检测…</b>
-        <span id="bannerDesc">读取墨阶词库中</span>
+        <span id="bannerDesc">读取墨阶词库与翻译配置中</span>
       </div>
-      <button class="btn" id="btnRefreshVocab">重新同步</button>
+      <button class="btn primary" id="btnSyncAll" title="一次同步：词库 vocab.json + 翻译接口配置 settings.json。已绑定存档目录时直接读目录（无需桌面版）；否则读正在运行的墨阶本地服务并把结果缓存在插件里">立即同步</button>
     </div>
 
     <div class="settings-layout">
@@ -74,14 +74,12 @@
 
       <div class="sub" data-for="auto manual">
         <div class="row">
-          <label>存档目录直连</label>
+          <label>存档目录（可离线 / 可写回）</label>
           <div class="row-c">
-            <button class="btn primary" id="btnUsePcDir" title="直接读墨阶 PC 端的同一个存档目录，无需再选文件夹">用墨阶的目录（推荐）</button>
-            <button class="btn" id="btnBindDir">手动绑定目录…</button>
-            <button class="btn" id="btnSyncDir" hidden>立即读取</button>
+            <button class="btn" id="btnBindDir" title="点一次选中墨阶的存档目录（默认 文档\InkLadder）。之后插件直接读该目录里的 vocab.json 与 settings.json，不打开桌面版也能用，标记也能写回">绑定存档目录…</button>
             <button class="btn" id="btnPushMarks" hidden>把标记写回词库</button>
             <button class="btn danger" id="btnUnbindDir" hidden>解除绑定</button>
-            <span class="hint" id="dirHint">Chrome / Edge 支持。绑定「文档\InkLadder」后，插件直接读该目录里的 <code>vocab.json</code>——<b>不必启动桌面版</b>。</span>
+            <span class="hint" id="dirHint">可选：Chrome / Edge 支持。绑定「文档\InkLadder」后，插件直接读该目录里的 <code>vocab.json</code> 与 <code>settings.json</code>——<b>不必启动桌面版</b>。不绑定也行：点最上面的「立即同步」会把墨阶当前的词库与翻译配置读进插件缓存。</span>
           </div>
         </div>
         <div class="row">
@@ -94,7 +92,7 @@
         <div class="kv" id="dirInfo"></div>
         <div class="note-box" id="dirNote">
           <b>一个位置，三端共用</b>：桌面版（WPF）、网页版（<code>start-server</code>）、本扩展都读写
-          <code>&lt;存档目录&gt;\vocab.json</code>。任一端改了词，另一端下次同步即生效——双向的。
+          <code>&lt;存档目录&gt;\vocab.json</code>（以及翻译接口配置 <code>settings.json</code>）。任一端改了词，另一端下次同步即生效——双向的。
         </div>
       </div>
 
@@ -278,8 +276,8 @@
         </div>
       </div>
       <div class="note-box">
-        阅读模式里的释义来自<b>墨阶自带离线词典</b>（本地服务的 <code>/dict/&lt;字母&gt;.json</code>），
-        不需要联网、也不需要额外安装词典；墨阶没运行时只着色、不显示释义。
+        阅读模式里的释义来自<b>扩展内置的离线词典</b>（ECDICT 分片，随扩展一起打包，<code>data/dict/</code>），
+        点词即查、不需要联网，也<b>不依赖墨阶桌面版 / 本地服务</b>。
       </div>
     </section>
 
@@ -403,7 +401,7 @@
     <section class="card settings-section" data-sec="translate">
       <div class="card-h">
         <h2>翻译接口</h2>
-        <p>给「点词 / 词组 / 整段」补中文。翻译请求由扩展后台<b>直连各翻译接口</b>，不依赖墨阶桌面版；绑定存档目录时会自动读一次桌面端 <code>settings.json</code> 里的接口配置（含 API Key），之后不开桌面版也能用。</p>
+        <p>给「点词 / 词组 / 整段」补中文。翻译请求由扩展后台<b>直连各翻译接口</b>，不依赖墨阶桌面版；接口配置（含 API Key）统一由页面最上面的<b>「立即同步」</b>一次性读入（会同时同步词库），之后不开桌面版也能用。</p>
       </div>
 
       <div class="sub">
@@ -416,10 +414,6 @@
 
         <div class="tr-pc" id="trPc">
           <div class="tr-pc-b" id="trPcBody">正在检查翻译接口配置…</div>
-          <div style="display:flex;flex-direction:column;gap:6px;flex:none">
-            <button class="btn primary" id="btnImportDirApi">从存档目录读取配置</button>
-            <button class="btn" id="btnImportApi">从墨阶本地服务导入</button>
-          </div>
         </div>
 
         <div class="row">

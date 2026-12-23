@@ -54,3 +54,6 @@ web/tools/_analyze_phrases*.py
 *.pdf
 !web/tests/samples/*.mobi
 !web/tests/samples/*.epub
+
+# ---------- 扩展内置词典分片（由 node plugin/tools/sync-dict.mjs 从 web/dict 生成） ----------
+plugin/data/dict/

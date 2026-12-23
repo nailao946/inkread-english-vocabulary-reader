@@ -173,15 +173,10 @@ const ART_LATE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 </script>
 </body></html>`;
 
-/* 阅读模式要查的离线释义（假墨阶服务的 /dict/<字母>.json）
-   注意：ECDICT 里多义项是用「字面量 \n」（反斜杠+n）分隔的，这里刻意照抄，
+/* 离线词典：v1.6.1 起随扩展一起打包（data/dict/<字母>.json，来自 web/dict 的 ECDICT 分片），
+   查词完全在扩展内部完成，假墨阶服务不再提供 /dict（用它就说明没走内置词典）。
+   注意：ECDICT 里多义项是用「字面量 \n」（反斜杠+n）分隔的，真实分片里 vocabulary 正是如此，
    用来验证内容脚本的换行渲染（escLines）确实把它变成了 <br>，而不是原样显示。 */
-const DICT = {
-  v: { vocabulary: { t: 'n. 词汇；词汇量\\n词汇表', p: 'vəˈkæbjələri' }, very: { t: 'adv. 很，非常', p: 'ˈveri' } },
-  l: { language: { t: 'n. 语言', p: 'ˈlæŋɡwɪdʒ' }, learn: { t: 'v. 学习', p: 'lɜːn' } },
-  i: { input: { t: 'n. 输入；投入', p: 'ˈɪnpʊt' } },
-  m: { memorisation: { t: 'n. 记忆，背诵', p: 'ˌmeməraɪˈzeɪʃn' } }
-};
 
 /* ================= 2. 假墨阶本地服务 ================= */
 const server = http.createServer((req, res) => {
@@ -209,9 +204,7 @@ const server = http.createServer((req, res) => {
     /* YouTube json3 字幕体：events[].segs[].utf8 */
     return json({ wireMagic: 'pb3', events: YT_TEXT.split('\n').map(l => ({ segs: [{ utf8: l }] })) });
   }
-  /* 离线词典分片（与墨阶桌面版 /dict/<字母>.json 同形状） */
-  let mDict = u.pathname.match(/^\/dict\/([a-z]+)\.json$/);
-  if (mDict) return json(DICT[mDict[1]] || {});
+  /* 离线词典不再由假服务提供：/dict 一律 404，点词查释义必须靠扩展内置的 data/dict */
   res.statusCode = 404; res.end('not found');
 });
 
@@ -642,7 +635,7 @@ try {
   check('阅读模式：弹出释义卡片', !!cardText, cardText);
   check('阅读模式：释义来自离线词典（中文释义）', /词汇/.test(cardText), cardText);
   check('阅读模式：卡片标注词库状态（生词本）', /生词本/.test(cardText), cardText);
-  check('阅读模式：卡片带音标', /vəˈkæbjələri|ˈv/.test(cardText), cardText);
+  check('阅读模式：卡片带音标（ECDICT 内置词典）', /v[əә]'?kæb|vəˈkæb/.test(cardText), cardText);
 
   /* 只看生词 / 退出 */
   await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
@@ -995,6 +988,12 @@ try {
     check('目录直连：解除绑定后句柄与 dirName 都清掉', cl.handle === null && cl.dirName === '', cleaned);
     const st2 = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'dirStatus'})))()`));
     check('目录直连：解除后报告未绑定', st2.ok === false && st2.bound === false, JSON.stringify(st2));
+
+    /* 顶部「立即同步」：未绑定目录但墨阶本地服务在线 → 一次读回词库（并尝试读翻译配置） */
+    const sy = JSON.parse(await page.eval(`(async () => JSON.stringify(await chrome.runtime.sendMessage({type:'syncAll'})))()`));
+    check('同步：未绑定目录时走墨阶本地服务，一次读回词库 + 报告翻译配置状态',
+      sy.ok === true && sy.via === 'local' && sy.count > 0 && sy.dir && sy.dir.bound === false && sy.config && sy.config.ok === false,
+      JSON.stringify({ ok: sy.ok, via: sy.via, n: sy.count, dir: sy.dir, cfg: sy.config }));
   }
 
   /* ---------- [11] 悬浮胶囊：默认右侧居中 + 可拖动 + 位置记忆 ---------- */

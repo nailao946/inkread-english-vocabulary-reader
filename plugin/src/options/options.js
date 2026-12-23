@@ -275,7 +275,7 @@ function bindRows() {
   });
 
   $('#btnTest').addEventListener('click', testConnection);
-  $('#btnRefreshVocab').addEventListener('click', () => refreshVocabInfo(true, true));
+  $('#btnSyncAll').addEventListener('click', syncAllNow);
 
   $('#uiBadge').addEventListener('change', async e => { await saveSettings({ ui: { badge: e.target.checked } }); broadcast(); });
   $('#autoAnalyze').addEventListener('change', async e => { await saveSettings({ subs: { autoAnalyze: e.target.checked } }); broadcast(); });
@@ -372,6 +372,44 @@ async function refreshVocabInfo(force, reSync) {
     <div class="k"><span>同步时间</span><b class="small">${fmt(rec.at)}</b></div>`;
 }
 
+/* ---------- 顶部「立即同步」：一次把 词库 + 翻译接口配置 都对齐 ----------
+   后台 syncAll：已绑定存档目录 → 读目录（vocab.json + settings.json，离线可用）；
+   没绑定但墨阶本地服务在线 → 从服务读并写入扩展缓存/storage（关掉桌面版后继续有效）。 */
+async function syncAllNow() {
+  const btn = $('#btnSyncAll');
+  if (btn) { btn.disabled = true; btn.textContent = '同步中…'; }
+  try {
+    let r = null;
+    try { r = await api.runtime.sendMessage({ type: 'syncAll' }); }
+    catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+    _pcInfo = null;
+    settings = await getSettings();
+    renderTranslate();
+    await refreshVocabInfo(false);
+    await renderDirState();
+    await renderDataInfo();
+    await renderPcDir();
+    await renderTranslatePc(true);
+    if (r && r.ok) {
+      const via = r.via === 'dir' ? '存档目录' : '墨阶本地服务';
+      let cfg = '';
+      if (r.config && r.config.ok) {
+        cfg = r.config.configured ? ' · 翻译配置已更新（' + (r.config.engine || 'auto') + '）' : ' · 已读翻译配置（还没填 Key）';
+      } else if (r.config && r.config.message) {
+        cfg = ' · 翻译配置未读取：' + r.config.message;
+      }
+      toast(`已同步 ${r.count} 个词（${via}）${cfg}`, 'ok');
+      /* 存档目录直连时顺手把本地标记补写回共享词库 */
+      if (r.via === 'dir' && settings.link.writeBack !== false) await doPushMarks(true);
+    } else {
+      const cached = r && r.cached ? `（继续使用缓存：${r.cached.count} 词）` : '';
+      toast('同步失败：' + ((r && r.error) || '没检测到墨阶，也未绑定存档目录') + cached, 'err');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '立即同步'; }
+  }
+}
+
 /* ---------- 文件导入 ---------- */
 function bindImport() {
   const drop = $('#drop'), file = $('#file');
@@ -409,50 +447,22 @@ async function importFile(f) {
    这样插件不再依赖「桌面版 / start-server 是否在运行」，且和桌面 / 网页读写同一个文件。 */
 
 function bindFs() {
-  /* 「用墨阶的目录」只依赖本地服务，与 FSA 支持无关 —— 所以在能力判断之前绑定 */
-  const usePc = $('#btnUsePcDir');
-  if (usePc) usePc.addEventListener('click', usePcDir);
   if (!dirSupported() || !canPickDir()) {
-    $('#dirHint').innerHTML = '当前浏览器不支持目录直连（Firefox 没有 File System Access）。'
-      + '请用「自动联动」连桌面版 / start-server，或「导入文件」。';
-    $('#btnBindDir').disabled = true;
-    $('#linkWriteBack').disabled = true;
+    const hint = $('#dirHint');
+    if (hint) hint.innerHTML = '当前浏览器不支持目录直连（Firefox 没有 File System Access）。'
+      + '请用「自动联动」连桌面版 / start-server（顶部「立即同步」），或「导入文件」。';
+    const bb = $('#btnBindDir'); if (bb) bb.disabled = true;
+    const wb = $('#linkWriteBack'); if (wb) wb.disabled = true;
     return;
   }
   $('#btnBindDir').addEventListener('click', bindDirNow);
-  $('#btnSyncDir').addEventListener('click', () => doDirSync(true));
-  $('#btnPushMarks').addEventListener('click', () => doPushMarks());
-  $('#btnUnbindDir').addEventListener('click', unbindDirNow);
+  const pushBtn = $('#btnPushMarks'); if (pushBtn) pushBtn.addEventListener('click', () => doPushMarks());
+  const unBtn = $('#btnUnbindDir'); if (unBtn) unBtn.addEventListener('click', unbindDirNow);
   const wb = $('#linkWriteBack');
   if (wb) wb.addEventListener('change', async e => {
     settings = await saveSettings({ link: { writeBack: e.target.checked } });
     toast(e.target.checked ? '标记会写回共享词库' : '已关闭写回（标记只留在插件本地）', 'ok');
   });
-}
-
-/** 「用墨阶的目录（推荐）」：直接读 PC 端**同一个**存档目录 —— 不用选文件夹、也无需 FSA 绑定。
- *  本质是切到「自动联动」，由后台经墨阶本地服务读 <存档目录>/vocab.json，
- *  这样插件与 PC 端永远共用同一份词库，天然就是「默认绑定目录 = PC 存储目录」。 */
-async function usePcDir() {
-  let r = _pcInfo;
-  if (!r) { try { r = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { r = null; } _pcInfo = r; }
-  if (!r || !r.ok) { toast('没探测到「墨阶」本地服务：请先启动墨阶，或手动绑定存档目录', 'err'); return; }
-  await forgetDir();
-  dirHandle = null;
-  settings = await saveSettings({ link: { mode: 'auto', dirName: '' } });
-  $$('input[name=linkmode]').forEach(x => { x.checked = x.value === 'auto'; });
-  syncSubVisibility();
-  await renderDirState();
-  await api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => { });
-  await refreshVocabInfo(true);
-  await renderDataInfo();
-  await renderTranslatePc(true);
-  const dir = r.storageDir || r.root || '（墨阶默认目录）';
-  const out = $('#impOut');
-  out.hidden = false; out.dataset.ok = '1';
-  out.innerHTML = `✓ 已连上墨阶的存档目录：<code>${esc(dir)}</code>，词库与翻译接口配置都会缓存在插件里，`
-    + '之后<b>不用一直开着桌面版</b>。';
-  toast('已使用墨阶的目录', 'ok');
 }
 
 /** 读 IndexedDB 里的句柄，刷新按钮显隐与状态行 */
@@ -463,18 +473,19 @@ async function renderDirState() {
   dirHandle = h;
 
   const bound = !!h;
-  $('#btnSyncDir').hidden = !bound;
-  $('#btnPushMarks').hidden = !bound;
-  $('#btnUnbindDir').hidden = !bound;
-  $('#btnBindDir').textContent = bound ? '重新绑定其他目录…' : '绑定存档目录…';
+  const pushBtn = $('#btnPushMarks'); if (pushBtn) pushBtn.hidden = !bound;
+  const unBtn = $('#btnUnbindDir'); if (unBtn) unBtn.hidden = !bound;
+  const bindBtn = $('#btnBindDir');
+  if (bindBtn) bindBtn.textContent = bound ? '重新绑定其他目录…' : '绑定存档目录…';
 
   let probe = null;
   try { probe = await api.runtime.sendMessage({ type: 'dirProbe' }); } catch (e) { probe = null; }
   const bridge = !probe ? '未知' : probe.offscreen ? (probe.ok ? '可用（离屏文档）' : '不可用') : '浏览器不支持';
 
   if (!bound) {
-    $('#dirHint').innerHTML = 'Chrome / Edge 支持。绑定「文档\\InkLadder」后，插件直接读该目录里的 '
-      + '<code>vocab.json</code> 与 <code>settings.json</code>（翻译接口配置）——<b>不必启动桌面版</b>。';
+    $('#dirHint').innerHTML = '可选：Chrome / Edge 支持。绑定「文档\\InkLadder」后，插件直接读该目录里的 '
+      + '<code>vocab.json</code> 与 <code>settings.json</code>（翻译接口配置）——<b>不必启动桌面版</b>。'
+      + '不绑定也行：点最上面的「立即同步」会把墨阶当前的词库与翻译配置读进插件缓存。';
     if (box) {
       box.innerHTML = `
         <div class="k"><span>存档目录</span><b class="small">未绑定（走本地服务 / 导入词表）</b></div>
@@ -491,14 +502,14 @@ async function renderDirState() {
   const pcLeaf = pcDir ? String(pcDir).replace(/[\\/]+$/, '').split(/[\\/]/).pop() : '';
   const sameDir = !!(pcLeaf && h && h.name && String(h.name).toLowerCase() === pcLeaf.toLowerCase());
   $('#dirHint').innerHTML = perm === 'granted'
-    ? '已直连该目录：无需桌面版即可读词库，标记也会写回。'
-    : `目录权限为「${perm}」，点「立即读取」重新授权（浏览器会弹一次确认）。`;
+    ? '已直连该目录：无需桌面版即可读词库与翻译配置，标记也会写回。'
+    : `目录权限为「${perm}」，点顶部「立即同步」重新授权（浏览器会弹一次确认）。`;
   if (box) {
     box.innerHTML = `
       <div class="k"><span>存档目录</span><b class="small">${esc(h.name)}</b></div>
       <div class="k"><span>与墨阶是否同一目录</span><b class="small">${sameDir
         ? '是 ✓（三端共用一份 vocab.json）'
-        : (pcDir ? '否 —— 墨阶用的是「' + esc(pcLeaf || pcDir) + '」，建议改用「用墨阶的目录」' : '无法判断（没连上墨阶）')}</b></div>
+        : (pcDir ? '否 —— 墨阶用的是「' + esc(pcLeaf || pcDir) + '」，建议重新绑定为墨阶的存档目录' : '无法判断（没连上墨阶）')}</b></div>
       <div class="k"><span>读写权限</span><b class="small">${perm === 'granted' ? '已授予（可写回）' : esc(perm || '未知')}</b></div>
       <div class="k"><span>后台读写通道</span><b class="small">${esc(bridge)}</b></div>
       <div class="k"><span>本地词标记</span><b>${markCount}</b></div>
@@ -506,7 +517,7 @@ async function renderDirState() {
   }
 }
 
-/** 选目录（必须由点击触发）→ 存句柄 → 读一次 → 把已有标记补写进去 */
+/** 选目录（必须由点击触发）→ 存句柄 → 授权 → 走一次完整同步（词库 + 翻译配置 + 标记写回） */
 async function bindDirNow() {
   const out = $('#impOut');
   try {
@@ -524,13 +535,9 @@ async function bindDirNow() {
     await setDir(dir);
     dirHandle = dir;
     settings = await saveSettings({ link: { dirName: dir.name } });
-    await renderDirState();
     await permRequest(dir, 'readwrite');
-    out.hidden = false;
-    out.removeAttribute('data-ok');
-    out.textContent = `已绑定「${dir.name}」，正在读取 vocab.json …`;
-    const got = await doDirSync(false, true);
-    if (got !== false) await doPushMarks(true);     /* 把之前在插件里标的词补进共享词库 */
+    await renderDirState();
+    await syncAllNow();                              /* 读 vocab.json + settings.json，并把标记补写回词库 */
     toast('已绑定存档目录：' + dir.name, 'ok');
   } catch (e) {
     if (e && e.name === 'AbortError') return;
@@ -550,31 +557,6 @@ async function unbindDirNow() {
   await api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => { });
   await refreshVocabInfo(true);
   toast('已解除目录绑定', 'ok');
-}
-
-/** 让后台从绑定的目录读一次 vocab.json */
-async function doDirSync(showToast, keepOut) {
-  const out = $('#impOut');
-  if (!keepOut) { out.hidden = false; out.removeAttribute('data-ok'); out.textContent = '正在读取存档目录…'; }
-  let r = null;
-  try { r = await api.runtime.sendMessage({ type: 'dirSync' }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
-  if (r && r.ok) {
-    const cfg = r.config && r.config.ok
-      ? '<br>已读取 <code>settings.json</code> 里的翻译接口配置' + (r.config.configured ? '（已有可用引擎）' : '（尚未填写 Key）')
-      : '';
-    if (!keepOut) { out.dataset.ok = '1'; out.innerHTML = `✓ 已从「${esc(r.name || '存档目录')}」读取 <b>${r.count}</b> 个词。${cfg}`; }
-    await refreshVocabInfo(false);
-    await renderDataInfo();
-    await renderTranslatePc(true);
-    if (showToast) toast(`已同步 ${r.count} 个词`, 'ok');
-    return true;
-  }
-  out.hidden = false;
-  out.dataset.ok = '0';
-  out.innerHTML = `读取存档目录失败：${esc((r && r.error) || '未知错误')}<br>`
-    + `提示：请选择墨阶的<b>存档目录</b>（默认 <code>文档\\InkLadder</code>，桌面版与网页版共用），其中应有 <code>vocab.json</code>。`;
-  if (showToast) toast('读取失败', 'err');
-  return false;
 }
 
 /** 把本地的词标记一次性推回共享 vocab.json */
@@ -711,11 +693,8 @@ function bindTranslate() {
   $('#phEnabled').addEventListener('change', e => save({ phrases: { enabled: e.target.checked } }, '词组库已' + (e.target.checked ? '开启' : '关闭')));
   $('#phUnderline').addEventListener('change', e => save({ phrases: { underline: e.target.checked } }));
   $('#trEngine').addEventListener('change', e => save({ api: { engine: e.target.value } }, '翻译引擎已切换'));
-  $('#btnImportApi').addEventListener('click', importApiFromPc);
-  const dirBtn = $('#btnImportDirApi');
-  if (dirBtn) dirBtn.addEventListener('click', importApiFromDir);
   $('#btnTrTest').addEventListener('click', testTranslate);
-  $('#btnOpenPcDir').addEventListener('click', openPcDir);
+  const openBtn = $('#btnOpenPcDir'); if (openBtn) openBtn.addEventListener('click', openPcDir);
 }
 
 function renderTranslate() {
@@ -760,75 +739,33 @@ function renderTrEngineHint() {
     + (cur === 'auto' ? '' : `　·　当前锁定：<b>${engineName(cur)}</b>`);
 }
 
-/* 翻译接口配置来源：优先读已绑定的存档目录 settings.json；也可在桌面版运行时从本地服务导入 */
+/* 翻译接口配置来源：统一由页面顶部「立即同步」读入（存档目录 settings.json 或墨阶本地服务），
+   这里只展示当前状态与读取时间——不再单独放按钮，设置页不再重复。 */
 async function renderTranslatePc(forceSettings) {
-  const box = $('#trPc'), body = $('#trPcBody'), btnPc = $('#btnImportApi'), btnDir = $('#btnImportDirApi');
-  if (forceSettings) settings = await getSettings();
-  if (!settings) settings = await getSettings();
+  const box = $('#trPc'), body = $('#trPcBody');
+  if (forceSettings || !settings) settings = await getSettings();
   const apiConf = settings.api || {};
   const conf = engineConfigured(apiConf);
   const configured = ENGINES.filter(id => conf[id]);
   const imported = !!apiConf.importedAt;
 
-  let dirBound = false;
-  try { const st = await api.runtime.sendMessage({ type: 'dirStatus' }); dirBound = !!(st && st.ok); } catch (e) { /* 忽略 */ }
-  if (btnDir) {
-    btnDir.disabled = !dirBound;
-    btnDir.title = dirBound ? '读取 <存档目录>/settings.json 里的翻译接口配置' : '先在上方「词库联动」绑定存档目录';
-  }
-
   let r = null;
   try { r = await api.runtime.sendMessage({ type: 'pcInfo' }); } catch (e) { r = null; }
   _pcInfo = r || null;
   const pcOk = !!(r && r.ok);
-  if (btnPc) btnPc.disabled = !pcOk || !r.hasApi;
-  box.dataset.ok = configured.length ? '1' : '0';
+  if (box) box.dataset.ok = configured.length ? '1' : '0';
 
   const cfgLine = configured.length
     ? `✓ 已配置引擎：<b>${configured.map(engineName).join(' / ')}</b>`
     : '尚未配置任何付费引擎（免费引擎 Google / MyMemory / 必应仍可直接用）';
   const impLine = imported
-    ? `上次读取桌面端配置：${esc(fmt(apiConf.importedAt))}`
-    : (dirBound ? '还没从存档目录读取过配置——点右侧「从存档目录读取配置」即可。' : '绑定存档目录后会自动读取桌面端 <code>settings.json</code> 的接口配置。');
+    ? `上次读取桌面端配置：${esc(fmt(apiConf.importedAt))}（要更新点页面顶部的「立即同步」）`
+    : '还没读取过桌面端配置——点页面顶部的<b>「立即同步」</b>，词库和翻译配置会一起读进来。';
   const pcLine = pcOk
     ? `墨阶本地服务在线：<code>${esc(r.base)}</code>，存档目录 <code>${esc(r.storageDir || r.root || '（默认）')}</code>`
     : '墨阶桌面版未运行（不影响翻译：配置已保存在插件里，请求由后台直连）。';
-  body.innerHTML = `${cfgLine}<br>${impLine}<br><span class="hint">${pcLine}</span>`;
+  if (body) body.innerHTML = `${cfgLine}<br>${impLine}<br><span class="hint">${pcLine}</span>`;
   renderTrEngineHint();
-}
-
-async function importApiFromDir() {
-  const btn = $('#btnImportDirApi');
-  if (btn) btn.disabled = true;
-  try {
-    const r = await api.runtime.sendMessage({ type: 'dirImportConfig' });
-    if (!r || !r.ok) { toast((r && (r.message || r.error)) || '读取失败', 'err'); return; }
-    settings = await getSettings();
-    renderTranslate();
-    await renderTranslatePc();
-    toast(r.configured ? '已从存档目录读取翻译接口配置' : '已读取配置，但里面还没有填写翻译 Key', 'ok');
-  } catch (e) {
-    toast('读取失败：' + String(e && e.message || e), 'err');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function importApiFromPc() {
-  const btn = $('#btnImportApi');
-  btn.disabled = true;
-  try {
-    const r = await api.runtime.sendMessage({ type: 'pcImportApi' });
-    if (!r || !r.ok) { toast((r && (r.message || r.error)) || '导入失败', 'err'); return; }
-    settings = await getSettings();
-    renderTranslate();
-    await renderTranslatePc();
-    toast('已导入墨阶的翻译接口配置', 'ok');
-  } catch (e) {
-    toast('导入失败：' + String(e && e.message || e), 'err');
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 /* 自定义 LibreTranslate 实例不在 manifest 的 host_permissions 里：测试前按需申请该域名权限

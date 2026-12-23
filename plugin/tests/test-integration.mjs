@@ -156,7 +156,7 @@ for (const rel of ['src/content/content.js', 'src/content/article.js']) {
   check('store 默认设置含目录直连字段', /dirName\s*:/.test(st) && /writeBack\s*:/.test(st));
 
   const opt = readFileSync(resolve(ROOT, 'src/options/options.js'), 'utf8');
-  check('设置页：可绑定/解绑/立即读取/写回', ['bindDirNow', 'unbindDirNow', 'doDirSync', 'doPushMarks'].every(f => new RegExp(f).test(opt)));
+  check('设置页：可绑定/解绑/立即同步/写回', ['bindDirNow', 'unbindDirNow', 'syncAllNow', 'doPushMarks'].every(f => new RegExp(f).test(opt)));
   check('设置页：多模式区块（data-for 支持空格分隔）', /split\(\/\\s\+\//.test(opt));
 
   /* 写回协议：mes/desktop/web 读的都是同一个数组结构 */
@@ -629,7 +629,10 @@ const ytInfo = {
   check('接线：设置页含作者 GitHub 与邮箱',
     /github\.com\/nailao946/.test(ohtml) && /hyperola8@gmail\.com/.test(ohtml));
   check('接线：设置页有字幕标记两项', /id="subsMark"/.test(ohtml) && /id="subsMarkStyle"/.test(ohtml));
-  check('接线：设置页有「用墨阶的目录」一键对齐', /id="btnUsePcDir"/.test(ohtml) && /usePcDir/.test(ojss));
+  check('接线：设置页顶部有统一「立即同步」按钮（一次同步词库+翻译配置）',
+    /id="btnSyncAll"/.test(ohtml) && /syncAllNow/.test(ojss) && /type: 'syncAll'/.test(ojss) && /case 'syncAll'/.test(sw));
+  check('接线：翻译区不再重复放「从存档目录读取 / 从本地服务导入」两个按钮',
+    !/id="btnImportDirApi"/.test(ohtml) && !/id="btnImportApi"/.test(ohtml) && !/id="btnUsePcDir"/.test(ohtml));
   check('接线：绑定目录时把选择器起点对齐墨阶目录', /startIn/.test(ojss) && /pickDir\('readwrite', startIn\)/.test(ojss));
   check('接线：目录状态显示「与墨阶是否同一目录」', /与墨阶是否同一目录/.test(ojss));
   check('接线：settings 广播带上 translate 与 phrases',
@@ -694,8 +697,17 @@ const ytInfo = {
   check('接线：SW 从存档目录 settings.json 导入翻译配置（绑定/同步时自动读）',
     /async function importConfigFromDir/.test(sw) && /dirImportConfig/.test(sw) &&
     /settings\\?\.json/.test(sw) && /importConfigFromDir\(\)/.test(sw));
-  check('接线：options 有「从存档目录读取配置」按钮并会申请自定义翻译实例权限',
-    /id="btnImportDirApi"/.test(ohtml) && /importApiFromDir/.test(ojss) && /ensureTranslateOriginPermission/.test(ojss));
+  check('接线：同步一次时后台会读 settings.json 里的翻译配置（存档目录 / 本地服务两条路）',
+    /async function importConfigFromDir/.test(sw) && /dirImportConfig/.test(sw) &&
+    /settings\\?\.json/.test(sw) && /importConfigFromDir\(\)/.test(sw) && /pcImportApiFromBase\(pc\.base\)/.test(sw));
+  check('接线：翻译区保留自定义实例权限申请，配置读取状态不再依赖单独按钮',
+    !/id="btnImportDirApi"/.test(ohtml) && /ensureTranslateOriginPermission/.test(ojss) && /立即同步/.test(ohtml));
+  check('接线：扩展内置离线词典（data/dict，不再依赖墨阶本地服务查词）',
+    /data\/dict\//.test(sw) && /loadBundledShard/.test(sw) && !/未检测到墨阶本地服务，无法查词/.test(sw));
+  check('接线：打包前自动同步词典分片（sync-dict → plugin/data/dict）',
+    /syncDict/.test(bin) && existsSync(resolve(ROOT, 'tools/sync-dict.mjs')) && /plugin\/data\/dict\//.test(readFileSync(resolve(ROOT, '..', '.gitignore'), 'utf8')));
+  check('接线：设置页说明阅读模式释义来自内置离线词典',
+    /内置的离线词典/.test(ohtml) && !/本地服务的 <code>\/dict\//.test(ohtml));
 }
 
 /* ================= 汇总 ================= */

@@ -2156,7 +2156,20 @@
   /* ---------- 页面上点词：释义卡片 + 标记 ---------- */
   let pageCard = null;        /* { word, st, rect } */
 
+  /* 点词容器在 Shadow DOM 里：document 捕获阶段拿到的 e.target 会被重定向成宿主 div，
+     必须看 composedPath 才能知道点击其实落在卡片 / 划线条 / 面板内部，不能当成“点空白”把卡片收起 */
+  function inOwnUi(e, node) {
+    if (!node) return false;
+    try {
+      const path = (e && e.composedPath && e.composedPath()) || [];
+      if (path.indexOf(node) >= 0) return true;
+    } catch (err) { /* 忽略 */ }
+    const t = e && e.target;
+    return !!(t && (t === node || (node.contains && node.contains(t))));
+  }
+
   function onPageClick(e) {
+    if (refs && (inOwnUi(e, refs.card) || inOwnUi(e, refs.selbar) || inOwnUi(e, refs.wrap))) return;
     const t = e.target;
     const span = (t && t.closest) ? t.closest('[data-irw="1"]') : null;
     if (!span) { if (!(t && t.closest && t.closest('.selbar'))) hidePageCard(); return; }

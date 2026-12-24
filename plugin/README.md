@@ -374,7 +374,7 @@ plugin/
 ├─ tests/
 │  ├─ test-core.mjs           核心单测（307 项，含共享词库合并/多行释义/锁定 + 字幕格式 + 词组匹配/区间 + 翻译引擎/完整义项/例句）
 │  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（353 项，不需要浏览器）
-│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底 + 单词完整义项/覆盖锁定/例句缓存/内联卡片，204 项）
+│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底 + 单词完整义项/覆盖锁定/例句缓存/内联卡片，206 项）
 └─ tools/
    ├─ make-freq.mjs           生成 data/freq-bands.json（words + counts）
    ├─ calibrate.mjs           客观难度 L1–L5 阈值校准
@@ -394,7 +394,7 @@ plugin/
 ```bash
 node plugin/tests/test-core.mjs                              # 307 项
 node plugin/tests/test-integration.mjs                       # 353 项
-node plugin/tests/e2e-browser.mjs --headless                 # 204 项（需要 Edge）
+node plugin/tests/e2e-browser.mjs --headless                 # 206 项（需要 Edge）
 node plugin/tools/check-syntax.mjs
 node plugin/tools/calibrate-rating.mjs                       # 评级公式自检
 node plugin/tools/make-freq.mjs                              # 优先用 tools/_cache/，缺失才联网

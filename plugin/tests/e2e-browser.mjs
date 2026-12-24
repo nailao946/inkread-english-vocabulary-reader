@@ -1045,6 +1045,47 @@ try {
   })()`));
   check('内联点词卡片：同样带「翻译 / AI 单词翻译 / 例句」按钮',
     pgTools.trans && pgTools.ai && pgTools.ex, JSON.stringify(pgTools));
+
+  /* 卡片在 Shadow DOM 里，document 捕获阶段不能把卡片内部点击误判成“点空白”把卡片 hidden 掉 */
+  const inlineCardSnap = () => page.eval(`(() => {
+    const h = document.getElementById('inkread-article-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    if (!c) return JSON.stringify({ visible: false });
+    const r = c.getBoundingClientRect();
+    return JSON.stringify({
+      visible: !c.hidden && r.width > 0 && r.height > 0,
+      text: c.innerText,
+      lines: c.querySelectorAll('.wp-trans-line').length,
+      engine: (c.querySelector('.wp-trans-hd span') || {}).textContent || ''
+    });
+  })()`);
+
+  await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="trans"]'); if (b) b.click(); return 1; })()`);
+  let pgTrans = {};
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    try { pgTrans = JSON.parse(await inlineCardSnap()); } catch (e) { pgTrans = {}; }
+    if (pgTrans.lines >= 2 && pgTrans.visible) break;
+  }
+  check('内联点词卡片：点「翻译」后卡片保持可见并显示完整义项（多行）',
+    !!(pgTrans.visible && pgTrans.lines >= 2 && /adj\. 词典的/.test(pgTrans.text || '') && /v\. 查阅/.test(pgTrans.text || '') && /有道词典全义/.test(pgTrans.engine || '')),
+    JSON.stringify(pgTrans).slice(0, 220));
+
+  /* 此时未导入大模型：点「AI 单词翻译」也必须给出明确提示且卡片保持可见（不能点了没反应/卡片消失）。
+     已导入模型的真实请求由下方 [10] 选项页里的 aiTranslateWord 用例覆盖 */
+  await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="ai-word"]'); if (b) b.click(); return 1; })()`);
+  let pgAi = {};
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    try { pgAi = JSON.parse(await inlineCardSnap()); } catch (e) { pgAi = {}; }
+    if (pgAi.visible && /还没有导入大模型/.test(pgAi.text || '')) break;
+  }
+  check('内联点词卡片：点「AI 单词翻译」后卡片保持可见并给出明确提示',
+    !!(pgAi.visible && /还没有导入大模型/.test(pgAi.text || '') && /AI 单词翻译/.test(pgAi.text || '')),
+    JSON.stringify(pgAi).slice(0, 220));
+
   await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
     const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
   let pgEx = null;
@@ -1053,10 +1094,13 @@ try {
     const raw = await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
       const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
       const box = c ? c.querySelector('.wp-examples') : null;
-      return box ? box.innerText : ''; })()`);
-    if (/Keep a vocabulary notebook\./.test(raw)) { pgEx = raw; break; }
+      return JSON.stringify({ visible: !!(c && !c.hidden), text: box ? box.innerText : '' }); })()`);
+    let parsed = {};
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = {}; }
+    if (parsed.visible && /Keep a vocabulary notebook\./.test(parsed.text || '')) { pgEx = parsed; break; }
   }
-  check('内联点词卡片：点「例句」展开双语常见例句', !!pgEx && /准备一个词汇笔记本。/.test(pgEx), String(pgEx).slice(0, 120));
+  check('内联点词卡片：点「例句」后卡片保持可见并展开双语常见例句',
+    !!(pgEx && pgEx.visible && /准备一个词汇笔记本。/.test(pgEx.text || '')), String(pgEx && pgEx.text).slice(0, 120));
   await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
     const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
   await sleep(200);

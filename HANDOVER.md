@@ -158,10 +158,11 @@ InkLadder.exe
    设置页卡片交互（2026-09-30 用户要求）：徽标三态（未配置灰 / 已配置灰 / 测试通过绿 / 测试未通过红，
    状态存在 `s.api.<name>._testOk`，保存配置时失效）；已配置卡片自动展开但用户手动收起过
    （`_collapsed`）就不再自动展开；密码框有「显示/隐藏」切换（`.pw-box` + `data-pw-eye`）。
-2. **磁盘存档 `GET/POST /__store/{ping,read,write,list,open}`**
+2. **磁盘存档 `GET/POST /__store/{ping,read,write,delete,list,open}`**
    - `root` 参数为空 → 默认「我的文档\InkLadder」；相对路径禁止 `..`、盘符。
    - 前端 `filestore.js` 通过**挂钩**实现自动存档：包装 `IR.settings.save`、`IR.vocab.mark/removeWord/bulkMark/bulkRemove`、
-     `IR.bookStore.put`。新增写库入口时务必也走这几个函数，否则不会被存档。
+     `IR.bookStore.put` 与 `IR.bookStore.remove`（删除书时同步删 `books/<id>.json`，否则重启 `restore` 会把书读回来）。
+     新增写库入口时务必也走这几个函数，否则不会被存档。
 3. **WebView2 必须显式初始化**——`CreationProperties` 的隐式初始化在部分运行时（Edge 154 + SDK 1.0.2792.45）
    不会触发，表现为「白窗、无报错」。桌面壳一律用 `EnsureCoreWebView2Async` 并记录异常。
 4. **桌面端口固定（17890）**——源（origin）稳定，localStorage / IndexedDB 才能跨重启保留。

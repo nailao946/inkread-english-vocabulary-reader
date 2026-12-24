@@ -295,6 +295,20 @@ check('可选图标列表含"无图标"项', R.GROUP_ICONS[0] === '' && R.GROUP_
   check('再点同一词不再重复入库', IR.vocabStore._puts === puts1, 'puts=' + (IR.vocabStore._puts - puts1));
   const r2 = await R._translateWord('running');
   check('_translateWord 命中词表', r2.engine === '词表' && r2.text.indexOf('跑') >= 0, JSON.stringify(r2));
+  const r2f = await R._translateWord('running', { fresh: true });
+  check('_translateWord fresh=true 跳过词表重新调用翻译', r2f.engine === '测试引擎' && transCalls === 2, JSON.stringify(r2f) + ' transCalls=' + transCalls);
+
+  /* 追加新释义：保留旧释义；同一意思不重复加 */
+  await IR.vocab.mark('dumb', 'Dumb', 'learning', 'a. 哑的, 不说话的, 无声音的 [医] 哑的');
+  const merged1 = await IR.vocab.addMeaning('dumb', '愚蠢的');
+  const dm1 = IR.vocab.cache.find(e => e.word === 'dumb');
+  check('addMeaning 保留旧释义并追加新意思',
+    merged1 === 'a. 哑的, 不说话的, 无声音的 [医] 哑的；愚蠢的' && dm1 && dm1.meaning.indexOf('哑的') >= 0 && dm1.meaning.indexOf('愚蠢的') >= 0, merged1);
+  const putsBefore = IR.vocabStore._puts || 0;
+  await IR.vocab.addMeaning('dumb', '愚蠢的');
+  const dm2 = IR.vocab.cache.find(e => e.word === 'dumb');
+  check('addMeaning 同一意思不重复追加',
+    (IR.vocabStore._puts || 0) === putsBefore && dm2 && dm2.meaning === merged1, dm2 && dm2.meaning);
 
   /* 标记为在学：释义保留 */
   await IR.vocab.mark('run', 'running', 'learning');

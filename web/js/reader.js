@@ -1815,10 +1815,30 @@ IR.reader = {
         box.hidden = false;
         box.innerHTML = '<span class="wp-trans-note">翻译中…</span>';
         try {
-          const r = await this._translateWord(isPhrase ? key : word);
-          box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + IR.escLines(r.text);
+          /* 手动点「翻译」时强制重新请求翻译平台，不直接返回词表里已有的旧释义 */
+          const r = await this._translateWord(isPhrase ? key : word, { fresh: true });
+          this._renderTransResult(popup, r, isPhrase);
           this._persistMeaning(popup, r.text);          /* 译文回存词表，下次点词不再消耗接口 */
         } catch (err) { box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`; }
+        return;
+      }
+      if (action === 'add-sense') {
+        const sense = op.dataset.sense || '';
+        const merged = await IR.vocab.addMeaning(key, sense, display);
+        if (!merged) return;
+        popup.dataset.m = merged;
+        popup.dataset.userMerged = '1';
+        const meanEl = IR.$('[data-res]', popup);
+        if (meanEl) meanEl.innerHTML = IR.escLines(merged);
+        IR.$$('.wp-trans-sense[data-sense]', popup).forEach(btn => {
+          if (!this._meaningIsNew(merged, btn.dataset.sense || '')) {
+            btn.disabled = true;
+            btn.classList.add('added');
+            btn.innerHTML = IR.esc(btn.dataset.sense || '') + '<i>✓ 已加入</i>';
+            btn.title = '已并入词库';
+          }
+        });
+        IR.toast('已并入词库：' + sense, 'ok');
         return;
       }
       if (action === 'new' || action === 'learning' || action === 'known') {
@@ -1886,7 +1906,7 @@ IR.reader = {
         if (popup.hidden) return;                       // 弹窗已关闭，放弃更新
         if (res) {
           if (phonEl && res.phonetic) phonEl.textContent = '/' + res.phonetic + '/';
-          if (meanEl) {
+          if (meanEl && !popup.dataset.userMerged) {
             let html = '';
             if (res.pos) html += '<span class="pos">' + IR.esc(res.pos) + '</span>';
             html += IR.escLines(res.meaning);
@@ -1961,15 +1981,47 @@ IR.reader = {
     if (key && IR.vocab.fillMeaning) IR.vocab.fillMeaning(key, t);
   },
 
-  /* 在线翻译（内存缓存 300 条，超限整体清空）；词表里已有中文的词直接用，不消耗接口 */
+  /* 判断新释义是否尚未收录（忽略空格与常见标点差异） */
+  _meaningIsNew(existing, sense) {
+    const norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const a = norm(existing), b = norm(sense);
+    if (!b) return false;
+    if (!a) return true;
+    return !a.includes(b);
+  },
+
+  /* 渲染单词「翻译」结果：新释义可点击并入词库，已有释义显示为普通文本 */
+  _renderTransResult(popup, r, isPhrase) {
+    const box = IR.$('[data-trans]', popup);
+    if (!box) return;
+    const text = String(r.text || '').trim();
+    const lines = text.split(/\r?\n+/).map(s => s.trim()).filter(Boolean);
+    const isWord = popup.dataset.mode === 'word' && !isPhrase;
+    const key = popup.dataset.k;
+    const entry = isWord && IR.vocab.cache ? IR.vocab.cache.find(e => e.word === key) : null;
+    const cur = isWord ? ((entry && entry.meaning) || popup.dataset.m || '') : '';
+    let hasNew = false;
+    const body = (lines.length ? lines : [text]).map(line => {
+      if (!isWord) return IR.esc(line);
+      if (!this._meaningIsNew(cur, line)) return `<span class="wp-trans-has">${IR.esc(line)}</span>`;
+      hasNew = true;
+      return `<button type="button" class="wp-trans-sense" data-op="add-sense" data-sense="${IR.esc(line)}" title="点击把这个意思并入词库">${IR.esc(line)}<i>＋</i></button>`;
+    }).join('<br>');
+    box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + body +
+      (isWord ? `<div class="wp-trans-hint">${hasNew ? '点击释义可并入词库，保留原有释义' : '该释义已在词库中'}</div>` : '');
+  },
+
+  /* 在线翻译（内存缓存 300 条，超限整体清空）；词表里已有中文的词直接用，不消耗接口。
+     opts.fresh=true 用于手动点「翻译」：跳过节流词表与缓存，强制重新请求翻译平台 */
   _transCache: new Map(),
-  async _translateWord(word) {
+  async _translateWord(word, opts) {
     const k = (word || '').toLowerCase();
+    const fresh = !!(opts && opts.fresh);
     /* 词组优先：多词短语（tear down / in spite of）直接用离线词组库，不消耗翻译接口 */
     const pm = (IR.phrases && typeof IR.phrases.get === 'function') ? IR.phrases.get(k) : '';
     if (pm) return { engine: '词组库', text: pm };
     /* 再查词表（含词形还原：running → run），已有释义就不再调翻译接口；词表优先于缓存，保证改词表后即时生效 */
-    if (IR.vocab.cache) {
+    if (!fresh && IR.vocab.cache) {
       for (const c of IR.lemmas(k)) {
         const e = IR.vocab.cache.find(x => x.word === c);
         if (e && e.meaning && e.meaning.trim()) {
@@ -1980,11 +2032,13 @@ IR.reader = {
         }
       }
     }
-    const hit = this._transCache.get(k);
+    const hit = !fresh && this._transCache.get(k);
     if (hit) return hit;
     const r = await IR.translate.run(word);
-    if (this._transCache.size > 300) this._transCache.clear();
-    this._transCache.set(k, r);
+    if (!fresh) {
+      if (this._transCache.size > 300) this._transCache.clear();
+      this._transCache.set(k, r);
+    }
     return r;
   },
   async _autoTranslate(popup, word, query) {

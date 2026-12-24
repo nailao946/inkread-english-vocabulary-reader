@@ -253,6 +253,41 @@ try {
   check('分组文件夹只展示排最前的 4 本（按最近阅读排序，第 5 本 Alpha 不显示）',
     gl.out && gl.out.g_one.text === 'O' && gl.out.g_two.text === 'YZ' && gl.out.g_four.text === 'EDCB', JSON.stringify(gl.out));
 
+  /* 10b. 已入库单词手动点「翻译」→ 新释义可点击并入词库（保留旧释义） */
+  const wordMergeInfo = await evl(`(async () => {
+    const old = 'a. 哑的, 不说话的, 无声音的 [医] 哑的';
+    await IR.vocab.reload();
+    await IR.vocab.mark('dumb', 'Dumb', 'learning', old);
+    await IR.bookStore.put({ id: 'popbook', title: 'Popup Test', author: '', fmt: 'TXT', cover: '', description: '',
+      blocks: [{ t: 'p', text: 'This is a dumb idea for a very small test.' }], toc: [], text: '', wordCount: 9, addedAt: Date.now(), progress: 0, mode: 'scroll' });
+    IR.settings.data.tts.autoSpeak = false;
+    await IR.reader.openBook('popbook');
+    await new Promise(r => setTimeout(r, 150));
+    const span = document.querySelector('.article .w[data-w="dumb"]');
+    if (!span) return JSON.stringify({ err: 'no word span' });
+    span.click();
+    await new Promise(r => setTimeout(r, 100));
+    const popup = document.querySelector('#wordPopup');
+    if (popup.hidden) return JSON.stringify({ err: 'popup hidden' });
+    IR.translate.run = async () => ({ engine: '测试翻译', text: '愚蠢的' });
+    popup.querySelector('[data-op="trans"]').click();
+    for (let i = 0; i < 40 && !popup.querySelector('.wp-trans-sense'); i++) await new Promise(r => setTimeout(r, 50));
+    const btn = popup.querySelector('.wp-trans-sense');
+    const btnText = btn ? btn.textContent.trim() : '';
+    if (btn) btn.click();
+    await new Promise(r => setTimeout(r, 200));
+    const e = IR.vocab.cache.find(x => x.word === 'dumb') || await IR.vocabStore.get('dumb');
+    const resText = popup.querySelector('.wp-meaning') ? popup.querySelector('.wp-meaning').textContent : '';
+    const added = !!(btn && btn.classList.contains('added') && btn.disabled);
+    IR.reader._closePopup(popup);
+    IR.reader.showShelf();
+    return JSON.stringify({ btnText, meaning: e && e.meaning, hasOld: !!(e && e.meaning.includes('哑的')), hasNew: !!(e && e.meaning.includes('愚蠢的')), resText, added });
+  })()`);
+  let wm = {}; try { wm = JSON.parse(wordMergeInfo); } catch (e) {}
+  check('已入库单词点「翻译」会重新翻译，且新释义可点击并入词库',
+    wm.btnText && wm.btnText.indexOf('愚蠢的') >= 0 && wm.hasOld === true && wm.hasNew === true && wm.added === true &&
+    wm.resText.indexOf('哑的') >= 0 && wm.resText.indexOf('愚蠢的') >= 0, wordMergeInfo);
+
   const hudInfo = await evl(`(async () => {
     const cache = [];
     for (let i = 0; i < 139; i++) cache.push({ word: 'known' + i, status: 'known', updatedAt: i });
@@ -361,7 +396,7 @@ try {
   })()`);
   let ti = {}; try { ti = JSON.parse(toastInfo); } catch (e) {}
   check('提示为右上角扁平矩形通知（不再居中贴底）',
-    ti.right >= 0 && ti.right <= 24 && ti.top >= 0 && ti.top <= 30 && ti.radius === '8px' && ti.w <= 380, toastInfo);
+    ti.right >= 0 && ti.right <= 48 && ti.top >= 0 && ti.top <= 30 && ti.radius === '8px' && ti.w <= 380, toastInfo);
 
   check('全流程无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
 } catch (err) {

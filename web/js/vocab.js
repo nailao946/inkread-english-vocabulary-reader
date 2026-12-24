@@ -48,6 +48,19 @@ IR.vocab = {
     await this.mark(word, old.display, old.status, m);
   },
 
+  /* 追加新释义：保留原有释义，用「；」并入新意思（同一意思不重复追加） */
+  async addMeaning(word, meaning, display) {
+    const sense = String(meaning || '').trim();
+    if (!sense) return null;
+    const old = await IR.vocabStore.get(word);
+    const cur = old && old.meaning ? String(old.meaning).trim() : '';
+    const parts = cur ? cur.split(/\s*[；;\n]+\s*/).map(s => s.trim()).filter(Boolean) : [];
+    if (parts.includes(sense)) return cur;
+    const merged = cur ? cur + '；' + sense : sense;
+    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', merged);
+    return merged;
+  },
+
   /* 批量标记（M2）：一次事务写入 + 重建 statusMap */
   async bulkMark(words, status) {
     const now = Date.now();

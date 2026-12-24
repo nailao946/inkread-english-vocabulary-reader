@@ -246,7 +246,7 @@ python web/tools/serve.py 8642          # 或双击 web/start-server.bat
 # 桌面版
 dotnet build wpf/InkLadder.slnx -c Release
 wpf/bin/Release/net8.0-windows/InkLadder.exe
-dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true   # 单文件发布
+dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true   # 自包含单文件发布
 
 # 无 GUI 冒烟测试内置服务（复用 LocalServer.cs）
 cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web" "port.txt"

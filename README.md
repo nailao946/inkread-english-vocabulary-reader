@@ -154,7 +154,7 @@ READ/
   同一服务还提供 `/__proxy` 转发端点，桌面版可直接使用官方翻译接口。
 - **要编译**：VS 2022 打开 `wpf/InkLadder.slnx`（17.10+）或 `InkLadder.sln`（老版本），F5 运行；
   或命令行 `dotnet build wpf/InkLadder.slnx -c Release`。
-  发布单文件：`dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true`。
+  发布自包含单文件：`dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true`。
 - **开发时想改前端即时生效**：设环境变量 `INKLADDER_WEB_DIR` 指向 `web` 目录（仍兼容旧 `INKREAD_WEB_DIR`），桌面壳会优先用磁盘文件。
 - 词库/生词数据存 `%LOCALAPPDATA%\InkLadder\WebView2`（首次启动自动从旧 `InkRead` 目录迁移），升级不丢。
 - **启动日志**（排查白屏等问题）：exe 同级 `InkLadder.log`（不可写时退回 `%LOCALAPPDATA%\InkLadder\inkladder-desktop.log`），

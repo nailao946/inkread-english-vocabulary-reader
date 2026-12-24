@@ -168,8 +168,8 @@ READ/
   embedded HTTP server on `127.0.0.1` serves them to WebView2 (giving standard behaviour for service
   workers, IndexedDB, the PDF worker and TTS) and also exposes `/__proxy` for translation APIs.
 - **Building**: open `wpf/InkLadder.slnx` in VS 2022 (17.10+) or run
-  `dotnet build wpf/InkLadder.slnx -c Release`; publish a single file with
-  `dotnet publish wpf/InkLadder.slnx -c Release -p:PublishSingleFile=true`.
+  `dotnet build wpf/InkLadder.slnx -c Release`; publish a self-contained single file with
+  `dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true`.
 - **Live front-end editing**: set the `INKLADDER_WEB_DIR` environment variable to the `web` folder (the legacy `INKREAD_WEB_DIR` still works) and the shell will prefer the files on disk.
 - Vocabulary/book data lives in `%LOCALAPPDATA%\InkLadder\WebView2` (auto-migrated from the old `InkRead` folder) and survives upgrades.
 - **Startup log** (for blank-window issues): `InkLadder.log` next to the exe, falling back to

@@ -48,17 +48,56 @@ IR.vocab = {
     await this.mark(word, old.display, old.status, m);
   },
 
-  /* 追加新释义：保留原有释义，用「；」并入新意思（同一意思不重复追加） */
+  /* 把释义统一拆成行：支持真实换行、字面量 \n 以及旧版用「；」拼接的释义 */
+  meaningLines(meaning) {
+    return String(meaning || '')
+      .replace(/\\r\\n|\\n|\\r/g, '\n')
+      .split(/\r?\n|；/)
+      .map(s => s.trim())
+      .filter(Boolean);
+  },
+
+  /* 合并两段释义：按行去重，前面的优先，多行用换行拼接（保留原有格式，新释义单独一行） */
+  mergeMeanings(primary, secondary) {
+    const out = [], norms = [];
+    const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const covered = k => {
+      if (!k) return true;
+      if (norms.some(n => n === k || n.includes(k))) return true;
+      /* 旧版把多行词典释义压成一行时，可由已收录的几行拼出来 → 也视为重复 */
+      if (norms.length > 1 && norms.join('').includes(k)) return true;
+      return false;
+    };
+    const add = text => {
+      for (const line of this.meaningLines(text)) {
+        const k = norm(line);
+        if (covered(k)) continue;
+        out.push(line); norms.push(k);
+      }
+    };
+    add(primary); add(secondary);
+    return out.join('\n');
+  },
+
+  /* 直接写入完整释义（保留原状态/来源；内容没变不重复写库） */
+  async setMeaning(word, meaning, display) {
+    const m = String(meaning || '').trim();
+    if (!m) return null;
+    const old = await IR.vocabStore.get(word);
+    if (old && String(old.meaning || '').trim() === m) return m;
+    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', m);
+    return m;
+  },
+
+  /* 追加新释义：保留原有释义，新意思单独一行并入（同一意思不重复追加） */
   async addMeaning(word, meaning, display) {
     const sense = String(meaning || '').trim();
     if (!sense) return null;
     const old = await IR.vocabStore.get(word);
     const cur = old && old.meaning ? String(old.meaning).trim() : '';
-    const parts = cur ? cur.split(/\s*[；;\n]+\s*/).map(s => s.trim()).filter(Boolean) : [];
-    if (parts.includes(sense)) return cur;
-    const merged = cur ? cur + '；' + sense : sense;
-    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', merged);
-    return merged;
+    const merged = this.mergeMeanings(cur, sense);
+    if (merged === cur) return cur;
+    return this.setMeaning(word, merged, display);
   },
 
   /* 批量标记（M2）：一次事务写入 + 重建 statusMap */
@@ -224,7 +263,7 @@ IR.vocab = {
       row.innerHTML = `
         <span class="v-chk"><input type="checkbox" data-check ${st.selected.has(e.word) ? 'checked' : ''}></span>
         <span class="v-word">${IR.esc(e.display || e.word)}</span>
-        <span class="v-meaning" title="${IR.escLines(e.meaning || '')}">${IR.escLines(e.meaning || '—')}</span>
+        <span class="v-meaning" title="${IR.esc(String(e.meaning || '').replace(/\\r\\n|\\n|\\r/g, ' ').replace(/\r?\n/g, ' '))}">${IR.escLines(e.meaning || '—')}</span>
         <span class="chip st-${e.status}">${this.statusText[e.status] || e.status}</span>
         <span class="v-src">${IR.esc(e.source || '')}</span>
         <span class="v-ops">

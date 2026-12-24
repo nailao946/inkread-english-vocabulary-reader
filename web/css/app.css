@@ -483,7 +483,7 @@ input[type="range"] { accent-color: var(--accent); }
 .vrow.vhead { background: var(--bg-hover); color: var(--text-3); font-size: .78rem; }
 .vrow:nth-child(even):not(.vhead) { background: color-mix(in srgb, var(--bg-hover) 40%, transparent); }
 .v-word { font-family: Georgia, serif; font-weight: 500; font-size: .95rem; color: var(--text); }
-.v-meaning { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-meaning { color: var(--text-2); line-height: 1.45; overflow-wrap: anywhere; }
 .v-src { color: var(--text-3); font-size: .78rem; }
 .v-ops { display: flex; gap: .3rem; }
 .v-ops .btn { padding: .18rem .5rem; font-size: .76rem; }

@@ -298,17 +298,24 @@ check('可选图标列表含"无图标"项', R.GROUP_ICONS[0] === '' && R.GROUP_
   const r2f = await R._translateWord('running', { fresh: true });
   check('_translateWord fresh=true 跳过词表重新调用翻译', r2f.engine === '测试引擎' && transCalls === 2, JSON.stringify(r2f) + ' transCalls=' + transCalls);
 
-  /* 追加新释义：保留旧释义；同一意思不重复加 */
-  await IR.vocab.mark('dumb', 'Dumb', 'learning', 'a. 哑的, 不说话的, 无声音的 [医] 哑的');
+  /* 追加新释义：保留旧释义；同一意思不重复加；新释义单独一行 */
+  await IR.vocab.mark('dumb', 'Dumb', 'learning', 'a. 哑的, 不说话的, 无声音的\n[医] 哑的');
   const merged1 = await IR.vocab.addMeaning('dumb', '愚蠢的');
   const dm1 = IR.vocab.cache.find(e => e.word === 'dumb');
-  check('addMeaning 保留旧释义并追加新意思',
-    merged1 === 'a. 哑的, 不说话的, 无声音的 [医] 哑的；愚蠢的' && dm1 && dm1.meaning.indexOf('哑的') >= 0 && dm1.meaning.indexOf('愚蠢的') >= 0, merged1);
+  check('addMeaning 保留旧释义并追加新意思（单独一行）',
+    merged1 === 'a. 哑的, 不说话的, 无声音的\n[医] 哑的\n愚蠢的' && dm1 && dm1.meaning.indexOf('哑的') >= 0 && dm1.meaning.indexOf('\n愚蠢的') >= 0, merged1);
   const putsBefore = IR.vocabStore._puts || 0;
   await IR.vocab.addMeaning('dumb', '愚蠢的');
   const dm2 = IR.vocab.cache.find(e => e.word === 'dumb');
   check('addMeaning 同一意思不重复追加',
     (IR.vocabStore._puts || 0) === putsBefore && dm2 && dm2.meaning === merged1, dm2 && dm2.meaning);
+
+  /* 词典释义 + 已有翻译释义合并：词典在前、翻译在后，不丢任何一边 */
+  const mm = IR.vocab.mergeMeanings('a. 哑的, 不说话的, 无声音的\n[医] 哑的', '愚蠢的');
+  check('mergeMeanings 保留词典两行并把已有翻译加在最后',
+    mm === 'a. 哑的, 不说话的, 无声音的\n[医] 哑的\n愚蠢的', JSON.stringify(mm));
+  const mmDup = IR.vocab.mergeMeanings(mm, 'a. 哑的, 不说话的, 无声音的\n[医] 哑的\n愚蠢的');
+  check('mergeMeanings 重复内容按行去重', mmDup === mm, JSON.stringify(mmDup));
 
   /* 标记为在学：释义保留 */
   await IR.vocab.mark('run', 'running', 'learning');

@@ -305,13 +305,25 @@ try {
     popup.dispatchEvent(new MouseEvent('mouseleave'));
     await new Promise(r => setTimeout(r, 1700));
     const autoClosed = popup.hidden;
+
+    /* 再次点开同一词：词表和弹窗都要同时显示词典释义 + 并入的翻译释义 */
+    span.click();
+    await new Promise(r => setTimeout(r, 250));
+    const reopened = document.querySelector('#wordPopup');
+    const reopenText = reopened.querySelector('.wp-meaning') ? reopened.querySelector('.wp-meaning').textContent : '';
+    const e2 = IR.vocab.cache.find(x => x.word === 'dumb') || await IR.vocabStore.get('dumb');
+    const storedAfterReopen = e2 ? e2.meaning : '';
+    IR.reader._closePopup(reopened);
     IR.reader.showShelf();
-    return JSON.stringify({ btnText, meaning: e && e.meaning, hasOld: !!(e && e.meaning.includes('哑的')), hasNew: !!(e && e.meaning.includes('愚蠢的')), resText, added, posLeft, posRight, posBottom, vw, vh, autoClosed });
+    return JSON.stringify({ btnText, meaning: e && e.meaning, hasOld: !!(e && e.meaning.includes('哑的')), hasNew: !!(e && e.meaning.includes('愚蠢的')), resText, added, posLeft, posRight, posBottom, vw, vh, autoClosed, reopenText, storedAfterReopen });
   })()`);
   let wm = {}; try { wm = JSON.parse(wordMergeInfo); } catch (e) {}
   check('已入库单词点「翻译」会重新翻译，且新释义可点击并入词库',
     wm.btnText && wm.btnText.indexOf('愚蠢的') >= 0 && wm.hasOld === true && wm.hasNew === true && wm.added === true &&
     wm.resText.indexOf('哑的') >= 0 && wm.resText.indexOf('愚蠢的') >= 0, wordMergeInfo);
+  check('再次点开同一词与词库都同时保留原词典释义和新并入的翻译释义',
+    wm.storedAfterReopen.indexOf('哑的') >= 0 && wm.storedAfterReopen.indexOf('愚蠢的') >= 0 &&
+    wm.reopenText.indexOf('哑的') >= 0 && wm.reopenText.indexOf('愚蠢的') >= 0, JSON.stringify({ reopenText: wm.reopenText, storedAfterReopen: wm.storedAfterReopen }));
   check('单词弹窗避让：靠左向右弹、靠右向左弹、靠下往上弹且不出视口',
     wm.posLeft && wm.posLeft.l >= 8 && wm.posLeft.l <= 16 &&
     wm.posRight && wm.posRight.r <= wm.vw - 8 && wm.posRight.r >= wm.vw - 16 &&

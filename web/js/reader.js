@@ -1822,7 +1822,7 @@ IR.reader = {
           /* 手动点「翻译」时强制重新请求翻译平台，不直接返回词表里已有的旧释义 */
           const r = await this._translateWord(isPhrase ? key : word, { fresh: true });
           this._renderTransResult(popup, r, isPhrase);
-          this._persistMeaning(popup, r.text);          /* 译文回存词表，下次点词不再消耗接口 */
+          /* 手动翻译结果不自动写入词库：等用户点释义后再并入，避免没点也悄悄覆盖/合并 */
         } catch (err) {
           box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
           this._placePopup(popup, popup._anchor);
@@ -1831,21 +1831,34 @@ IR.reader = {
       }
       if (action === 'add-sense') {
         const sense = op.dataset.sense || '';
-        const merged = await IR.vocab.addMeaning(key, sense, display);
+        if (!sense) return;
+        /* 以弹窗当前展示的合并释义为基准（含离线词典释义），把新意思单独一行并入 */
+        const base = popup.dataset.m || '';
+        const merged = IR.vocab.mergeMeanings ? IR.vocab.mergeMeanings(base, sense) : (base ? base + '\n' + sense : sense);
         if (!merged) return;
         popup.dataset.m = merged;
         popup.dataset.userMerged = '1';
         const meanEl = IR.$('[data-res]', popup);
         if (meanEl) meanEl.innerHTML = IR.escLines(merged);
-        IR.$$('.wp-trans-sense[data-sense]', popup).forEach(btn => {
-          if (!this._meaningIsNew(merged, btn.dataset.sense || '')) {
+        const markAdded = cur => IR.$$('.wp-trans-sense[data-sense]', popup).forEach(btn => {
+          if (!this._meaningIsNew(cur, btn.dataset.sense || '')) {
             btn.disabled = true;
             btn.classList.add('added');
             btn.innerHTML = IR.esc(btn.dataset.sense || '') + '<i>✓ 已加入</i>';
             btn.title = '已并入词库';
           }
         });
+        markAdded(merged);
         this._placePopup(popup, popup._anchor);
+        await IR.vocab.setMeaning(key, merged, display);
+        /* 等待写库期间离线词典可能刚返回并合并了更多释义 → 以最新展示为准再落一次库 */
+        const latest = popup.dataset.m || merged;
+        if (latest !== merged) {
+          await IR.vocab.setMeaning(key, latest, display);
+          if (meanEl) meanEl.innerHTML = IR.escLines(latest);
+          markAdded(latest);
+          this._placePopup(popup, popup._anchor);
+        }
         IR.toast('已并入词库：' + sense, 'ok');
         return;
       }
@@ -1909,17 +1922,23 @@ IR.reader = {
     const meanEl = IR.$('[data-res]', popup);
     if (phonEl || meanEl) {
       IR.dict.lookup(word).then(res => {
-        if (popup.hidden) return;                       // 弹窗已关闭，放弃更新
+        if (popup.hidden || popup.dataset.w !== word) return;   // 弹窗已关或已换词，放弃更新
         if (res) {
           if (phonEl && res.phonetic) phonEl.textContent = '/' + res.phonetic + '/';
-          if (meanEl && !popup.dataset.userMerged) {
-            let html = '';
-            if (res.pos) html += '<span class="pos">' + IR.esc(res.pos) + '</span>';
-            html += IR.escLines(res.meaning);
-            meanEl.innerHTML = html;
-            this._placePopup(popup, popup._anchor);
+          if (res.meaning) {
+            /* 词表里已有翻译释义（如「愚蠢的」）时与离线词典释义合并展示/入库：词典在前、原有释义在后，不丢任何一边 */
+            const prev = popup.dataset.m || '';
+            const combined = IR.vocab.mergeMeanings ? IR.vocab.mergeMeanings(res.meaning, prev) : res.meaning;
+            popup.dataset.m = combined;
+            if (meanEl) {
+              let html = '';
+              if (res.pos) html += '<span class="pos">' + IR.esc(res.pos) + '</span>';
+              html += IR.escLines(combined);
+              meanEl.innerHTML = html;
+              this._placePopup(popup, popup._anchor);
+            }
+            this._persistMeaning(popup, combined);
           }
-          if (res.meaning) this._persistMeaning(popup, res.meaning);
         }
         /* 查不到：保留现有占位文案（自动翻译会接着填充译文） */
       }).catch(() => { /* 离线词典查询失败，静默降级 */ });
@@ -1977,13 +1996,17 @@ IR.reader = {
     if (!offMeaning) this._autoTranslate(popup, surface, base);
   },
 
-  /* 释义回填：当前弹窗记一份（标记时随词入库），词表只在空时补写 */
+  /* 释义回填/合并：弹窗当前释义与传入释义按行合并（已有词典释义 + 新翻译都保留），并写入词表 */
   _persistMeaning(popup, text) {
     const t = String(text || '').trim();
     if (!t) return;
-    if (!popup.dataset.m) popup.dataset.m = t;
+    const cur = String(popup.dataset.m || '').trim();
+    const merged = cur && cur !== t
+      ? (IR.vocab.mergeMeanings ? IR.vocab.mergeMeanings(cur, t) : cur)
+      : t;
+    popup.dataset.m = merged;
     const key = popup.dataset.k;
-    if (key && IR.vocab.fillMeaning) IR.vocab.fillMeaning(key, t);
+    if (key && IR.vocab.setMeaning) IR.vocab.setMeaning(key, merged, popup.dataset.d || undefined);
   },
 
   /* 判断新释义是否尚未收录（忽略空格与常见标点差异） */
@@ -2043,7 +2066,7 @@ IR.reader = {
     const isWord = popup.dataset.mode === 'word' && !isPhrase;
     const key = popup.dataset.k;
     const entry = isWord && IR.vocab.cache ? IR.vocab.cache.find(e => e.word === key) : null;
-    const cur = isWord ? ((entry && entry.meaning) || popup.dataset.m || '') : '';
+    const cur = isWord ? (popup.dataset.m || (entry && entry.meaning) || '') : '';
     let hasNew = false;
     const body = (lines.length ? lines : [text]).map(line => {
       if (!isWord) return IR.esc(line);

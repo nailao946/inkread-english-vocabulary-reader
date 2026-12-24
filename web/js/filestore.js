@@ -53,6 +53,15 @@ IR.filestore = {
     } catch (e) { return false; }
   },
   async writeJson(path, obj) { return this.write(path, JSON.stringify(obj, null, 1)); },
+  /* 删除存档文件（删除书籍时同步删掉 books/<id>.json，避免重启又被 restore 读回） */
+  async removeFile(path) {
+    if (!await this.probe()) return true;
+    try {
+      const r = await fetch(this._q('delete', 'path=' + encodeURIComponent(path)), { method: 'POST' });
+      const j = await r.json();
+      return !!(j && j.ok);
+    } catch (e) { return false; }
+  },
   async list(dir) {
     if (!await this.probe()) return [];
     try {
@@ -293,9 +302,14 @@ IR.filestore = {
       return okCsv || okJson;
     });
   },
+  bookPath(id) { return 'books/' + String(id).replace(/[\\/:*?"<>|]/g, '_') + '.json'; },
   async saveBook(book) {
     if (this._restoring || !book || !book.id) return false;
-    return this.writeJson('books/' + String(book.id).replace(/[\\/:*?"<>|]/g, '_') + '.json', book);
+    return this.writeJson(this.bookPath(book.id), book);
+  },
+  async removeBook(id) {
+    if (!id) return true;
+    return this.removeFile(this.bookPath(id));
   },
 
   /* 导入/解析失败时把详情写到存档目录 logs/，便于事后定位（控制台也打一份） */
@@ -400,12 +414,18 @@ IR.filestore = {
       };
     });
 
-    /* 书籍写入（导入 / 阅读进度）→ books/*.json */
+    /* 书籍写入（导入 / 阅读进度）→ books/*.json；删除书籍同时删掉磁盘文件 */
     const origBookPut = IR.bookStore.put.bind(IR.bookStore);
     IR.bookStore.put = async function (book) {
       const r = await origBookPut(book);
-      IR.filestore.saveBook(book);
+      await IR.filestore.saveBook(book);
       return r;
+    };
+    const origBookRemove = IR.bookStore.remove.bind(IR.bookStore);
+    IR.bookStore.remove = async function (id) {
+      const ok = await IR.filestore.removeBook(id);
+      if (!ok) throw new Error('存档文件删除失败（请检查存档目录权限）');
+      return origBookRemove(id);
     };
 
     /* 关闭页面前把未落盘的写入补上（best-effort） */

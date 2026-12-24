@@ -194,6 +194,7 @@ namespace InkLadder
              GET  /__store/ping                         → {store:1, root:"…"}
              GET  /__store/read?root=&path=vocab.json   → 文件内容
              POST /__store/write?root=&path=vocab.csv   → 写入（body 为内容）
+             POST /__store/delete?root=&path=books/x.json → 删除文件
              GET  /__store/list?root=&path=books        → {files:[…]}
              POST /__store/open?root=                   → 在资源管理器中打开目录
            root 为空则用默认目录（我的文档\InkLadder）。 */
@@ -281,6 +282,21 @@ namespace InkLadder
                         File.WriteAllBytes(full, req.Body ?? new byte[0]);
                         await Json(s, 200, "{\"ok\":true,\"file\":\"" + JsonEscape(full) + "\",\"bytes\":" +
                             (req.Body == null ? 0 : req.Body.Length) + "}");
+                        return;
+                    }
+
+                case "delete":
+                    {
+                        if (!SafeRelPath(GetQuery(req.Query, "path"), out string rel))
+                        { await Json(s, 400, "{\"ok\":false,\"error\":\"path 非法\"}"); return; }
+                        string full = Path.Combine(root, rel);
+                        bool deleted = false;
+                        if (File.Exists(full))
+                        {
+                            File.Delete(full);
+                            deleted = true;
+                        }
+                        await Json(s, 200, "{\"ok\":true,\"deleted\":" + (deleted ? "true" : "false") + "}");
                         return;
                     }
 

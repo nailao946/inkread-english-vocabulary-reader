@@ -47,7 +47,8 @@ const books = new Map();
 globalThis.IR.bookStore = {
   async put(b) { books.set(b.id, b); },
   async get(id) { return books.get(id) || null; },
-  async getAll() { return Array.from(books.values()); }
+  async getAll() { return Array.from(books.values()); },
+  async remove(id) { books.delete(id); }
 };
 /* 词库存储桩：用 Map 模拟 IndexedDB 对象仓（bulkPut 是 upsert，不是整体覆盖） */
 const storeMap = new Map();
@@ -105,6 +106,13 @@ books.set('b2', { id: 'b2', title: 'Book2' });
 const all = await FS.saveAll();
 check('saveAll 覆盖设置/生词/书籍', all.settings && all.vocab && all.books === books.size, JSON.stringify(all) + ' 库内书籍=' + books.size);
 
+/* 5b. 删除书籍：同步删掉 books/<id>.json，重启 restore 不会复活 */
+await IR.bookStore.put({ id: 'b-del', title: 'Delete Me', blocks: [] });
+const delFile = path.join(STORE, 'books', 'b-del.json');
+check('删除前书籍文件已落盘', fs.existsSync(delFile));
+await IR.bookStore.remove('b-del');
+check('删除书籍同时删掉磁盘存档文件', !fs.existsSync(delFile) && !books.has('b-del'));
+
 /* 6. 路径穿越被拒 */
 const evil = await FS.write('../evil.txt', 'x');
 check('路径穿越被拒', evil === false);
@@ -118,6 +126,7 @@ books.clear();
 const restored = await FS.restore();
 check('restore 读回词库', restored && restored.vocab === 2 && IR.vocab.cache.length === 2, JSON.stringify(restored));
 check('restore 读回书籍', restored && restored.books === 2 && books.size === 2, 'books=' + books.size);
+check('已删除的书不会被 restore 复活', !books.has('b-del'));
 check('restore 应用设置', localStorage.getItem('ir.settings') !== null || restored.settings === true);
 
 /* 7b. 三端共享词库：与磁盘 vocab.json 双向合并

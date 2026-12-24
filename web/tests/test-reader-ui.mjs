@@ -351,6 +351,18 @@ try {
   let pd = {}; try { pd = JSON.parse(perfDone); } catch (e) {}
   check('后台分页完成后整本内容完整且页码不再带 +', pd.pages > 10 && pd.domBlocks === 360 && pd.hiddenPages === 0 && !pd.ind.endsWith('+'), perfDone);
 
+  const toastInfo = await evl(`(() => {
+    IR.toast('已从书架删除', 'ok');
+    const t = document.querySelector('#toastBox .toast');
+    const r = t.getBoundingClientRect();
+    const cs = getComputedStyle(t);
+    const out = { right: Math.round(window.innerWidth - r.right), top: Math.round(r.top), radius: cs.borderRadius, h: Math.round(r.height), w: Math.round(r.width) };
+    return JSON.stringify(out);
+  })()`);
+  let ti = {}; try { ti = JSON.parse(toastInfo); } catch (e) {}
+  check('提示为右上角扁平矩形通知（不再居中贴底）',
+    ti.right >= 0 && ti.right <= 24 && ti.top >= 0 && ti.top <= 30 && ti.radius === '8px' && ti.w <= 380, toastInfo);
+
   check('全流程无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
 } catch (err) {
   check('E2E 执行异常', false, err && err.stack || err);

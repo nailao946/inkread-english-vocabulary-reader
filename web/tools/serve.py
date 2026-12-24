@@ -333,6 +333,16 @@ class Handler(SimpleHTTPRequestHandler):
                 f.write(body)
             return self._json(200, {'ok': True, 'file': full, 'bytes': len(body)})
 
+        if action == 'delete':
+            try:
+                deleted = False
+                if os.path.isfile(full):
+                    os.remove(full)
+                    deleted = True
+                return self._json(200, {'ok': True, 'deleted': deleted})
+            except Exception as e:
+                return self._json(500, {'ok': False, 'error': str(e)})
+
         if action == 'list':
             if not os.path.isdir(full):
                 return self._json(200, {'ok': True, 'files': []})

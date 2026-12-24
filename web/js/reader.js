@@ -614,6 +614,8 @@ IR.reader = {
         <div class="bd-info">
           <h3 class="bd-title">${IR.esc(b.title)}</h3>
           <div class="bd-author">${b.author ? IR.esc(b.author) : '未知作者'} · ${IR.esc(b.fmt || '')} · ${(b.wordCount || 0).toLocaleString()} 词</div>
+          ${((b.fmt === 'EPUB' || b.fmt === 'MOBI') && !b.imgVer) || (b.blocks || []).some(x => x.t === 'img' && !x.data)
+            ? '<div class="bd-legacy-note">旧版导入未保存插图；若本书含图片，重新导入原电子书即可显示（不会影响词库）。</div>' : ''}
           <div class="bd-bar st-${st}"><i style="width:${pct}%"></i></div>
           <div class="bd-prog-line"><span>已读 <b>${pct}%</b></span><span class="bd-state ${st}">${this.readStateText[st]}</span></div>
           <button class="btn btn-primary bd-continue" data-bd-open>继续阅读</button>
@@ -666,7 +668,12 @@ IR.reader = {
       }));
       IR.$('[data-bd-del]', box).addEventListener('click', async () => {
         if (!confirm(`删除《${b.title}》？词库标记不受影响。`)) return;
-        await IR.bookStore.remove(b.id);
+        try {
+          await IR.bookStore.remove(b.id);
+        } catch (e) {
+          IR.toast('删除失败：' + (e.message || e), 'err');
+          return;
+        }
         IR.modal.close();
         IR.toast('已从书架删除', 'ok');
         R.initShelf();
@@ -880,7 +887,7 @@ IR.reader = {
           id: 'bk_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
           title: res.title || file.name, author: res.author || '', description: res.description || '',
           cover: res.cover || '', fmt: ext.slice(1).toUpperCase(),
-          text: res.text, blocks, toc: res.toc || [], wordCount: words, addedAt: Date.now(), progress: 0
+          text: res.text, blocks, toc: res.toc || [], wordCount: words, addedAt: Date.now(), progress: 0, imgVer: 2
         };
         await IR.bookStore.put(book);
         IR.toast(`《${book.title}》导入成功 · ${words.toLocaleString()} 词`, 'ok');

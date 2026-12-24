@@ -109,14 +109,6 @@ function toneColor(r) {
   if (sys !== 'step' && TONE_BY_NAME[rating.tone]) return TONE_BY_NAME[rating.tone];
   return TONE[r && r.level] || '#6b7280';
 }
-function allRatingsHtml(r) {
-  const x = (r && r.ratings) || {};
-  const out = [];
-  if (x.step) out.push(`阶梯 <b>${x.step.code}</b>`);
-  if (x.cefr) out.push(`CEFR <b>${x.cefr.code}</b>`);
-  if (x.lexile) out.push(`蓝思 <b>${x.lexile.code}</b>`);
-  return out.join(' · ') || '—';
-}
 function switcherHtml() {
   const cur = (settings.rating && settings.rating.system) || 'step';
   return `<div class="sw">${RATING_ITEMS.map(([id, label]) =>
@@ -128,6 +120,7 @@ function bindSwitcher(scope) {
 }
 async function setRating(id) {
   settings = await saveSettings({ rating: { system: id } });
+  try { await api.runtime.sendMessage({ type: 'settingsPatched' }); } catch (e) { /* 忽略 */ }
   render(last);
 }
 
@@ -178,12 +171,7 @@ function renderLink(v) {
   else txt = v.error || '未联动词库';
   $('#linkText').textContent = txt;
 
-  if (v && v.summary && v.count) {
-    $('#footNote').textContent = `已学 ${v.summary.known} · 在学 ${v.summary.learning} · 生词本 ${v.summary.new}`;
-  } else {
-    $('#footNote').textContent = ok ? '' : '去「设置」联动词库';
   }
-}
 
 async function run(force) {
   $('#main').innerHTML = skeleton();
@@ -269,7 +257,6 @@ function render(r) {
     return;
   }
 
-  const tone = toneColor(r);
   const rating = ratingOf(r);
   const isStep = ((settings.rating && settings.rating.system) || 'step') === 'step';
   const kindLabel = r.kind === 'article' ? '文章' : '视频';
@@ -279,7 +266,6 @@ function render(r) {
       <div style="flex:1;min-width:0">
         <div class="vc-site">${esc(r.siteLabel || kindLabel)}</div>
         <div class="vc-t">${esc(r.title || '(无标题)')}</div>
-        <div class="vc-sub">${esc(subLine(r))}</div>
       </div>
     </div>`;
 
@@ -290,10 +276,10 @@ function render(r) {
     return;
   }
 
+  const tone = toneColor(r);
   const pct = Math.round(r.coverage * 1000) / 10;
-  const f = r.freq || { bandTok: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, level: 0, text: '—', tier: '' };
-  const top = (r.topUnknown || []).slice(0, 16);
 
+  /* 精简版：只留「可理解度 + 当前评级 + 3 个关键指标 + 底部按钮」 */
   $('#main').innerHTML = `
     ${vcard}
     ${switcherHtml()}
@@ -305,36 +291,18 @@ function render(r) {
       <div class="hero-main">
         <span class="lvl" style="--tone:${tone}">${esc(rating.code)} · ${esc(rating.text || r.levelText)}</span>
         <div class="tier">${esc(rating.tier || r.tier)}${r.wordsPerNew ? ` · 每 ${r.wordsPerNew} 词遇 1 生词` : ''}</div>
-        ${isStep
-          ? `<div class="verd ${r.verdict.ok ? 'ok' : 'no'}">${r.verdict.ok ? '✓ ' : '✕ '}${esc(r.verdict.title)}</div>
-             <div class="vd">${esc(r.verdict.detail)}</div>`
-          : `<div class="vd" style="margin-top:6px">${esc(rating.desc || '')}</div>`}
-        <div class="allrate">三套体系：${allRatingsHtml(r)}</div>
+        ${isStep && r.verdict ? `<div class="verd ${r.verdict.ok ? 'ok' : 'no'}">${r.verdict.ok ? '✓ ' : '✕ '}${esc(r.verdict.title)}</div>` : ''}
       </div>
     </div>
 
-    <div class="grid">
+    <div class="grid grid-3">
       <div class="cell"><b>${r.tokens}</b><span>总词次</span></div>
-      <div class="cell"><b>${r.unique}</b><span>独立词</span></div>
       <div class="cell"><b>${r.missTok}</b><span>生词词次</span></div>
       <div class="cell"><b>${r.density}</b><span>生词/百词</span></div>
     </div>
 
-    <div class="sec">
-      <div class="sec-h"><span>客观难度（脱离你的词库）</span><b>${allRatingsHtml(r)}</b></div>
-      ${bandBar(f)}
-    </div>
-
-    <div class="sec">
-      <div class="sec-h"><span>高频生词（先攻这些收益最大）</span><b>${top.length ? 'Top ' + top.length : ''}</b></div>
-      ${top.length
-      ? `<div class="chips">${top.map(t => `<span class="chip" data-s="${esc(t.s)}" title="${esc(STATUS_TXT[t.s] || t.s)}${t.bandName ? ' · ' + esc(t.bandName) + '词' : ''}"><b>${esc(t.w)}</b><em>×${t.c}</em></span>`).join('')}</div>`
-      : `<div class="vd">没有生词——这个${kindLabel}对你几乎没有词汇门槛。</div>`}
-    </div>
-
-    ${isArticle ? `<div class="note">正文已按你的词库<b>直接上色</b>（点词看释义、可标记）；想看逐词大纲点底部<b>「阅读模式」</b>。</div>` : ''}
     ${r.lowSample ? `<div class="note">样本偏小（仅 ${r.tokens} 词），结果仅供参考。</div>` : ''}
-    ${r.subtitle && r.subtitle.fallback ? `<div class="note">该视频没有字幕，以下结果基于<b>标题与简介</b>估算，样本很小、仅供粗略参考。</div>` : ''}`;
+    ${r.subtitle && r.subtitle.fallback ? `<div class="note">该视频没有字幕，结果基于<b>标题与简介</b>估算，仅供参考。</div>` : ''}`;
 
   bindSwitcher($('#main'));
 }
@@ -352,17 +320,6 @@ function articleEmptyState(reason) {
   </div>`;
 }
 
-function subLine(r) {
-  if (r.kind === 'article') {
-    const q = r.quality || {};
-    return `网页正文 · ${q.paras || 0} 段 · ${q.words || r.tokens} 词`;
-  }
-  const s = r.subtitle || {};
-  if (s.ok && s.label) return '字幕：' + s.label + (s.asr ? '（自动生成）' : '');
-  if (s.fallback) return '无字幕 · 基于标题/简介估算';
-  return s.reason || '无字幕';
-}
-
 function ringSvg(cov, tone) {
   const R = 40, C = 2 * Math.PI * R;
   const off = C * (1 - Math.max(0, Math.min(1, cov)));
@@ -370,15 +327,6 @@ function ringSvg(cov, tone) {
     <circle class="bg" cx="48" cy="48" r="${R}" fill="none" stroke-width="8"></circle>
     <circle class="fg" cx="48" cy="48" r="${R}" fill="none" stroke-width="8" style="stroke:${tone}"
       stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"></circle></svg>`;
-}
-
-function bandBar(f) {
-  const t = f.bandTok, sum = Math.max(1, t[1] + t[2] + t[3] + t[4] + t[5]);
-  const pc = n => (n / sum * 100).toFixed(2) + '%';
-  const names = { 1: '核心 1000', 2: '常用 2500', 3: '进阶 5000', 4: '高阶 5000+', 5: '生僻/专名' };
-  const colors = { 1: '#2e9e6b', 2: '#4a9be8', 3: '#d98a19', 4: '#d97757', 5: '#8b5cf6' };
-  return `<div class="bar">${[1, 2, 3, 4, 5].map(b => `<i class="b${b}" style="width:${pc(t[b])}"></i>`).join('')}</div>
-    <div class="legend">${[1, 2, 3, 4, 5].map(b => `<span><em style="background:${colors[b]}"></em>${names[b]} ${Math.round(t[b] / sum * 100)}%</span>`).join('')}</div>`;
 }
 
 function emptyState(title, text, tips) {

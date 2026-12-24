@@ -305,6 +305,7 @@
   .all b { color: #cfd4de; font-weight: 600; }
 
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 2px 0 12px; }
+  .grid.grid-3 { grid-template-columns: repeat(3, 1fr); }
   .cell { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 8px 6px; text-align: center; }
   .cell b { display: block; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
   .cell span { display: block; font-size: 10px; color: #8b93a3; margin-top: 2px; }
@@ -750,9 +751,8 @@
     const rating = (r.ratings || {})[settings.rating.system] || (r.ratings || {}).step || {};
     refs.wrap.style.setProperty('--tone', TONE[rating.tone] || '#6b7280');
 
-    const top = (r.topUnknown || []).slice(0, 16);
-    const f = r.freq || { bandTok: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } };
-
+    /* 精简版：只保留「当前评级 + 可理解度 + 3 个关键指标 + 操作按钮」 */
+    const isStep = (settings.rating.system || 'step') === 'step';
     refs.body.innerHTML = `
       ${switcherHtml()}
       <div class="hero">
@@ -762,9 +762,16 @@
         </div>
         <div class="hero-main">
           <div class="tier">${esc(rating.tier || '')}</div>
-          <div class="sub">${esc(rating.desc || '')}</div>
-          <div class="all">三套体系：${allRatingsHtml(r)}</div>
+          ${isStep && r.verdict
+            ? `<div class="sub"><b style="color:${r.verdict.ok ? '#7fe0aa' : '#f0a86a'}">${r.verdict.ok ? '✓ ' : '✕ '}${esc(r.verdict.title)}</b></div>`
+            : `<div class="sub">${esc(rating.desc || '')}</div>`}
         </div>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="cell"><b>${r.tokens}</b><span>总词次</span></div>
+        <div class="cell"><b>${r.missTok}</b><span>生词词次</span></div>
+        <div class="cell"><b>${r.density}</b><span>生词/百词</span></div>
       </div>
 
       <button class="btn main" data-act="read">进入阅读模式</button>
@@ -778,63 +785,15 @@
         </button>
       </div>
 
-      <div class="grid">
-        <div class="cell"><b>${r.tokens}</b><span>总词次</span></div>
-        <div class="cell"><b>${r.unique}</b><span>独立词</span></div>
-        <div class="cell"><b>${r.missTok}</b><span>生词词次</span></div>
-        <div class="cell"><b>${r.density}</b><span>生词/百词</span></div>
-      </div>
-
-      <div class="sec">
-        <div class="sec-h"><span>客观难度（脱离你的词库）</span><b>${allRatingsHtml(r)}</b></div>
-        ${bandBar(f)}
-      </div>
-
-      <div class="sec">
-        <div class="sec-h"><span>高频生词（先攻这些收益最大）</span><b>${top.length ? 'Top ' + top.length : ''}</b></div>
-        ${top.length
-          ? `<div class="chips">${top.map(t => `<span class="chip" data-s="${esc(t.s)}" title="${esc(STATUS_TXT[t.s] || t.s)}${t.bandName ? ' · ' + esc(t.bandName) + '词' : ''}"><b>${esc(t.w)}</b><em>×${t.c}</em></span>`).join('')}</div>`
-          : `<div class="sub">没有生词——这篇文章对你几乎没有词汇门槛。</div>`}
-      </div>
-
-      ${marksSectionHtml()}
-
       <div class="foot">
-        <span class="src">词库：${esc(vocabText(r))}</span>
+        <span class="sp" style="flex:1"></span>
         <button class="btn" data-act="reload">重新分析</button>
       </div>`;
 
     bindPanel();
   }
 
-  /** 面板里的「我的标记 / 划线」区块：点词可直接改状态，划线可删 */
-  function marksSectionHtml() {
-    const mw = Object.keys(marksWords || {});
-    const hls = pageHighlights || [];
-    if (!mw.length && !hls.length) {
-      return `<div class="sec">
-        <div class="sec-h"><span>我的标记</span><b></b></div>
-        <div class="sub">直接在网页上点词即可标记（生词本 / 在学 / 已学）；选中句子可以划线。</div>
-      </div>`;
-    }
-    const onPage = mw.filter(w => {
-      const rep = payload && payload.report;
-      return rep && (rep.topUnknown || []).some(t => String(t.w).toLowerCase() === w);
-    });
-    const list = (onPage.length ? onPage : mw).slice(0, 24);
-    return `<div class="sec">
-      <div class="sec-h"><span>我的标记</span><b>${mw.length} 词 · ${hls.length} 划线</b></div>
-      ${list.length ? `<div class="mks">${list.map(w => {
-        const st = (marksWords[w] || {}).status || 'unknown';
-        return `<span class="mk-chip" data-s="${esc(st)}" data-word="${esc(w)}" title="点击改/取消标记">${esc(w)}<em>${esc(STATUS_TXT[st] || st)}</em></span>`;
-      }).join('')}</div>` : ''}
-      ${hls.length ? `<div style="margin-top:8px">${hls.map(h => `<div class="hl-item">
-        <div class="tx">${esc(h.text.length > 90 ? h.text.slice(0, 90) + '…' : h.text)}${h.note ? `<div class="nt">📝 ${esc(h.note)}</div>` : ''}</div>
-        <button data-hl="${esc(h.id)}" title="删除这条划线">✕</button>
-      </div>`).join('')}</div>` : ''}
-    </div>`;
-  }
-
+  
   function vocabText(r) {
     const v = r.vocab || {};
     if (v.mode === 'off') return '未联动（空词库）';
@@ -853,34 +812,23 @@
     if (il) il.addEventListener('click', () => toggleInline());
     const st = refs.body.querySelector('[data-act="style"]');
     if (st) st.addEventListener('click', () => toggleStyle());
-    /* 点标记 chip：new → learning → known → 取消 */
-    refs.body.querySelectorAll('.mk-chip').forEach(c => c.addEventListener('click', () => {
-      const w = c.dataset.word;
-      const cur = (marksWords[String(w).toLowerCase()] || {}).status || null;
-      const order = ['new', 'learning', 'known'];
-      const i = order.indexOf(cur);
-      markWord(w, i < 0 ? 'new' : (i >= order.length - 1 ? null : order[i + 1]));
-    }));
-    /* 删划线 */
-    refs.body.querySelectorAll('[data-hl]').forEach(b => b.addEventListener('click', () => delHighlight(b.dataset.hl)));
   }
 
-  function toggleStyle() {
+  async function toggleStyle() {
     const next = (settings.article.inlineStyle || 'line') === 'mark' ? 'line' : 'mark';
     settings.article.inlineStyle = next;
-    patchSettings({ article: { inlineStyle: next } });
     restyleAll();
     applyHighlights();
     if (open) renderPanel();
+    await patchSettings({ article: { inlineStyle: next } });
   }
 
   async function setRating(id) {
     settings.rating = { system: id };
-    patchSettings({ rating: { system: id } });
-    try { await api.runtime.sendMessage({ type: 'ratingChanged', system: id }); } catch (e) { /* 忽略 */ }
     renderPill();
     if (open) renderPanel();
     if (readerRoot) renderReaderChrome();
+    await patchSettings({ rating: { system: id } });
   }
 
   /* 只补丁式写回设置：先读当前值再深合并，避免把 link / subs 等字段整块冲掉。
@@ -892,6 +840,8 @@
         const r = await api.storage.local.get('iv.settings');
         const cur = (r && r['iv.settings']) || {};
         await api.storage.local.set({ 'iv.settings': deepMerge(cur, patch) });
+        /* 保存成功后广播给其它已打开页面：换网页 / 切评级 / 改样式都立刻用同一套 */
+        try { await api.runtime.sendMessage({ type: 'settingsPatched' }); } catch (e) { /* 忽略 */ }
       } catch (e) { /* 忽略 */ }
     }).catch(() => { });
     return settingsWrite;
@@ -2385,7 +2335,8 @@
     if (msg.type === 'settings') {
       const a = (msg.settings && msg.settings.article) || null;
       if (a) settings.article = Object.assign(settings.article, a);
-      if (msg.settings && msg.settings.rating) settings.rating = msg.settings.rating;
+      const ratingChanged = !!(msg.settings && msg.settings.rating && msg.settings.rating.system !== settings.rating.system);
+      if (msg.settings && msg.settings.rating) settings.rating = Object.assign({}, settings.rating, msg.settings.rating);
       if (msg.settings && Array.isArray(msg.settings.blockedSites)) settings.blockedSites = msg.settings.blockedSites;
       const tSet = (msg.settings && msg.settings.translate) || null;
       if (tSet) settings.translate = Object.assign(settings.translate, tSet);
@@ -2406,6 +2357,7 @@
         if (a && ('inlineColor' in a || 'siteOff' in a)) recolor();
         updateInlineToggle();
       }
+      if (ratingChanged) { renderPill(); if (open) renderPanel(); if (readerRoot) renderReaderChrome(); }
       reply({ ok: true });
     }
   });

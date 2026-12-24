@@ -103,11 +103,12 @@
 
   /* 指标网格 */
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 12px; }
+  .grid.grid-3 { grid-template-columns: repeat(3, 1fr); }
   .cell { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 8px 6px; text-align: center; }
   .cell b { display: block; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
   .cell span { display: block; font-size: 10px; color: #8b93a3; margin-top: 2px; }
 
-  /* 客观难度 */
+  /* 面板区块 */
   .sec { margin-bottom: 12px; }
   .sec-h { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #8b93a3; margin-bottom: 6px; letter-spacing: .03em; }
   .sec-h b { color: #cfd4de; font-weight: 600; }
@@ -273,18 +274,13 @@
       tone: LEVEL_TONE[r && r.level] || 'warn', desc: ''
     };
   }
-  function allRatings(r) {
-    const x = (r && r.ratings) || {};
-    const out = [];
-    if (x.step) out.push('阶梯 <b>' + x.step.code + '</b>');
-    if (x.cefr) out.push('CEFR <b>' + x.cefr.code + '</b>');
-    if (x.lexile) out.push('蓝思 <b>' + x.lexile.code + '</b>');
-    return out.join(' · ') || '—';
-  }
   function switcherHtml() {
     const cur = settings.rating.system;
     return `<div class="sw">${RATING_ITEMS.map(([id, label]) =>
       `<button data-rate="${id}" data-on="${cur === id ? 1 : 0}">${label}</button>`).join('')}</div>`;
+  }
+  async function notifySettingsPatched() {
+    try { await api.runtime.sendMessage({ type: 'settingsPatched' }); } catch (e) { /* 忽略 */ }
   }
   async function setRating(id) {
     settings.rating = { system: id };
@@ -295,6 +291,7 @@
       await api.storage.local.set({ 'iv.settings': cur });
     } catch (e) { /* 忽略 */ }
     if (lastReport && lastReport.tokens) { renderPill(lastReport); if (open) renderPanel(lastReport); }
+    await notifySettingsPatched();
   }
 
   function isVideoPage() { return VIDEO_PATH_RE.test(location.pathname); }
@@ -564,15 +561,6 @@
     </svg>`;
   }
 
-  function bandBar(f) {
-    const t = f.bandTok, sum = Math.max(1, t[1] + t[2] + t[3] + t[4] + t[5]);
-    const pc = n => (n / sum * 100).toFixed(2) + '%';
-    const names = { 1: '核心 1000', 2: '常用 2500', 3: '进阶 5000', 4: '高阶 5000+', 5: '生僻/专名' };
-    const colors = { 1: '#2e9e6b', 2: '#4a9be8', 3: '#d98a19', 4: '#d97757', 5: '#8b5cf6' };
-    return `<div class="bar">${[1, 2, 3, 4, 5].map(b => `<i class="b${b}" style="width:${pc(t[b])}"></i>`).join('')}</div>
-      <div class="legend">${[1, 2, 3, 4, 5].map(b => `<span><em style="background:${colors[b]}"></em>${names[b]} ${Math.round(t[b] / sum * 100)}%</span>`).join('')}</div>`;
-  }
-
   function renderPanel(r) {
     if (!refs) return;
     const st = r.subtitle || {};
@@ -601,20 +589,16 @@
     }
 
     const pct = Math.round(r.coverage * 1000) / 10;
-    const f = r.freq || { bandTok: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, level: 0, text: '—', tier: '', coreRatio: 0, ready: false };
-    const top = (r.topUnknown || []).slice(0, 14);
     const rating = currentRating(r);
     const isStep = settings.rating.system === 'step';
     const markOn = !!settings.subs.mark;
-    const markInfo = markOn
-      ? (_sm.linked ? '播放器字幕逐词上色，点词查释义 / 改标记' : '已就绪，等待词库联动后上色')
-      : '已关闭';
 
+    /* 精简版：只保留「当前评级 + 字幕标记开关 + 可理解度 + 3 个关键指标 + 重新分析」 */
     refs.body.innerHTML = `
       ${switcherHtml()}
 
       <div class="subrow">
-        <span class="t"><b>字幕标记</b> · ${esc(markInfo)}</span>
+        <span class="t"><b>字幕标记</b> · ${markOn ? '点词查释义 / 改标记' : '已关闭'}</span>
         <button class="tg" data-act="subsmark" data-on="${markOn ? 1 : 0}">${markOn ? '已开' : '开启'}</button>
       </div>
 
@@ -625,36 +609,21 @@
         </div>
         <div class="hero-main">
           <span class="lvl">${esc(rating.code || ('L' + r.level))} · ${esc(rating.text || r.levelText)}</span>
-          <div class="tier">${esc(rating.tier || r.tier)}${r.wordsPerNew ? ` · 平均每 ${r.wordsPerNew} 词遇 1 个生词` : ''}</div>
-          ${isStep
-            ? `<div class="verd ${r.verdict.ok ? 'ok' : 'no'}">${r.verdict.ok ? '✓ ' : '✕ '}${esc(r.verdict.title)}</div>
-               <div class="vd">${escLines(r.verdict.detail)}</div>`
-            : `<div class="vd" style="margin-top:6px">${escLines(rating.desc || '')}</div>`}
-          <div class="allrate">三套体系：${allRatings(r)}</div>
+          <div class="tier">${esc(rating.tier || r.tier)}${r.wordsPerNew ? ` · 每 ${r.wordsPerNew} 词遇 1 生词` : ''}</div>
+          ${isStep && r.verdict
+            ? `<div class="verd ${r.verdict.ok ? 'ok' : 'no'}">${r.verdict.ok ? '✓ ' : '✕ '}${esc(r.verdict.title)}</div>`
+            : `<div class="vd">${esc(rating.desc || '')}</div>`}
         </div>
       </div>
 
-      <div class="grid">
+      <div class="grid grid-3">
         <div class="cell"><b>${r.tokens}</b><span>总词次</span></div>
-        <div class="cell"><b>${r.unique}</b><span>独立词</span></div>
         <div class="cell"><b>${r.missTok}</b><span>生词词次</span></div>
         <div class="cell"><b>${r.density}</b><span>生词/百词</span></div>
       </div>
 
-      <div class="sec">
-        <div class="sec-h"><span>客观难度（脱离你的词库）</span><b>${allRatings(r)}</b></div>
-        ${bandBar(f)}
-      </div>
-
-      <div class="sec">
-        <div class="sec-h"><span>高频生词（先攻这些收益最大）</span><b>${top.length ? 'Top ' + top.length : ''}</b></div>
-        ${top.length
-          ? `<div class="chips">${top.map(t => `<span class="chip" data-s="${esc(t.s)}" title="${esc(STATUS_TXT[t.s] || t.s)}${t.bandName ? ' · ' + esc(t.bandName) + '词' : ''}"><b>${esc(t.w)}</b><em>×${t.c}</em></span>`).join('')}</div>`
-          : `<div class="empty">没有生词——这个词视频对你几乎没有词汇门槛。</div>`}
-      </div>
-
       <div class="foot">
-        <span class="src">词库：${esc(vocabText(r))}</span>
+        <span class="sp" style="flex:1"></span>
         <button class="btn" data-act="reload">重新分析</button>
       </div>`;
     bindBody();
@@ -690,6 +659,7 @@
     } catch (e) { /* 忽略 */ }
     subsSync();
     if (lastReport) renderPanel(lastReport);
+    await notifySettingsPatched();
   }
 
   /* ---------- 分析 ---------- */
@@ -1383,7 +1353,10 @@
       applyPrefs();
       subsSync();
       if (wasStopped) { currentHref = ''; onNav(); }
-      else if (host) show('ok');
+      else if (host) {
+        show('ok');
+        if (lastReport && lastReport.tokens) { renderPill(lastReport); if (open) renderPanel(lastReport); }
+      }
       reply({ ok: true });
       return;
     }

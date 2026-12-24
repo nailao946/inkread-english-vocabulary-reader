@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨阶 InkLadder",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "识别哔哩哔哩 / YouTube 视频与网页文章的生词量：联动墨阶词库给出 L1–L4 / CEFR / 蓝思三套评级；字幕与正文逐词上色、点词查离线释义与在线翻译，支持 2.4 万条常用词组。",
   "minimum_chrome_version": "109",
   "permissions": [

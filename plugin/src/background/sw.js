@@ -420,6 +420,7 @@ let _vocabRefreshAt = 0;
 /** 静默拉取最新词库（存档目录优先，其次墨阶本地服务），与插件本地标记对账。
  *  PC / 网页版里标记、改状态的词，插件这边不用等 30 分钟缓存过期就能看到；
  *  由定时器（alarms）/ 打开弹窗 / 分析文章时触发，读不到来源就安静返回 null。 */
+let _cfgRefreshAt = 0;
 async function refreshVocabQuiet(force) {
   if (!force && Date.now() - _vocabRefreshAt < 5000) return null;
   _vocabRefreshAt = Date.now();
@@ -446,6 +447,17 @@ async function refreshVocabQuiet(force) {
     ? sig(oldRec.entries) + '|' + JSON.stringify(oldRec.meanings || {}) : '';
   const newSig = sig(got.entries) + '|' + JSON.stringify(got.meanings || vc.meaningsFromEntries(got.raw || []));
   const rec = await store.setVocab(source, got.label, got.entries, got.meanings || vc.meaningsFromEntries(got.raw || []));
+  /* 静默检查 PC 配置是否更新（最多 20 秒一次）：桌面端补的 Key / 大模型自动进插件 */
+  if (Date.now() - _cfgRefreshAt > 20000) {
+    _cfgRefreshAt = Date.now();
+    try {
+      if (source === 'dir') await importConfigFromDir();
+      else if (source === 'local') {
+        const pc = await pcServer(false);
+        if (pc && pc.base) await pcImportApiFromBase(pc.base);
+      }
+    } catch (e) { /* 配置读取失败不影响词库同步 */ }
+  }
   let reconcile = null;
   try { reconcile = await reconcileMarksWithVocab(got.raw || []); } catch (e) { reconcile = null; }
   const changed = oldSig !== newSig || (oldRec && oldRec.source !== source);
@@ -480,11 +492,8 @@ async function ensureVocab(force) {
             link.source = 'dir';
             link.ok = true;
             done = true;
-            /* 第一次连上目录时，顺手把桌面端的翻译接口 + 大模型配置（settings.json → api / ai）读进来，
-               之后桌面版不用开着，插件也能直接联网翻译 / AI 翻译。 */
-            if (!s.api.importedAt || !(s.ai && s.ai.importedAt)) {
-              try { await importConfigFromDir(); } catch (e) { /* 没有 settings.json 也不影响词库 */ }
-            }
+            /* 每次连上目录都检查一遍 settings.json（配置没变会自动跳过；PC 补了 Key / 大模型就自动导入） */
+            try { await importConfigFromDir(); } catch (e) { /* 没有 settings.json 也不影响词库 */ }
           }
         } catch (e) {
           link.dirError = '存档目录读取失败：' + (e && e.message || e);
@@ -501,10 +510,8 @@ async function ensureVocab(force) {
             const got = await vs.readVocabFromServer(hit.base, 3000);
             rec = await store.setVocab('local', got.label, got.entries, vc.meaningsFromEntries(got.raw || []));
             link.ok = true;
-            /* 首次连上本地服务：把墨阶 settings.json 里的翻译接口 + 大模型配置一次性拷进扩展 */
-            if (!s.api.importedAt || !(s.ai && s.ai.importedAt)) {
-              try { await pcImportApiFromBase(hit.base); } catch (e) { /* 忽略：没配 Key 也正常 */ }
-            }
+            /* 每次连上本地服务都检查一遍 settings.json（默认目录 + 自定义 storageDir 都能读全） */
+            try { await pcImportApiFromBase(hit.base); } catch (e) { /* 忽略：没配 Key 也正常 */ }
           } catch (e) {
             link.error = '读取词表失败：' + (e && e.message || e);
           }
@@ -1171,18 +1178,137 @@ async function pcServer(force) {
   return _pc;
 }
 
-/** 读墨阶 PC 端的 settings.json（含 storageDir 与 api 两份关键配置） */
-async function readPcSettings(base, timeoutMs) {
-  const r = await fetchWithTimeout(`${base}/__store/read?path=settings.json`, { cache: 'no-store' }, timeoutMs || 3000);
+/** 读墨阶 PC 端的 settings.json（含 storageDir 与 api / ai 两份关键配置）。
+ *  墨阶设置页可以把存档目录改成自定义路径：此时 settings.json 在自定义目录里，
+ *  只读默认目录会拿到旧配置（常见现象：只看到很早填的有道 Key、大模型配置为空）。
+ *  所以先读默认目录拿到 storageDir，再用同一个 root 重新读真正在用的 settings.json。 */
+async function fetchPcSettingsFile(base, root, timeoutMs) {
+  const q = 'path=settings.json' + (root ? '&root=' + encodeURIComponent(root) : '');
+  const r = await fetchWithTimeout(`${base}/__store/read?${q}`, { cache: 'no-store' }, timeoutMs || 3000);
   if (!r.ok) throw new Error('读取 settings.json 失败：HTTP ' + r.status);
   const data = JSON.parse(await r.text());
   return (data && data.settings) || {};
 }
+async function readPcSettings(base, timeoutMs) {
+  let ps = null;
+  try { ps = await fetchPcSettingsFile(base, '', timeoutMs); } catch (e) { ps = null; }
+  const customRoot = String((ps && ps.storageDir) || '').trim();
+  if (customRoot) {
+    try {
+      const custom = await fetchPcSettingsFile(base, customRoot, timeoutMs);
+      if (custom && typeof custom === 'object') ps = custom;
+    } catch (e) { /* 自定义目录不可读时退回默认目录那份 */ }
+  }
+  if (!ps) throw new Error('读取 settings.json 失败');
+  return ps;
+}
 
-/** 把一份 settings.api 合并进扩展设置（保留未出现的默认字段） */
-async function saveImportedApi(src) {
-  const next = await store.saveSettings({ api: { ...src, importedAt: Date.now() } });
-  return { ok: true, api: next.api, configured: tr.engineConfigured(next.api), engine: next.api.engine, importedAt: next.api.importedAt };
+/** 去掉界面用的临时字段（_collapsed / _testOk）后的 API 配置副本 */
+function sanitizeApiCfg(src) {
+  const out = {};
+  for (const k of Object.keys(src || {})) {
+    if (k[0] === '_') continue;
+    const v = src[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const o = {};
+      for (const fk of Object.keys(v)) { if (fk[0] !== '_') o[fk] = v[fk]; }
+      out[k] = o;
+    } else out[k] = v;
+  }
+  return out;
+}
+
+/** PC settings 的配置签名：用于自动发现「桌面端后来补了 Key / 大模型」。
+ *  单独存在 chrome.storage.local 的 iv.pcCfgSig，不跟着用户手动改插件设置一起丢。 */
+function _cfgSigOf(ps) {
+  const clean = x => {
+    if (!x || typeof x !== 'object') return x;
+    if (Array.isArray(x)) return x.map(clean);
+    const o = {};
+    for (const k of Object.keys(x).sort()) { if (k[0] !== '_') o[k] = clean(x[k]); }
+    return o;
+  };
+  const raw = JSON.stringify({ api: clean(ps && ps.api), ai: clean(ps && ps.ai) });
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) { h ^= raw.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16) + ':' + raw.length;
+}
+async function getPcCfgSig() {
+  try { const r = await api.storage.local.get('iv.pcCfgSig'); return (r && r['iv.pcCfgSig']) || ''; } catch (e) { return ''; }
+}
+async function setPcCfgSig(sig) {
+  try { await api.storage.local.set({ 'iv.pcCfgSig': sig }); } catch (e) { /* 忽略 */ }
+}
+const FREE_ENGINES = ['google', 'bing', 'mymemory'];
+function currentConfigStatus(s) {
+  const apiConf = (s && s.api) || {};
+  const conf = tr.engineConfigured(apiConf);
+  const models = (s && s.ai && Array.isArray(s.ai.models)) ? s.ai.models : [];
+  const active = models.find(m => m.id === s.ai.activeId) || models[0] || null;
+  return {
+    api: apiConf, configured: tr.engineConfigured(apiConf),
+    /* 只列真正配了 Key 的引擎；Google / 必应 / MyMemory 免费引擎恒可用，不当作「已存 Key」 */
+    engines: tr.ENGINES.filter(id => conf[id] && FREE_ENGINES.indexOf(id) < 0),
+    engine: apiConf.engine || 'auto', importedAt: apiConf.importedAt || 0,
+    ai: {
+      ok: true, count: models.length, activeId: (s && s.ai && s.ai.activeId) || '',
+      model: active ? (active.name || active.model || 'AI') : '',
+      importedAt: (s && s.ai && s.ai.importedAt) || 0
+    }
+  };
+}
+
+/** 把一份 settings.api / settings.ai 合并进扩展设置（保留未出现的默认字段）。
+ *  force=false 时如果和上次读到的 PC 配置签名一致就跳过，避免覆盖用户在插件里手动改的设置；
+ *  PC 端补了 Key / 大模型（签名变了）或点「立即同步」（force=true）会完整重新导入。 */
+async function importPcSettings(ps, opts) {
+  const force = !!(opts && opts.force);
+  const src = (ps && ps.api && typeof ps.api === 'object') ? ps.api : null;
+  const aiSrc = (ps && ps.ai && typeof ps.ai === 'object') ? ps.ai : null;
+  if (!src && !aiSrc) {
+    return { ok: false, error: 'no-api', message: '墨阶的设置里还没有翻译接口 / 大模型配置（先在墨阶设置页填好 Key 或导入模型）' };
+  }
+  const sig = _cfgSigOf(ps);
+  if (!force) {
+    const oldSig = await getPcCfgSig();
+    if (oldSig && oldSig === sig) {
+      const cur = await store.getSettings();
+      const st = currentConfigStatus(cur);
+      return {
+        ok: true, unchanged: true, api: st.api, configured: st.configured, engines: st.engines,
+        engine: st.engine, importedAt: st.importedAt, ai: st.ai
+      };
+    }
+  }
+  let out;
+  if (src) {
+    const next = await store.saveSettings({ api: { ...sanitizeApiCfg(src), importedAt: Date.now() } });
+    const st = currentConfigStatus(next);
+    out = { ok: true, api: st.api, configured: st.configured, engines: st.engines, engine: st.engine, importedAt: st.importedAt };
+  } else {
+    out = currentConfigStatus(await store.getSettings());
+  }
+  if (aiSrc) {
+    try { out.ai = await saveImportedAi(aiSrc); } catch (e) { out.ai = { ok: false, message: String(e && e.message || e) }; }
+  }
+  await setPcCfgSig(sig);
+  out.changed = true;
+  return out;
+}
+
+/** 把最新设置广播给所有已打开的页面（内容脚本收到后会立即换评级 / 样式 / 上色） */
+async function broadcastSettingsToTabs() {
+  const s = await store.getSettings();
+  const msg = {
+    type: 'settings',
+    settings: { ui: s.ui, subs: s.subs, rating: s.rating, article: s.article, translate: s.translate, phrases: s.phrases, blockedSites: s.blockedSites || [] }
+  };
+  let tabs = [];
+  try { tabs = await api.tabs.query({}); } catch (e) { tabs = []; }
+  for (const t of tabs) {
+    if (!t || t.id == null) continue;
+    try { await api.tabs.sendMessage(t.id, msg); } catch (e) { /* 无内容脚本 */ }
+  }
 }
 
 /** 把一份 settings.ai（大模型配置）规整后存进扩展设置 —— 只留翻译需要的字段 */
@@ -1219,26 +1345,20 @@ async function saveImportedAi(src) {
 }
 
 /** 从本地服务的 settings.json 导入翻译接口 + 大模型配置 */
-async function pcImportApiFromBase(base) {
-  const ps = await readPcSettings(base);
-  const src = (ps && ps.api) || null;
-  const aiSrc = (ps && ps.ai) || null;
-  if (!src && !aiSrc) return { ok: false, error: 'no-api', message: '墨阶的设置里还没有翻译接口配置（先在墨阶设置页填好 Key）' };
-  let out;
-  if (src) out = await saveImportedApi(src);
-  else {
-    const cur = await store.getSettings();
-    out = { ok: true, api: cur.api, configured: tr.engineConfigured(cur.api), engine: cur.api.engine, importedAt: cur.api.importedAt || 0 };
+async function pcImportApiFromBase(base, opts) {
+  try {
+    const ps = await readPcSettings(base);
+    const out = await importPcSettings(ps, opts);
+    if (out && out.changed) await broadcastSettingsToTabs();
+    return out;
+  } catch (e) {
+    return { ok: false, error: 'import-failed', message: String(e && e.message || e) };
   }
-  if (aiSrc && typeof aiSrc === 'object') {
-    try { out.ai = await saveImportedAi(aiSrc); } catch (e) { out.ai = { ok: false, message: String(e && e.message || e) }; }
-  }
-  return out;
 }
 
-/** 从已绑定的存档目录里读 settings.json，把桌面端/网页版配好的翻译接口（含大模型）一次性拷进扩展。
- *  绑定目录（dirSync / 首次读词库）时自动调用；桌面版此后不必再打开。 */
-async function importConfigFromDir() {
+/** 从已绑定的存档目录里读 settings.json，把桌面端/网页版配好的翻译接口（含大模型）拷进扩展。
+ *  绑定目录 / 本地服务读取词库时会自动检查一次；桌面版此后不必再打开。 */
+async function importConfigFromDir(opts) {
   const res = await fsx.dirRead('settings.json');
   if (!res || !res.ok) {
     return {
@@ -1250,20 +1370,8 @@ async function importConfigFromDir() {
   let data = null;
   try { data = JSON.parse(res.text); } catch (e) { return { ok: false, error: 'bad-json', message: 'settings.json 不是合法 JSON' }; }
   const ps = (data && data.settings) || {};
-  const src = ps.api || null;
-  const aiSrc = ps.ai || null;
-  if ((!src || typeof src !== 'object') && (!aiSrc || typeof aiSrc !== 'object')) {
-    return { ok: false, error: 'no-api', message: 'settings.json 里没有翻译接口配置（先在墨阶设置页填好 Key）' };
-  }
-  let out;
-  if (src && typeof src === 'object') out = await saveImportedApi(src);
-  else {
-    const cur = await store.getSettings();
-    out = { ok: true, api: cur.api, configured: tr.engineConfigured(cur.api), engine: cur.api.engine, importedAt: cur.api.importedAt || 0 };
-  }
-  if (aiSrc && typeof aiSrc === 'object') {
-    try { out.ai = await saveImportedAi(aiSrc); } catch (e) { out.ai = { ok: false, message: String(e && e.message || e) }; }
-  }
+  const out = await importPcSettings(ps, opts);
+  if (out && out.changed) await broadcastSettingsToTabs();
   return out;
 }
 
@@ -1395,11 +1503,15 @@ onMessage(async (msg, sender, reply) => {
       if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨阶」本地服务：请先打开墨阶桌面版，或网页版跑 tools/serve.py' };
       let ps = null, err = '';
       try { ps = await readPcSettings(pc.base); } catch (e) { err = String(e && e.message || e); }
+      const st = ps ? currentConfigStatus({ api: ps.api || {}, ai: ps.ai || {} }) : null;
       return {
         ok: true, base: pc.base, root: pc.root,
         storageDir: (ps && ps.storageDir) || '',
         hasApi: !!(ps && ps.api),
         engine: (ps && ps.api && ps.api.engine) || '',
+        engines: st ? st.engines : [],
+        aiCount: st ? st.ai.count : 0,
+        aiModel: st ? st.ai.model : '',
         err
       };
     }
@@ -1408,7 +1520,7 @@ onMessage(async (msg, sender, reply) => {
       /* 一键把墨阶 PC 端配好的翻译接口搬过来（Key 不落磁盘，只进扩展自己的 storage） */
       const pc = await pcServer(true);
       if (!pc.base) return { ok: false, error: 'no-service', message: '没探测到「墨阶」本地服务' };
-      try { return await pcImportApiFromBase(pc.base); }
+      try { return await pcImportApiFromBase(pc.base, { force: true }); }
       catch (e) { return { ok: false, error: 'import-failed', message: String(e && e.message || e) }; }
     }
 
@@ -1435,11 +1547,23 @@ onMessage(async (msg, sender, reply) => {
             const rec = await store.setVocab('dir', got.label, got.entries, got.meanings);
             out.ok = true; out.via = 'dir'; out.count = rec.count; out.name = got.root;
             try {
-              const c = await importConfigFromDir();
+              const c = await importConfigFromDir({ force: true });
               out.config = c && c.ok
-                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'dir', ai: c.ai || null }
+                ? { ok: true, configured: !!c.configured, engines: c.engines || [], engine: c.engine || '', importedAt: c.importedAt || 0, via: 'dir', ai: c.ai || null }
                 : { ok: false, message: (c && (c.message || c.error)) || '' };
             } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
+            /* 存档目录里没有 settings.json / 读不到配置时，若墨阶本地服务在线再从服务读一次配置 */
+            if (!out.config || !out.config.ok) {
+              const pcTry = await pcServer(false);
+              if (pcTry.base) {
+                try {
+                  const c2 = await pcImportApiFromBase(pcTry.base, { force: true });
+                  if (c2 && c2.ok) {
+                    out.config = { ok: true, configured: !!c2.configured, engines: c2.engines || [], engine: c2.engine || '', importedAt: c2.importedAt || 0, via: 'local', ai: c2.ai || null };
+                  }
+                } catch (e) { /* 保留目录读取的错误信息 */ }
+              }
+            }
           }
         }
 
@@ -1454,9 +1578,9 @@ onMessage(async (msg, sender, reply) => {
               out.ok = true; out.via = 'local'; out.count = rec.count; out.name = g.root || pc.root || '';
             } catch (e) { out.vocabError = String(e && e.message || e); }
             try {
-              const c = await pcImportApiFromBase(pc.base);
+              const c = await pcImportApiFromBase(pc.base, { force: true });
               out.config = c && c.ok
-                ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0, via: 'local', ai: c.ai || null }
+                ? { ok: true, configured: !!c.configured, engines: c.engines || [], engine: c.engine || '', importedAt: c.importedAt || 0, via: 'local', ai: c.ai || null }
                 : { ok: false, message: (c && (c.message || c.error)) || '' };
             } catch (e) { out.config = { ok: false, message: String(e && e.message || e) }; }
           }
@@ -1707,6 +1831,12 @@ onMessage(async (msg, sender, reply) => {
       return { ok: true, count: rec.count, label: rec.label };
     }
 
+    case 'settingsPatched': {
+      /* 插件的评级 / 划线样式等偏好已在当前页面写入 storage：广播给其它标签页，立刻切到同一套 */
+      try { await broadcastSettingsToTabs(); } catch (e) { /* 忽略 */ }
+      return { ok: true };
+    }
+
     case 'settingsChanged': {
       _vocab = { map: null, rec: null, link: null, at: 0 };
       _pc = { at: 0, base: '', root: '' };
@@ -1745,12 +1875,12 @@ onMessage(async (msg, sender, reply) => {
         _vocab = { map: null, rec: null, link: null, at: 0 };
         _articles.clear();
         await ensureVocab(true);
-        /* 每次手动同步都顺手把目录里的 settings.json（翻译接口配置）重新读一遍 */
+        /* 每次手动同步都顺手把目录里的 settings.json（翻译接口 + 大模型配置）重新读一遍 */
         let config = null;
         try {
-          const c = await importConfigFromDir();
+          const c = await importConfigFromDir({ force: true });
           config = c && c.ok
-            ? { ok: true, configured: !!c.configured, engine: c.engine || '', importedAt: c.importedAt || 0 }
+            ? { ok: true, configured: !!c.configured, engines: c.engines || [], engine: c.engine || '', importedAt: c.importedAt || 0, ai: c.ai || null }
             : { ok: false, message: (c && (c.message || c.error)) || '' };
         } catch (e) { config = { ok: false, message: String(e && e.message || e) }; }
         return { ok: true, count: rec.count, name: got.root, label: rec.label, config };
@@ -1762,9 +1892,9 @@ onMessage(async (msg, sender, reply) => {
     case 'dirImportConfig': {
       /* 显式从绑定的存档目录读 settings.json → 导入翻译接口配置（桌面版不必打开） */
       try {
-        const r = await importConfigFromDir();
+        const r = await importConfigFromDir({ force: true });
         if (!r.ok) return { ok: false, error: r.error || 'failed', message: r.message || '读取失败' };
-        return { ok: true, engine: r.engine, configured: r.configured, importedAt: r.importedAt };
+        return { ok: true, engine: r.engine, engines: r.engines || [], configured: r.configured, importedAt: r.importedAt, ai: r.ai || null };
       } catch (e) { return { ok: false, error: 'failed', message: String(e && e.message || e) }; }
     }
 

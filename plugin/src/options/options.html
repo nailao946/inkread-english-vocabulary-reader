@@ -243,39 +243,43 @@
 
     <!-- ============ 口径说明 ============ -->
     <section class="card settings-section" data-sec="caliber">
-      <div class="card-h"><h2>等级口径</h2><p>三套体系各自衡量什么，以及它们之间怎么对应。</p></div>
+      <div class="card-h"><h2>等级口径</h2><p>三套体系各自衡量什么，以及它们之间怎么对应。默认折叠，需要时再展开。</p></div>
+      <details class="acc caliber-acc" id="caliberAcc">
+        <summary>展开查看等级口径说明（L1–L4 / CEFR / 蓝思）</summary>
+        <div class="acc-b">
+          <h3 class="subh">① 阶梯阅读法 L1–L4（看「对你」）</h3>
+          <div class="legend-table">
+            <div class="lt-row"><span class="pill lv1">L1 轻松</span><span>可理解度 ≥98% · 自由阅读区</span></div>
+            <div class="lt-row"><span class="pill lv2">L2 适中</span><span>95–98% · <b>i+1 理想区</b>（最值得看）</span></div>
+            <div class="lt-row"><span class="pill lv3">L3 偏难</span><span>90–95% · 教学挑战区</span></div>
+            <div class="lt-row"><span class="pill lv4">L4 困难</span><span>&lt;90% · 挫败区</span></div>
+          </div>
 
-      <h3 class="subh">① 阶梯阅读法 L1–L4（看「对你」）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">L1 轻松</span><span>可理解度 ≥98% · 自由阅读区</span></div>
-        <div class="lt-row"><span class="pill lv2">L2 适中</span><span>95–98% · <b>i+1 理想区</b>（最值得看）</span></div>
-        <div class="lt-row"><span class="pill lv3">L3 偏难</span><span>90–95% · 教学挑战区</span></div>
-        <div class="lt-row"><span class="pill lv4">L4 困难</span><span>&lt;90% · 挫败区</span></div>
-      </div>
+          <h3 class="subh">② CEFR A1–C2（看文本）</h3>
+          <div class="legend-table">
+            <div class="lt-row"><span class="pill lv1">A1 / A2</span><span>前 2500 高频词覆盖率 ≥ 94% / ≥ 87% · 入门–基础</span></div>
+            <div class="lt-row"><span class="pill lv2">B1</span><span>≥ 75% · 中级（能读懂要点）</span></div>
+            <div class="lt-row"><span class="pill lv3">B2</span><span>≥ 62% · 中高级（抽象话题增多）</span></div>
+            <div class="lt-row"><span class="pill lv4">C1 / C2</span><span>≥ 46% / &lt; 46% · 高级–精通（术语与抽象密集）</span></div>
+          </div>
 
-      <h3 class="subh">② CEFR A1–C2（看文本）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">A1 / A2</span><span>前 2500 高频词覆盖率 ≥ 94% / ≥ 87% · 入门–基础</span></div>
-        <div class="lt-row"><span class="pill lv2">B1</span><span>≥ 75% · 中级（能读懂要点）</span></div>
-        <div class="lt-row"><span class="pill lv3">B2</span><span>≥ 62% · 中高级（抽象话题增多）</span></div>
-        <div class="lt-row"><span class="pill lv4">C1 / C2</span><span>≥ 46% / &lt; 46% · 高级–精通（术语与抽象密集）</span></div>
-      </div>
+          <h3 class="subh">③ 蓝思 Lexile（看文本）</h3>
+          <div class="legend-table">
+            <div class="lt-row"><span class="pill lv1">≤ 400L</span><span>启蒙–小学低段 · 极短句、绘本</span></div>
+            <div class="lt-row"><span class="pill lv2">400–800L</span><span>小学高段–初中 · 分级读物、青少年小说、日常 vlog</span></div>
+            <div class="lt-row"><span class="pill lv3">800–1000L</span><span>高中 · 新闻、传记、一般科普</span></div>
+            <div class="lt-row"><span class="pill lv4">&gt; 1000L</span><span>大学以上 · 社论、专业文章、学术论文</span></div>
+          </div>
 
-      <h3 class="subh">③ 蓝思 Lexile（看文本）</h3>
-      <div class="legend-table">
-        <div class="lt-row"><span class="pill lv1">≤ 400L</span><span>启蒙–小学低段 · 极短句、绘本</span></div>
-        <div class="lt-row"><span class="pill lv2">400–800L</span><span>小学高段–初中 · 分级读物、青少年小说、日常 vlog</span></div>
-        <div class="lt-row"><span class="pill lv3">800–1000L</span><span>高中 · 新闻、传记、一般科普</span></div>
-        <div class="lt-row"><span class="pill lv4">&gt; 1000L</span><span>大学以上 · 社论、专业文章、学术论文</span></div>
-      </div>
-
-      <p class="fine">
-        「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨阶阅读端的书籍难度统计<b>完全同口径</b>，
-        所以视频、文章与电子书的 L1–L4 可以直接横向比较。
-        CEFR 与蓝思则<b>脱离你的词库</b>，只反映材料本身的用词难度——蓝思值用的是
-        「平均词频对数」近似法（MetaMetrics 的官方公式未公开），锚点与校验样本见
-        <code>plugin/tools/calibrate-rating.mjs</code>。
-      </p>
+          <p class="fine">
+            「可理解度」＝（已学词次 + 在学词次）÷ 总词次，与墨阶阅读端的书籍难度统计<b>完全同口径</b>，
+            所以视频、文章与电子书的 L1–L4 可以直接横向比较。
+            CEFR 与蓝思则<b>脱离你的词库</b>，只反映材料本身的用词难度——蓝思值用的是
+            「平均词频对数」近似法（MetaMetrics 的官方公式未公开），锚点与校验样本见
+            <code>plugin/tools/calibrate-rating.mjs</code>。
+          </p>
+        </div>
+      </details>
     </section>
 
     <!-- ============ 网页文章 ============ -->
@@ -472,7 +476,7 @@
         <div class="k"><span>名称</span><b class="small">墨阶 InkLadder</b></div>
         <div class="k"><span>版本</span><b id="abVer">—</b></div>
         <div class="k"><span>浏览器</span><b class="small" id="abUa">—</b></div>
-        <div class="k"><span>作者</span><b class="small">海鸥 · nailao946</b></div>
+        <div class="k"><span>作者</span><b class="small">nailao946</b></div>
       </div>
 
       <div class="row">
@@ -494,17 +498,10 @@
       </div>
 
       <div class="row">
-        <label>作者</label>
+        <label>反馈</label>
         <div class="row-c">
-          <a class="btn" href="https://github.com/nailao946" target="_blank" rel="noopener">github.com/nailao946</a>
-        </div>
-      </div>
-
-      <div class="row">
-        <label>邮箱</label>
-        <div class="row-c">
-          <a class="btn" href="mailto:hyperola8@gmail.com">hyperola8@gmail.com</a>
-          <a class="btn" href="mailto:hyperola8@gmail.com?subject=InkLadder%20%E5%A2%A8%E8%AF%BB%20%E5%8F%8D%E9%A6%88">反馈问题</a>
+          <a class="btn" id="abIssue" href="https://github.com/nailao946/inkread-english-vocabulary-reader/issues" target="_blank" rel="noopener">GitHub Issues 反馈</a>
+          <span class="hint">问题与建议统一在 GitHub Issues 提交</span>
         </div>
       </div>
 

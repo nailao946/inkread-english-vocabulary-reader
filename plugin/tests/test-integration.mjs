@@ -178,8 +178,8 @@ for (const rel of ['src/content/content.js', 'src/content/article.js']) {
   check('换行：content.js 定义 escLines', /const escLines\s*=/.test(cj));
   check('换行：escLines 同时处理「字面量 \\n」与真实换行',
     cj.includes('\\\\r\\\\n|\\\\n|\\\\r') && cj.includes('\\r\\n|\\r|\\n'));
-  check('换行：面板 reason / verdict 用 escLines 渲染',
-    /escLines\(reason\)/.test(cj) && /escLines\(r\.verdict\.detail\)/.test(cj));
+  check('换行：面板 reason 用 escLines 渲染（精简后不再展示 verdict.detail）',
+    /escLines\(reason\)/.test(cj) && !/r\.verdict\.detail/.test(cj));
 
   const aj = readFileSync(resolve(ROOT, 'src/content/article.js'), 'utf8');
   check('换行：article.js 定义 escLines', /const escLines\s*=/.test(aj));
@@ -292,13 +292,14 @@ for (const rel of ['src/content/content.js', 'src/content/article.js']) {
   check('文章拖动：store 默认设置含 article.pos', /pos:\s*null/.test(st2) && /article:\s*\{/.test(st2));
   check('文章拖动：设置页「重置位置」同时清 article.pos', /article:\s*\{ pos: null \}/.test(opt2));
 
-  /* ④ 面板把 HTML 当纯文本输出：allRatingsHtml() 本身含 <b>，调用方不能再 esc() */
-  check('渲染：allRatingsHtml 返回值含 <b>（是 HTML 片段，不是纯文本）',
-    /function allRatingsHtml\(r\)/.test(aj2) && /阶梯 <b>\$\{esc\(x\.step\.code\)\}<\/b>/.test(aj2));
-  check('渲染：调用处不得再对 allRatingsHtml 做 esc()（否则显示字面 <b>）',
-    !/esc\(allRatingsHtml\(/.test(aj2));
-  check('渲染：视频侧同口径（content.js 直接插入 allRatings）',
-    /\$\{allRatings\(r\)\}/.test(cj2) && !/esc\(allRatings\(/.test(cj2));
+  /* ④ 面板精简：去掉客观难度 / 三套体系 / 高频生词 / 我的标记，只保留关键信息和按钮 */
+  check('渲染：文章面板已精简（不再渲染客观难度/三套体系/高频生词/我的标记）',
+    !/客观难度/.test(aj2) && !/三套体系：/.test(aj2) && !/高频生词（先攻/.test(aj2) && !/marksSectionHtml\(\)/.test(aj2));
+  check('渲染：视频面板已精简（不再渲染客观难度/三套体系/高频生词）',
+    !/客观难度/.test(cj2) && !/三套体系：/.test(cj2) && !/高频生词（先攻/.test(cj2));
+  check('渲染：文章与视频面板都只保留 3 个关键指标（总词次 / 生词词次 / 生词百词）',
+    /grid grid-3/.test(aj2) && /总词次/.test(aj2) && /生词词次/.test(aj2) && /生词\/百词/.test(aj2)
+    && /grid grid-3/.test(cj2) && /总词次/.test(cj2) && /生词词次/.test(cj2) && /生词\/百词/.test(cj2));
 }
 
 /* ================= B5. 商店上架资料与品牌图 ================= */
@@ -626,8 +627,19 @@ const ytInfo = {
   /* --- 设置页 --- */
   check('接线：设置页有悬浮 tab 导航', /settings-tabs/.test(ohtml) && /settings-section/.test(ohtml));
   check('接线：设置页有翻译接口与关于两节', /data-sec="translate"/.test(ohtml) && /data-sec="about"/.test(ohtml));
-  check('接线：设置页含作者 GitHub 与邮箱',
-    /github\.com\/nailao946/.test(ohtml) && /hyperola8@gmail\.com/.test(ohtml));
+  check('接线：设置页作者只保留 GitHub 账号，不含海鸥与邮箱',
+    /nailao946/.test(ohtml) && !/海鸥/.test(ohtml) && !/hyperola8@gmail\.com/.test(ohtml) && !/mailto:/.test(ohtml));
+  check('接线：反馈入口只到 GitHub Issues',
+    /id="abIssue"/.test(ohtml) && /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues/.test(ohtml));
+  check('接线：等级口径可折叠且默认折叠',
+    /<details class="acc caliber-acc"[^>]*>/.test(ohtml) && !/<details class="acc caliber-acc"[^>]*\bopen\b/.test(ohtml)
+    && /等级口径说明/.test(ohtml));
+  check('接线：PC 配置按 storageDir 读取全部 Key 与大模型（签名变化自动刷新）',
+    /async function readPcSettings/.test(sw) && /customRoot/.test(sw) && /_cfgSigOf/.test(sw)
+    && /importPcSettings/.test(sw) && /settingsPatched/.test(sw));
+  check('接线：插件偏好改完立即广播给其它标签页（换页/跨页面同步）',
+    ['src/background/sw.js', 'src/content/article.js', 'src/content/content.js', 'src/popup/popup.js']
+      .every(p => /settingsPatched/.test(readFileSync(resolve(ROOT, p), 'utf8'))));
   check('接线：设置页有字幕标记两项', /id="subsMark"/.test(ohtml) && /id="subsMarkStyle"/.test(ohtml));
   check('接线：设置页顶部有统一「立即同步」按钮（一次同步词库+翻译配置）',
     /id="btnSyncAll"/.test(ohtml) && /syncAllNow/.test(ojss) && /type: 'syncAll'/.test(ojss) && /case 'syncAll'/.test(sw));
@@ -690,6 +702,9 @@ const ytInfo = {
     /blockedSites/.test(ajs) && /blockedSites/.test(cjs) && /siteBlocked\(\)/.test(cjs));
   check('接线：popup 有「此网站不启用」按钮与站点状态条',
     /id="siteBar"/.test(phtml) && /id="btnSiteOff"/.test(phtml) && /此网站不启用/.test(popupjs) && /toggleSiteOff/.test(popupjs));
+  check('接线：popup 精简为当前评级 + 三格指标 + 按钮，不再展开三套体系/客观难度',
+    /grid grid-3/.test(popupjs) && /生词词次/.test(popupjs) && !/footNote/.test(phtml) && !/footNote/.test(popupjs)
+    && !/allRatingsHtml|bandBar|客观难度/.test(popupjs));
   check('接线：options 有停用网站列表与恢复按钮',
     /id="blockedInfo"/.test(ohtml) && /id="btnClearBlocked"/.test(ohtml) && /renderBlocked/.test(ojss));
   check('接线：SW 直连翻译（不再依赖本地服务转发）',

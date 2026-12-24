@@ -395,7 +395,10 @@ async function syncAllNow() {
       const via = r.via === 'dir' ? '存档目录' : '墨阶本地服务';
       let cfg = '';
       if (r.config && r.config.ok) {
-        cfg = r.config.configured ? ' · 翻译配置已更新（' + (r.config.engine || 'auto') + '）' : ' · 已读翻译配置（还没填 Key）';
+        const engs = (Array.isArray(r.config.engines) ? r.config.engines : []).map(engineName).join(' / ');
+        cfg = r.config.configured
+          ? ' · 翻译配置已更新（' + (engs || r.config.engine || 'auto') + '）'
+          : ' · 已读翻译配置（还没填 Key）';
         if (r.config.ai && r.config.ai.ok) {
           cfg += r.config.ai.count ? ' · 大模型 ' + r.config.ai.count + ' 个（' + (r.config.ai.model || 'AI') + '）' : ' · 未配置大模型';
         }
@@ -731,6 +734,7 @@ const API_FIELDS = [
   ['libre', [['url', '实例地址'], ['apiKey', 'API Key（可空）']]]
 ];
 const engineName = id => ENGINE_LABELS[id] || id;
+const FREE_ENGINES = ['google', 'bing', 'mymemory'];
 
 let _pcInfo = null;
 
@@ -822,7 +826,7 @@ function updateKeyCardState(id) {
 function renderTrEngineHint() {
   const api = settings.api || {};
   const conf = engineConfigured(api);
-  const configured = ENGINES.filter(id => conf[id]);
+  const configured = ENGINES.filter(id => conf[id] && FREE_ENGINES.indexOf(id) < 0);
   const cur = api.engine || 'auto';
   $('#trEngineHint').innerHTML =
     `已配置：<b>${configured.map(engineName).join(' / ') || '（无，只能用免费引擎）'}</b>`
@@ -837,7 +841,7 @@ async function renderTranslatePc(forceSettings) {
   if (forceSettings || !settings) settings = await getSettings();
   const apiConf = settings.api || {};
   const conf = engineConfigured(apiConf);
-  const configured = ENGINES.filter(id => conf[id]);
+  const configured = ENGINES.filter(id => conf[id] && FREE_ENGINES.indexOf(id) < 0);
   const imported = !!apiConf.importedAt;
 
   let r = null;
@@ -850,10 +854,12 @@ async function renderTranslatePc(forceSettings) {
     ? `✓ 已配置引擎：<b>${configured.map(engineName).join(' / ')}</b>`
     : '尚未配置任何付费引擎（免费引擎 Google / MyMemory / 必应仍可直接用）';
   const impLine = imported
-    ? `上次读取桌面端配置：${esc(fmt(apiConf.importedAt))}（要更新点页面顶部的「立即同步」）`
-    : '还没读取过桌面端配置——点页面顶部的<b>「立即同步」</b>，词库和翻译配置会一起读进来。';
+    ? `上次读取桌面端配置：${esc(fmt(apiConf.importedAt))}（桌面端补了 Key / 大模型会自动更新；也可点页面顶部「立即同步」强制重读全部配置）`
+    : '还没读取过桌面端配置——点页面顶部的<b>「立即同步」</b>，词库、全部翻译 Key 与大模型配置会一起读进来。';
   const pcLine = pcOk
     ? `墨阶本地服务在线：<code>${esc(r.base)}</code>，存档目录 <code>${esc(r.storageDir || r.root || '（默认）')}</code>`
+      + ((Array.isArray(r.engines) && r.engines.length) ? `<br>PC 端已存 Key：<b>${r.engines.map(engineName).join(' / ')}</b>` : '')
+      + (r.aiCount ? `<br>PC 端大模型：<b>${esc(r.aiModel || 'AI')}</b>（共 ${r.aiCount} 个）` : '')
     : '墨阶桌面版未运行（不影响翻译：配置已保存在插件里，请求由后台直连）。';
   if (body) body.innerHTML = `${cfgLine}<br>${impLine}<br><span class="hint">${pcLine}</span>`;
   renderTrEngineHint();

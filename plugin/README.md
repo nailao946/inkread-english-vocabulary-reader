@@ -315,9 +315,8 @@ MetaMetrics 的官方公式**未公开**，也没有可离线使用的官方计�
 「设置 → 翻译接口」里的引擎配置形状**与墨阶 `settings.json` 的 `settings.api` 完全一致**，
 所以配置可以**一次性搬过来**，之后长期有效：
 
-- **自动导入**：绑定过存档目录后，后台首次读到 `vocab.json` 时会顺便把同目录 `settings.json` 里的 `api` 与 `ai`（大模型）
-  导入扩展（你什么都不用点）；之后随时点页面顶部**「立即同步」**，词库与翻译配置（含大模型）会一起重新读一次
-- **从墨阶导入**：墨阶运行时点页面顶部「**立即同步**」即可——后台读本机墨阶服务的 `settings.json` → 搬 Key / Secret / Region
+- **自动导入**：绑定过存档目录或连着墨阶本地服务时，后台每次读到 `vocab.json` 都会检查同目录 `settings.json`（含 `storageDir` 自定义目录）里的**全部 `api` Key 与 `ai` 大模型配置**；桌面端补了 Key / 大模型会自动刷新进插件（内容没变则跳过，不会覆盖你在插件里手动改的配置）
+- **从墨阶导入**：墨阶运行时点页面顶部「**立即同步**」即可——后台读本机墨阶服务的 `settings.json`，强制重新读入全部 Key / Secret / Region 与大模型
   （**Key 只进扩展自己的 `chrome.storage.local`，不落任何文件、不上传**）
 - **直连翻译**：导入之后翻译请求由扩展后台**直接**发往各引擎接口（所需域名已写进 `host_permissions`），
   **不需要打开桌面版**；不再经过墨阶本地服务的 `/__proxy` 转发
@@ -373,8 +372,8 @@ plugin/
 │  └─ options/                ★ 设置页（左侧悬浮 tab 跳转：联动 / 目录直连 / 导入 / 评级体系 / 文章 / 上色与标记 / 翻译接口 / 关于 / 数据）
 ├─ tests/
 │  ├─ test-core.mjs           核心单测（307 项，含共享词库合并/多行释义/锁定 + 字幕格式 + 词组匹配/区间 + 翻译引擎/完整义项/例句）
-│  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（353 项，不需要浏览器）
-│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底 + 单词完整义项/覆盖锁定/例句缓存/内联卡片，206 项）
+│  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（358 项，不需要浏览器）
+│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底 + 单词完整义项/覆盖锁定/例句缓存/内联卡片 + PC 全量 Key/大模型导入 + 偏好持久化，215 项）
 └─ tools/
    ├─ make-freq.mjs           生成 data/freq-bands.json（words + counts）
    ├─ calibrate.mjs           客观难度 L1–L5 阈值校准
@@ -393,8 +392,8 @@ plugin/
 
 ```bash
 node plugin/tests/test-core.mjs                              # 307 项
-node plugin/tests/test-integration.mjs                       # 353 项
-node plugin/tests/e2e-browser.mjs --headless                 # 206 项（需要 Edge）
+node plugin/tests/test-integration.mjs                       # 358 项
+node plugin/tests/e2e-browser.mjs --headless                 # 215 项（需要 Edge）
 node plugin/tools/check-syntax.mjs
 node plugin/tools/calibrate-rating.mjs                       # 评级公式自检
 node plugin/tools/make-freq.mjs                              # 优先用 tools/_cache/，缺失才联网

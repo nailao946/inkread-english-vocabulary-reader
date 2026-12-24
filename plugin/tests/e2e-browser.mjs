@@ -184,6 +184,10 @@ let LIVE_VOCAB = FIXTURE_VOCAB.map(x => ({ ...x }));
 let LIVE_TOMB = [];
 let VOCAB_WRITES = 0;
 let YOUDAO_HITS = 0;
+/* 假墨阶 settings.json：默认只有 storageDir；「读取 PC 全部 Key / 大模型 / 自定义存档目录」用例会改写它 */
+let FIXTURE_SETTINGS = { storageDir: '' };
+let FIXTURE_CUSTOM_ROOT = '';
+let FIXTURE_CUSTOM_SETTINGS = null;
 const FAKE_YOUDAO = {
   ec: { word: [{ trs: [{ tr: [{ l: { i: ['adj. 词典的；词汇的', 'v. 查阅（词典）'] } }] }] }] },
   blng_sents_part: { 'sentence-pair': [
@@ -201,7 +205,17 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/__store/ping') return json({ store: 1, root: 'FIXTURE_DIR' });
   if (u.pathname === '/__store/read') {
     const p = u.searchParams.get('path');
-    if (p === 'settings.json') return json({ app: 'inkread', version: 2, kind: 'config', settings: { storageDir: '' } });
+    if (p === 'settings.json') {
+      const root = u.searchParams.get('root') || '';
+      if (FIXTURE_CUSTOM_ROOT) {
+        if (root === FIXTURE_CUSTOM_ROOT && FIXTURE_CUSTOM_SETTINGS) {
+          return json({ app: 'inkread', version: 2, kind: 'config', settings: FIXTURE_CUSTOM_SETTINGS });
+        }
+        /* 默认目录的 settings.json 只记录自定义 storageDir，真正配置在自定义根下 */
+        return json({ app: 'inkread', version: 2, kind: 'config', settings: { storageDir: FIXTURE_CUSTOM_ROOT } });
+      }
+      return json({ app: 'inkread', version: 2, kind: 'config', settings: FIXTURE_SETTINGS });
+    }
     if (p === 'vocab.json') return json(LIVE_VOCAB);
     if (p === 'vocab-tombstones.json') return json(LIVE_TOMB);
     res.statusCode = 404; return res.end('not found');
@@ -526,15 +540,12 @@ try {
   check(`指标：总词次 = ${EXPECT_TOKENS}`, new RegExp('(^|,)总词次=' + EXPECT_TOKENS + '(,|$)').test(cells), cells);
   check(`指标：生词词次 = ${EXPECT_MISS}`, new RegExp('(^|,)生词词次=' + EXPECT_MISS + '(,|$)').test(cells), cells);
   check('指标：可理解度环显示 96%', new RegExp(Math.round(EXPECT_COVERAGE * 1000) / 10 + '%').test(panel), panel.match(/[\d.]+%/)?.[0]);
-  check('面板列出高频生词 comprehensible', /comprehensible/.test(body));
-  check('面板标注生词状态（生词本 input）', /input/.test(body));
-  check('面板显示客观难度分层', /客观难度/.test(body));
-  check('面板显示字数分层图例（核心/常用/进阶）', /核心|常用|进阶/.test(body));
+  check('面板：三格关键指标都在（总词次 / 生词词次 / 生词百词）', /总词次/.test(panel) && /生词词次/.test(panel) && /生词\/百词/.test(panel), panel.slice(0, 180));
+  check('面板精简：不再显示高频生词榜 / 客观难度分层 / 字数图例',
+    !/comprehensible/.test(body) && !/客观难度/.test(body) && !/核心|常用|进阶/.test(body), body.slice(0, 160));
 
-  console.log('\n[3] 墨阶词库联动');
-  check('面板显示词库来源段', /词库：/.test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
-  check('词库来源为墨阶本地服务', /墨阶/.test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
-  check(`词库词条数与假服务一致（去重后 ${EXPECT_VOCAB}）`, new RegExp('\\b' + EXPECT_VOCAB + '\\b').test(body), (body.match(/词库：[^\n]*/) || [''])[0]);
+  console.log('\n[3] 精简面板与字幕来源');
+  check('面板精简：不显示词库来源段', !/词库：/.test(body), body.slice(0, 160));
   check('头部标注字幕来源为英语轨', /英语/.test(panel), (panel.match(/[^\n]*英语[^\n]*/) || [''])[0]);
   check('头部标注字幕语言代码 en-US', /en-US/.test(panel), (panel.match(/[^\n]*en-US[^\n]*/) || [''])[0]);
 
@@ -568,16 +579,16 @@ try {
   check('YouTube：标题区显示视频标题', /A deeper look at how cells make energy/.test(ytPanel), (ytPanel.match(/A deeper[^\n]*/) || [''])[0]);
   check(`YouTube：总词次 = ${YT_TOKENS}`, new RegExp('(^|,)总词次=' + YT_TOKENS + '(,|$)').test(ytCells), ytCells);
   check(`YouTube：生词词次 = ${YT_MISS}`, new RegExp('(^|,)生词词次=' + YT_MISS + '(,|$)').test(ytCells), ytCells);
-  check('YouTube：判定为偏难（建议先攻高频生词）', /偏难/.test(ytBody) && /先攻/.test(ytBody), (ytBody.match(/[^\n]*先攻[^\n]*/) || [''])[0]);
-  check('YouTube：生词榜出现 photosynthesis', /photosynthesis/i.test(ytBody));
+  check('YouTube：判定为偏难', /偏难/.test(ytBody), (ytBody.match(/[^\n]*偏难[^\n]*/) || [''])[0]);
+  check('YouTube：精简面板不显示生词榜 / 词库来源 / 客观难度',
+    !/photosynthesis/i.test(ytBody) && !/词库：/.test(ytBody) && !/客观难度/.test(ytBody));
   check('YouTube：标注自动生成字幕', /English/.test(ytPanel) && /auto-generated/.test(ytPanel), (ytPanel.match(/[^\n]*English[^\n]*/) || [''])[0]);
   /* 假服务对「带 potc/exp 标记」的 URL 返回 200+空体（模拟真实 PoToken 拦截）——
      英语轨正是这种 URL。能显示「播放器响应 + 页面通道」就证明扩展走完了
      「去 PoToken 标记 → 页面上下文重抓」这条路，而不是退化成只读标题/简介。 */
   check('YouTube：头部标出字幕来源（播放器响应 + 页面通道，证明真读到了视频内字幕）',
     /播放器响应/.test(ytPanel) && /页面通道/.test(ytPanel), (ytPanel.match(/[^\n]*页面通道[^\n]*/) || [''])[0]);
-  check('YouTube：仍联动词库（墨阶）', /墨阶/.test(ytBody), (ytBody.match(/词库：[^\n]*/) || [''])[0]);
-  check('YouTube：客观难度分层已渲染', /客观难度/.test(ytBody));
+  check('YouTube：精简面板不显示词库来源', !/墨阶/.test(ytBody));
   await sleep(300);
   check('YouTube 页无未捕获异常', pageErrors.length === 0, pageErrors.join(';'));
 
@@ -605,10 +616,14 @@ try {
   const lexPill = await pillTextOf();
   check('切到蓝思后胶囊显示 ###L', /\d+L/.test(lexPill), lexPill);
 
-  const allRate = await readShadow('.allrate');
-  check('面板同时展示三套体系的值', /阶梯/.test(allRate) && /CEFR/.test(allRate) && /蓝思/.test(allRate), allRate);
+  const allRate = await page.eval(`(() => { const h = document.getElementById('inkread-video-root');
+    return h && h.shadowRoot ? (h.shadowRoot.querySelector('.allrate') ? 'yes' : 'no') : ''; })()`);
+  check('精简面板：不再展示三套体系明细区', allRate === 'no', allRate);
+  await page.eval(`(() => { const h = document.getElementById('inkread-video-root');
+    h.shadowRoot.querySelector('.sw [data-rate="cefr"]').click(); return 1; })()`);
+  await sleep(400);
   const cefrBody = await readShadow('.body');
-  check('CEFR 面板不再显示 i+1 结论（换成客观难度说明）', !/黄金区间/.test(cefrBody) || /i\+1/.test(cefrBody));
+  check('切到 CEFR 后正文显示 CEFR 评级代码', /[ABC][12]/.test(cefrBody), cefrBody.slice(0, 80));
 
   await page.eval(`(() => { const h = document.getElementById('inkread-video-root');
     h.shadowRoot.querySelector('.sw [data-rate="step"]').click(); return 1; })()`);
@@ -639,16 +654,12 @@ try {
   const artPanel = await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
     const b = h && h.shadowRoot ? h.shadowRoot.querySelector('.body') : null; return b ? b.innerText : ''; })()`);
   check('文章：面板渲染出内容', !!artPanel && artPanel.length > 40, (artPanel || '').slice(0, 60));
-  check('文章：面板含三套体系', /阶梯/.test(artPanel) && /CEFR/.test(artPanel) && /蓝思/.test(artPanel), artPanel.slice(0, 120));
-  check('文章：面板显示总词次', /总词次/.test(artPanel));
+  check('文章：面板含三格关键指标', /总词次/.test(artPanel) && /生词词次/.test(artPanel) && /生词\/百词/.test(artPanel), artPanel.slice(0, 160));
   check('文章：提供「进入阅读模式」入口', /进入阅读模式/.test(artPanel));
-  /* 回归：客观难度那一行由 allRatingsHtml() 生成（内含 <b>），**不能**再被 esc() 转义，
-     否则面板会显示字面的「阶梯 <b>L4</b>」。innerText 里出现 "<" 即说明标签被当文本输出了。 */
+  check('文章：面板保留网页上色 / 下划线切换与重新分析', /网页上色/.test(artPanel) && /下划线|底色/.test(artPanel) && /重新分析/.test(artPanel), artPanel.slice(0, 200));
+  check('文章：精简面板不显示三套体系 / 客观难度 / 高频生词 / 我的标记',
+    !/三套体系/.test(artPanel) && !/客观难度/.test(artPanel) && !/高频生词/.test(artPanel) && !/我的标记/.test(artPanel));
   check('文章：面板不出现字面 HTML 标签（&lt;b&gt; 被当文本渲染）', !/<\/?b>/.test(artPanel), artPanel.slice(0, 200));
-  const artSecH = await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
-    const el = h && h.shadowRoot ? h.shadowRoot.querySelector('.sec-h b') : null; return el ? el.innerText : ''; })()`);
-  check('文章：客观难度一行显示三套评级且无字面标签',
-    /阶梯/.test(artSecH) && /CEFR/.test(artSecH) && /蓝思/.test(artSecH) && !/</.test(artSecH), artSecH);
 
   /* 胶囊里的二字评价（困难/适中/轻松…）必须单行显示，不能被挤得换行 */
   const pillStyle = JSON.parse(await page.eval(`(() => {
@@ -1187,9 +1198,8 @@ try {
     const p = h.shadowRoot.querySelector('.pill'); p.click(); return 1; })()`);
   await sleep(600);
   const artPanelBody = await artShadow('.body');
-  check('标记：面板出现「我的标记」区', /我的标记/.test(artPanelBody), artPanelBody.slice(0, 80));
-  check('标记：面板列出划线条目', /划线/.test(artPanelBody), artPanelBody.slice(0, 120));
-  check('上色：面板有「网页上色」开关', /网页上色/.test(artPanelBody), artPanelBody.slice(0, 120));
+  check('标记：精简后面板不再展示「我的标记」区', !/我的标记/.test(artPanelBody), artPanelBody.slice(0, 100));
+  check('标记：面板保留「网页上色」与「下划线 / 底色」切换', /网页上色/.test(artPanelBody) && /下划线|底色/.test(artPanelBody), artPanelBody.slice(0, 120));
 
   /* 关闭上色 → DOM 必须完全还原 */
   await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
@@ -1473,6 +1483,171 @@ try {
     check('同步：未绑定目录时走墨阶本地服务，一次读回词库 + 报告翻译配置状态',
       sy.ok === true && sy.via === 'local' && sy.count > 0 && sy.dir && sy.dir.bound === false && sy.config && sy.config.ok === false,
       JSON.stringify({ ok: sy.ok, via: sy.via, n: sy.count, dir: sy.dir, cfg: sy.config }));
+
+    /* ---------- [10b] 等级口径折叠 / 关于页 / PC 全量配置 / 偏好持久化 ---------- */
+    console.log('\n[10b] 设置页：等级口径折叠 · 关于去海鸥/邮箱 · PC 全量 Key 与大模型 · 偏好持久化');
+
+    const acc0 = JSON.parse(await page.eval(`(() => {
+      const d = document.getElementById('caliberAcc');
+      const s = d ? d.querySelector('summary') : null;
+      const b = d ? d.querySelector('.acc-b') : null;
+      return JSON.stringify({ has: !!d, open: !!(d && d.open), sum: !!s, sumText: s ? s.textContent.trim() : '', hasBody: !!b });
+    })()`));
+    check('等级口径：可折叠（details/summary）且默认收起',
+      acc0.has && acc0.sum && acc0.hasBody && acc0.open === false && /展开查看/.test(acc0.sumText), JSON.stringify(acc0));
+    await page.eval(`(() => { const s = document.querySelector('#caliberAcc summary'); if (s) s.click(); return 1; })()`);
+    await sleep(180);
+    const accOpenRaw = await page.eval(`(() => { const d = document.getElementById('caliberAcc'); return d ? JSON.stringify({ open: d.open, text: d.innerText }) : ''; })()`);
+    let accOpenObj = {}; try { accOpenObj = JSON.parse(accOpenRaw); } catch (e) { /* 忽略 */ }
+    check('等级口径：点击后可展开看到说明',
+      accOpenObj.open === true && /阶梯阅读法/.test(accOpenObj.text || '') && /CEFR/.test(accOpenObj.text || ''),
+      String(accOpenRaw).slice(0, 140));
+    await page.eval(`(() => { const s = document.querySelector('#caliberAcc summary'); if (s) s.click(); return 1; })()`);
+    await sleep(150);
+    const accClosed = await page.eval(`(() => { const d = document.getElementById('caliberAcc'); return !!(d && !d.open); })()`);
+    check('等级口径：再次点击可收起', accClosed === true);
+
+    const aboutUi = JSON.parse(await page.eval(`(() => {
+      const sec = document.querySelector('[data-sec="about"]');
+      const txt = sec ? sec.innerText : '';
+      const html = document.documentElement.innerHTML;
+      const links = Array.from((sec || document).querySelectorAll('a[href]')).map(a => a.getAttribute('href') || '');
+      const issue = sec ? sec.querySelector('#abIssue') : null;
+      return JSON.stringify({
+        txt, links,
+        hasHaiou: /海鸥/.test(txt) || /海鸥/.test(html),
+        hasMail: /hyperola8|@gmail|mailto:/i.test(html),
+        author: /nailao946/.test(txt),
+        issueHref: issue ? (issue.getAttribute('href') || '') : ''
+      });
+    })()`));
+    check('关于页：作者只保留 GitHub 账号，去掉所有海鸥相关字样',
+      aboutUi.author && aboutUi.hasHaiou === false, JSON.stringify({ author: aboutUi.author, hasHaiou: aboutUi.hasHaiou }));
+    check('关于页：不保留邮箱 / mailto 链接', aboutUi.hasMail === false, JSON.stringify({ hasMail: aboutUi.hasMail }));
+    check('关于页：反馈入口指向 GitHub Issues',
+      /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues/.test(aboutUi.issueHref),
+      aboutUi.issueHref || JSON.stringify(aboutUi.links));
+
+    /* 模拟桌面端后来补全全部 Key / 大模型，并把配置存在自定义 storageDir 下 */
+    FIXTURE_CUSTOM_ROOT = 'CUSTOM_ARCHIVE_ROOT';
+    FIXTURE_CUSTOM_SETTINGS = {
+      storageDir: FIXTURE_CUSTOM_ROOT,
+      api: {
+        _tmp: 'ui-only', engine: 'auto',
+        youdao: { key: 'yd-key', secret: 'yd-secret' },
+        tencent: { secretId: 'tc-id', secretKey: 'tc-secret' },
+        aliyun: { apiKey: 'ali-key' },
+        alimt: { accessKeyId: 'alimt-id', accessKeySecret: 'alimt-secret' },
+        volcano: { apiKey: 'vol-key' },
+        volmt3: { apiKey: 'volmt3-key' },
+        volmt: { accessKeyId: 'volmt-id', accessKeySecret: 'volmt-secret' },
+        deepl: { apiKey: 'deepl-key' }
+      },
+      ai: {
+        activeId: 'pc-ai',
+        models: [{ id: 'pc-ai', name: 'PC 大模型', provider: 'custom', protocol: 'openai',
+          baseUrl: `http://127.0.0.1:${PORT}/fake-ai/v1`, apiKey: 'sk-pc', model: 'pc-model', contextWindow: 8192, _raw: 'x' }]
+      }
+    };
+    const pcImport = JSON.parse(await page.eval(`(async () => {
+      const r = await chrome.runtime.sendMessage({ type: 'syncAll' });
+      const stored = await chrome.storage.local.get('iv.settings');
+      const s = stored['iv.settings'] || {};
+      const ai = await chrome.runtime.sendMessage({ type: 'aiTranslate', q: 'Hello from PC config' });
+      return JSON.stringify({ r, s: { api: s.api || {}, ai: s.ai || {} }, ai });
+    })()`));
+    const wantEngines = ['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl'];
+    check('PC 配置：按自定义 storageDir 读全 settings.json，并一次导入全部已配置 Key 引擎',
+      !!(pcImport.r && pcImport.r.ok && pcImport.r.config && pcImport.r.config.ok && pcImport.r.config.engines
+        && wantEngines.every(e => pcImport.r.config.engines.indexOf(e) >= 0)),
+      JSON.stringify({ engines: pcImport.r && pcImport.r.config && pcImport.r.config.engines, err: pcImport.r && pcImport.r.error }));
+    check('PC 配置：全部 Key 真正写进插件 storage（不止有道智云）',
+      pcImport.s.api.youdao.secret === 'yd-secret' && pcImport.s.api.tencent.secretKey === 'tc-secret'
+      && pcImport.s.api.aliyun.apiKey === 'ali-key' && pcImport.s.api.alimt.accessKeySecret === 'alimt-secret'
+      && pcImport.s.api.volcano.apiKey === 'vol-key' && pcImport.s.api.volmt3.apiKey === 'volmt3-key'
+      && pcImport.s.api.volmt.accessKeySecret === 'volmt-secret' && pcImport.s.api.deepl.apiKey === 'deepl-key');
+    check('PC 配置：界面临时字段（下划线开头）不会写入插件设置',
+      pcImport.s.api._tmp === undefined && pcImport.s.ai.models[0]._raw === undefined);
+    check('PC 配置：大模型配置一起导入（数量 / 名称 / 激活模型）',
+      !!(pcImport.r.config && pcImport.r.config.ai && pcImport.r.config.ai.count === 1 && /PC 大模型/.test(pcImport.r.config.ai.model || ''))
+      && pcImport.s.ai.models.length === 1 && pcImport.s.ai.activeId === 'pc-ai',
+      JSON.stringify({ ai: pcImport.r.config && pcImport.r.config.ai, saved: pcImport.s.ai }));
+    check('PC 配置：不打开桌面版也能直接用导入的大模型翻译',
+      !!(pcImport.ai && pcImport.ai.ok && /假AI译文：Hello from PC config/.test(pcImport.ai.text || '')),
+      JSON.stringify(pcImport.ai));
+
+    /* 刷新设置页：翻译配置卡片应展示全部引擎与大模型，手动 Key 卡片回填全部 Key */
+    await page.send('Page.navigate', { url: `chrome-extension://${extId}/src/options/options.html` });
+    let trUi = null;
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      try {
+        const raw = await page.eval(`(async () => {
+          if (!window.chrome || !chrome.storage) return '';
+          await new Promise(r => setTimeout(r, 500));
+          const body = document.getElementById('trPcBody');
+          const val = k => { const el = document.querySelector('#trKeys input[data-api="' + k + '"]'); return el ? el.value : ''; };
+          return JSON.stringify({ txt: body ? body.innerText : '', deepl: val('deepl.apiKey'), aliyun: val('aliyun.apiKey'), tencent: val('tencent.secretId') });
+        })()`);
+        if (raw && raw.length > 2) { trUi = JSON.parse(raw); if (trUi.txt) break; }
+      } catch (e) { /* 等待页面 */ }
+    }
+    check('设置页：翻译区展示已导入的全部引擎与大模型',
+      !!trUi && /有道智云/.test(trUi.txt) && /阿里云百炼/.test(trUi.txt) && /DeepL/.test(trUi.txt) && /PC 大模型/.test(trUi.txt),
+      trUi ? trUi.txt.slice(0, 260) : 'null');
+    check('设置页：手动 Key 卡片回填全部已存 Key（阿里 / 腾讯 / DeepL 都在）',
+      !!trUi && trUi.deepl === 'deepl-key' && trUi.aliyun === 'ali-key' && trUi.tencent === 'tc-id', JSON.stringify(trUi));
+
+    /* 偏好自动保存 + 换页后一致：切 CEFR + 底色划线，换另一篇文章仍保持 */
+    await page.send('Page.navigate', { url: 'https://example.com/article/1' });
+    let prefPill = '';
+    for (let i = 0; i < 60; i++) {
+      await sleep(400);
+      try { prefPill = (await page.eval(artPillSel)) || ''; } catch (e) { prefPill = ''; }
+      if (/^ok\|/.test(prefPill)) break;
+    }
+    await page.eval(`(() => { const h = document.getElementById('inkread-article-root'); if (h) h.shadowRoot.querySelector('.pill').click(); return 1; })()`);
+    await sleep(450);
+    await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+      h.shadowRoot.querySelector('.sw [data-rate="cefr"]').click();
+      h.shadowRoot.querySelector('[data-act="style"]').click(); return 1; })()`);
+    await sleep(800);
+    const prefNow = JSON.parse(await page.eval(`(() => {
+      const h = document.getElementById('inkread-article-root');
+      const p = h.shadowRoot.querySelector('.pill');
+      const sw = h.shadowRoot.querySelector('.sw [data-rate="cefr"]');
+      const st = h.shadowRoot.querySelector('[data-act="style"]');
+      return JSON.stringify({ pill: p.textContent, cefrOn: sw ? sw.getAttribute('data-on') : '', styleOn: st ? st.getAttribute('data-on') : '', styleText: st ? st.textContent : '' });
+    })()`));
+    check('偏好保存：文章里切到 CEFR + 底色后立即生效',
+      /[ABC][12]/.test(prefNow.pill) && prefNow.cefrOn === '1' && prefNow.styleOn === '1' && /底色/.test(prefNow.styleText),
+      JSON.stringify(prefNow));
+
+    await page.send('Page.navigate', { url: 'https://example.com/article' });
+    let prefPill2 = '';
+    for (let i = 0; i < 60; i++) {
+      await sleep(400);
+      try { prefPill2 = (await page.eval(artPillSel)) || ''; } catch (e) { prefPill2 = ''; }
+      if (/^ok\|/.test(prefPill2)) break;
+    }
+    const prefAfter = JSON.parse(await page.eval(`(async () => {
+      const h = document.getElementById('inkread-article-root');
+      const p = h.shadowRoot.querySelector('.pill');
+      p.click();
+      await new Promise(r => setTimeout(r, 400));
+      const sw = h.shadowRoot.querySelector('.sw [data-rate="cefr"]');
+      const st = h.shadowRoot.querySelector('[data-act="style"]');
+      return JSON.stringify({ pill: p.textContent, cefrOn: sw ? sw.getAttribute('data-on') : '', styleOn: st ? st.getAttribute('data-on') : '', styleText: st ? st.textContent : '' });
+    })()`));
+    check('偏好保存：换到另一篇文章后仍用 CEFR 评级 + 底色划线',
+      /[ABC][12]/.test(prefPill2) && prefAfter.cefrOn === '1' && prefAfter.styleOn === '1' && /底色/.test(prefAfter.styleText),
+      JSON.stringify({ pill: prefPill2, prefAfter }));
+
+    /* 还原为 L1–L4 + 下划线，避免影响后续用例的视觉基线 */
+    await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+      const sw = h.shadowRoot.querySelector('.sw [data-rate="step"]'); if (sw) sw.click();
+      const st = h.shadowRoot.querySelector('[data-act="style"]'); if (st) st.click(); return 1; })()`);
+    await sleep(600);
   }
 
   /* ---------- [11] 悬浮胶囊：默认右侧居中 + 可拖动 + 位置记忆 ---------- */

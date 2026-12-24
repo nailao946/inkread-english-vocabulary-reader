@@ -433,6 +433,14 @@ input[type="range"] { accent-color: var(--accent); }
 .wp-trans-body { line-height: 1.65; }
 .wp-trans-note { font-size: .78rem; color: var(--text-3); }
 .wp-trans-hint { font-size: .72rem; color: var(--text-3); margin-top: .35rem; }
+.wp-examples { margin-bottom: .6rem; padding: .5rem .55rem; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--bg-hover); font-family: "Segoe UI", sans-serif; }
+.wp-ex-head { display: flex; align-items: center; gap: .4rem; font-size: .74rem; color: var(--text-3); margin-bottom: .3rem; }
+.wp-ex-head span { margin-left: auto; opacity: .75; }
+.wp-ex-item { padding: .28rem 0; border-top: 1px dashed var(--border-soft); }
+.wp-ex-item:first-of-type { border-top: 0; }
+.wp-ex-en { font-size: .82rem; color: var(--text); line-height: 1.5; }
+.wp-ex-zh { font-size: .76rem; color: var(--text-2); line-height: 1.45; margin-top: .1rem; }
+.wp-actions .btn.on { border-color: var(--accent-2); color: var(--accent-2); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .wp-trans-has { color: var(--text-2); }
 .wp-trans-sense {
   display: inline-flex; align-items: center; gap: .25rem; margin: .1rem 0;

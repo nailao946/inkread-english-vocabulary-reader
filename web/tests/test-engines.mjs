@@ -350,10 +350,23 @@ T.apiFetch = origFetchApi;
     { tr: [{ l: { i: ['n. 清洁，清扫，打扫'] } }] },
     { tr: [{ l: { i: ['adv. 彻底地，完全地'] } }] },
     { tr: [{ l: { i: ['adv. 彻底地，完全地'] } }] }
-  ] }] } };
+  ] }] },
+    blng_sents_part: { 'sentence-pair': [
+      { sentence: 'Her house is scrupulously <b>clean</b>.', 'sentence-translation': '她的家干干净净，纤尘不染。' },
+      { sentence: 'It is a clean and orderly city.', 'sentence-translation': '这是一座干净整齐的城市。' }
+    ] },
+    collins_primary: { gramcat: [{ senses: [{ examples: [
+      { example: 'Make sure the children\'s hands are clean.', sense: { word: '要保证孩子们吃饭前洗干净手。' } },
+      { example: 'It is a clean and orderly city.', sense: { word: '重复例句' } }
+    ] }] }] }
+  };
   const lines = T._parseYoudaoDict(dictSample);
   check('有道词典词条解析：按词性提取全部义项并去重',
     lines.length === 4 && lines[0].indexOf('洁净的') >= 0 && lines[1].indexOf('清洁，清理') >= 0 && lines[3].indexOf('彻底地') >= 0, JSON.stringify(lines));
+  const exs = T._parseYoudaoExamples(dictSample);
+  check('有道词典例句解析：牛津/柯林斯双语例句、去重、去 <b> 标签',
+    exs.length === 3 && exs[0].en === 'Her house is scrupulously clean.' && exs[0].zh.indexOf('干干净净') >= 0 &&
+    exs[2].en === "Make sure the children's hands are clean." && exs[2].zh.indexOf('洗干净手') >= 0, JSON.stringify(exs));
 
   T._wordCache.clear();
   let dictUrls = [];
@@ -366,6 +379,11 @@ T.apiFetch = origFetchApi;
   check('单词全义来自有道词典 jsonapi（走 apiFetch 本地转发）',
     yd && yd.engine === '有道词典' && yd.full === true && yd.text.split('\n').length === 4 &&
     dictUrls[0] === 'https://dict.youdao.com/jsonapi?q=clean', JSON.stringify(dictUrls));
+  check('词典结果缓存同时带常见例句，wordExamples 直接返回',
+    yd && yd.examples && yd.examples.length === 3, JSON.stringify(yd && yd.examples));
+  const wex = await T.wordExamples('clean');
+  check('wordExamples 返回双语例句（命中缓存，不再重复请求）',
+    wex.examples.length === 3 && wex.examples[1].zh.indexOf('干净整齐') >= 0 && dictUrls.length === 1, JSON.stringify(dictUrls));
   check('非单词/短语不走词典全义接口', (await T._youdaoDict('clean room')) === null);
 
   IR.settings.data.api.youdao = { key: 'appid', apiKeys: '', secret: 'secret' };

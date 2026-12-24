@@ -365,7 +365,13 @@ try {
     const hadAiWord = !!(IR.ai && IR.ai.translateWord);
     const origAiWord = IR.ai && IR.ai.translateWord;
     const origAiActive = IR.ai && IR.ai.active;
+    const hadWordExamples = !!(IR.translate && IR.translate.wordExamples);
+    const origWordExamples = IR.translate && IR.translate.wordExamples;
     IR.translate.run = async () => ({ engine: '有道词典', text: 'adj. 洁净的，干净的；无污染的；清白的\\nv. （使）清洁，清理；变干净\\nn. 清洁，清扫，打扫\\nadv. 彻底地，完全地' });
+    IR.translate.wordExamples = async () => ({ engine: '有道词典', examples: [
+      { en: 'Her house is scrupulously clean.', zh: '她的家干干净净，纤尘不染。' },
+      { en: 'That was a pretty dumb thing to do.', zh: '做那样的事太愚蠢了。' }
+    ] });
     IR.ai = IR.ai || {};
     IR.ai.active = () => ({ id: 'e2e-model', name: '测试模型' });
     IR.ai.translateWord = async () => ({ engine: 'AI · 测试模型', text: 'n. 小东西\\nv. 变小\\nadj. 微小的' });
@@ -416,12 +422,29 @@ try {
     const aiStored = e2 ? e2.meaning : '';
     const locked2 = !!(e2 && e2.meaningLocked);
 
+    /* 例句按钮：位于 AI 单词翻译右侧，点击展开常见例句，再点收起 */
+    const aiBtn2 = popup2.querySelector('[data-op="ai-word"]');
+    const exBtn = popup2.querySelector('[data-op="examples"]');
+    const exAfterAi = !!(aiBtn2 && exBtn && (aiBtn2.compareDocumentPosition(exBtn) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const exBtnText = exBtn ? exBtn.textContent.trim() : '';
+    const exBox = popup2.querySelector('[data-examples]');
+    const exHiddenBefore = !!(exBox && exBox.hidden);
+    if (exBtn) exBtn.click();
+    for (let i = 0; i < 40 && !/scrupulously clean/.test(exBox ? exBox.textContent : ''); i++) await new Promise(r => setTimeout(r, 50));
+    const exShown = !!(exBox && !exBox.hidden);
+    const exText = exBox ? exBox.textContent : '';
+    const exBtnOn = !!(exBtn && exBtn.classList.contains('on'));
+    if (exBtn) exBtn.click();
+    await new Promise(r => setTimeout(r, 80));
+    const exHiddenAfter = !!(exBox && exBox.hidden);
+
     IR.translate.run = origRun;
     if (hadAiWord) IR.ai.translateWord = origAiWord; else delete IR.ai.translateWord;
     if (origAiActive) IR.ai.active = origAiActive;
+    if (hadWordExamples) IR.translate.wordExamples = origWordExamples; else delete IR.translate.wordExamples;
     IR.reader._closePopup(popup2);
     IR.reader.showShelf();
-    return JSON.stringify({ aiAfterCam, aiBtnText, transBoxText, senses, ovExists, meanAfterOverwrite, overwriteStored, locked1, hasOldAfterOverwrite, reopenText, reopenStored, aiTransText, aiStored, locked2 });
+    return JSON.stringify({ aiAfterCam, aiBtnText, transBoxText, senses, ovExists, meanAfterOverwrite, overwriteStored, locked1, hasOldAfterOverwrite, reopenText, reopenStored, aiTransText, aiStored, locked2, exAfterAi, exBtnText, exHiddenBefore, exShown, exText, exBtnOn, exHiddenAfter });
   })()`);
   let wf = {}; try { wf = JSON.parse(wordFullInfo); } catch (e) {}
   check('翻译结果展示多个词性全部义项，每条可点击，右上角有「覆盖」小按钮',
@@ -433,6 +456,10 @@ try {
     wf.aiAfterCam === true && wf.aiBtnText === 'AI 单词翻译' && /AI · 测试模型/.test(wf.aiTransText || '') &&
     /n\. 小东西/.test(wf.aiTransText || '') && /v\. 变小/.test(wf.aiTransText || '') &&
     wf.aiStored === 'n. 小东西\nv. 变小\nadj. 微小的' && wf.locked2 === true, wordFullInfo);
+  check('「AI 单词翻译」右侧有「例句」按钮，点击展开常见双语例句并可收起',
+    wf.exAfterAi === true && wf.exBtnText === '例句' && wf.exHiddenBefore === true && wf.exShown === true && wf.exBtnOn === true &&
+    /scrupulously clean/.test(wf.exText || '') && /干干净净/.test(wf.exText || '') && /做那样的事太愚蠢了/.test(wf.exText || '') &&
+    wf.exHiddenAfter === true, JSON.stringify({ exAfterAi: wf.exAfterAi, exBtnText: wf.exBtnText, exHiddenBefore: wf.exHiddenBefore, exShown: wf.exShown, exText: (wf.exText || '').slice(0, 160), exBtnOn: wf.exBtnOn, exHiddenAfter: wf.exHiddenAfter }));
 
   const hudInfo = await evl(`(async () => {
     const cache = [];

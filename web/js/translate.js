@@ -89,9 +89,43 @@ IR.translate = {
      按词性给出全部中文义项（有道智云自己的 openapi 返回的 basic.explains 也可能不全）。
      该接口同样走 apiFetch（本地转发），失败则静默回退到所选翻译接口的结果。 */
   _wordCache: new Map(),
+  _exampleLimit: 6,
   _wordPrompt: '你是专业英汉词典。用户给出一个英文单词，请给出它的完整词典释义：按词性分组（如 n. / v. / adj. / adv. 等），每行一个词性，列出该词性的所有常见中文义项，用中文分号“；”分隔。只输出释义行本身，不要英文解释、例句、编号、Markdown、引号或任何多余前后缀。',
   isSingleWord(q) {
     return /^[A-Za-z][A-Za-z'’-]+$/.test(String(q == null ? '' : q).trim());
+  },
+  _parseYoudaoExamples(j) {
+    const out = [], seen = new Set();
+    const clean = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const add = (en, zh) => {
+      en = clean(en); zh = clean(zh);
+      const k = en.toLowerCase();
+      if (!en || seen.has(k) || out.length >= this._exampleLimit) return;
+      seen.add(k); out.push({ en, zh });
+    };
+    const bp = j && j.blng_sents_part && j.blng_sents_part['sentence-pair'];
+    if (Array.isArray(bp)) for (const it of bp) {
+      if (out.length >= this._exampleLimit) break;
+      if (it) add(it.sentence || it['sentence-eng'], it['sentence-translation']);
+    }
+    const gc = j && j.collins_primary && j.collins_primary.gramcat;
+    if (Array.isArray(gc)) for (const g of gc) {
+      for (const s of ((g && g.senses) || [])) {
+        for (const ex of ((s && s.examples) || [])) {
+          if (out.length >= this._exampleLimit) break;
+          if (ex) add(ex.example, ex.sense && ex.sense.word);
+        }
+      }
+    }
+    /* 词典双语例句不够时，用权威外刊例句（只有英文）补上 */
+    if (out.length < 3) {
+      const au = j && j.auth_sents_part && j.auth_sents_part.sent;
+      if (Array.isArray(au)) for (const it of au) {
+        if (out.length >= this._exampleLimit) break;
+        if (it) add(it.foreign || it.speech, '');
+      }
+    }
+    return out;
   },
   _parseYoudaoDict(j) {
     const out = [];
@@ -128,7 +162,7 @@ IR.translate = {
         let j = null;
         try { j = await r.json(); } catch (e) { j = null; }
         const lines = this._parseYoudaoDict(j);
-        if (lines.length) out = { engine: '有道词典', text: lines.join('\n'), full: true };
+        if (lines.length) out = { engine: '有道词典', text: lines.join('\n'), full: true, examples: this._parseYoudaoExamples(j) };
       }
     } catch (e) { out = null; }
     finally { if (timer) clearTimeout(timer); }
@@ -137,6 +171,12 @@ IR.translate = {
       this._wordCache.set(key, out);
     }
     return out;
+  },
+  async wordExamples(word) {
+    const w = String(word || '').trim();
+    if (!this.isSingleWord(w)) return { engine: '有道词典', examples: [] };
+    const full = await this._youdaoDict(w);
+    return { engine: (full && full.engine) || '有道词典', examples: (full && full.examples) || [] };
   },
 
   /* ---------- 大模型翻译共用实现（OpenAI 兼容端点：阿里云百炼 / 火山方舟） ----------

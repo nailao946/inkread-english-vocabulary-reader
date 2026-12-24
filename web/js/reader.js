@@ -1865,6 +1865,50 @@ IR.reader = {
         IR.toast('已覆盖词库释义', 'ok');
         return;
       }
+      if (action === 'examples') {
+        if (isPhrase) return;
+        const box = IR.$('[data-examples]', popup);
+        if (!box) return;
+        if (!box.hidden) {                 /* 已展开：再点收起 */
+          box.hidden = true;
+          op.classList.remove('on');
+          this._placePopup(popup, popup._anchor);
+          return;
+        }
+        box.hidden = false;
+        op.classList.add('on');
+        if (box.dataset.loaded === '1') {  /* 已加载过：直接展开 */
+          this._placePopup(popup, popup._anchor);
+          return;
+        }
+        if (box.dataset.loading === '1') return;
+        box.dataset.loading = '1';
+        box.innerHTML = '<span class="wp-trans-note">例句加载中…</span>';
+        this._placePopup(popup, popup._anchor);
+        try {
+          const r = IR.translate && typeof IR.translate.wordExamples === 'function'
+            ? await IR.translate.wordExamples(word)
+            : { engine: '词典', examples: [] };
+          if (popup.hidden || popup.dataset.w !== word) return;
+          const list = (r && r.examples) || [];
+          if (!list.length) {
+            box.innerHTML = '<span class="wp-trans-note">暂时没有找到这个单词的常见例句</span>';
+          } else {
+            box.innerHTML = `<div class="wp-ex-head">常见例句<span>${IR.esc((r && r.engine) || '词典')}</span></div>` +
+              list.map((ex, i) => `<div class="wp-ex-item"><div class="wp-ex-en">${i + 1}. ${IR.esc(ex.en)}</div>` +
+                (ex.zh ? `<div class="wp-ex-zh">${IR.esc(ex.zh)}</div>` : '') + '</div>').join('');
+          }
+          box.dataset.loaded = '1';
+          this._placePopup(popup, popup._anchor);
+        } catch (err) {
+          if (popup.hidden || popup.dataset.w !== word) return;
+          box.dataset.loading = '';
+          box.innerHTML = `<span class="wp-trans-note" style="color:var(--danger)">${IR.esc(err.message || '例句加载失败')}</span>`;
+          this._placePopup(popup, popup._anchor);
+        }
+        box.dataset.loading = '';
+        return;
+      }
       if (action === 'add-sense') {
         const sense = op.dataset.sense || '';
         if (!sense) return;
@@ -1931,6 +1975,7 @@ IR.reader = {
       </div>
       <div class="wp-meaning" data-res>${entry && entry.meaning ? IR.escLines(entry.meaning) : '<span class="wp-dict-note">离线词典未收录，正在自动翻译…</span>'}</div>
       <div class="wp-trans" data-trans hidden></div>
+      <div class="wp-examples" data-examples hidden></div>
       <div class="wp-actions">
         <button class="btn btn-sm st-learning" data-op="learning" style="${status === 'learning' ? 'background:var(--w-learning);color:#fff' : ''}">标为在学</button>
         <button class="btn btn-sm st-known" data-op="known">标为已学</button>
@@ -1938,6 +1983,7 @@ IR.reader = {
         <button class="btn btn-sm btn-ghost" data-op="trans">翻译</button>
         <button class="btn btn-sm btn-ghost" data-op="cam">剑桥词典</button>
         <button class="btn btn-sm btn-ghost" data-op="ai-word">AI 单词翻译</button>
+        <button class="btn btn-sm btn-ghost" data-op="examples" title="展开常见例句">例句</button>
       </div>`;
     popup.dataset.mode = 'word';
     popup.dataset.w = word;

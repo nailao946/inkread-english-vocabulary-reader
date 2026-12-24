@@ -1,6 +1,10 @@
 /* 墨阶 InkLadder — 工具函数（DOM / 文本处理 / 提示） */
 window.IR = window.IR || {};
 
+/* ---------- 应用信息 ---------- */
+IR.APP_VERSION = '0.5.0';
+IR.GITHUB_REPO = 'https://github.com/nailao946/inkread-english-vocabulary-reader';
+
 /* ---------- DOM 快捷方式 ---------- */
 IR.$ = (sel, root) => (root || document).querySelector(sel);
 IR.$$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));

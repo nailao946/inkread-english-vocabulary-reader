@@ -140,6 +140,7 @@ IR.settingsPage = {
         <button data-tab="llm">大模型</button>
         <button data-tab="storage">存储与存档</button>
         <button data-tab="data">数据与配置</button>
+        <button data-tab="github">GitHub · 关于</button>
       </nav>
       <div class="settings-body">
       <div class="panel settings-section" data-sec="theme">
@@ -410,6 +411,31 @@ IR.settingsPage = {
           <input type="file" accept=".json" data-bk-file hidden>
         </div>
         <p class="settings-note">全量备份额外含生词库；恢复后自动刷新。数据只存本机，不上传。</p>
+      </div>
+      <div class="panel settings-section gh-section" data-sec="github">
+        <h3>GitHub · 关于</h3>
+        <div class="gh-card">
+          <div class="gh-main">
+            <div class="gh-title">
+              <span class="gh-mark">墨</span>
+              <div>
+                <b>墨阶 InkLadder</b>
+                <div class="gh-sub">本地优先的英语精读与生词量分析工具</div>
+              </div>
+            </div>
+            <div class="gh-ver-row">
+              <span class="gh-ver">当前版本 <b data-gh-ver>v${IR.esc(IR.APP_VERSION || '0.5.0')}</b></span>
+              <button type="button" class="btn btn-sm" data-gh-check>检测更新</button>
+              <span class="gh-status" data-gh-status></span>
+            </div>
+          </div>
+          <div class="gh-actions">
+            <a class="btn btn-primary gh-star" href="${IR.esc(IR.GITHUB_REPO || '')}" target="_blank" rel="noopener" title="在 GitHub 打开仓库，点 Star 支持作者">★ 支持作者 · 点个小星星</a>
+            <a class="btn" href="${IR.esc(IR.GITHUB_REPO || '')}" target="_blank" rel="noopener">跳转到 GitHub 仓库 ↗</a>
+            <a class="btn btn-ghost" href="${IR.esc((IR.GITHUB_REPO || '') + '/releases')}" target="_blank" rel="noopener">Release 版本记录 ↗</a>
+          </div>
+        </div>
+        <p class="settings-note">点「检测更新」会读取 GitHub 最新的 Release 版本号并与当前版本对比；点小星星会打开 GitHub 仓库页面，登录后点 Star 即可支持作者。</p>
       </div>
       </div><!-- /settings-body -->
       </div><!-- /settings-layout -->`;
@@ -1121,6 +1147,68 @@ IR.settingsPage = {
       if (cfgInput.files[0]) IR.importConfig(cfgInput.files[0]);
       cfgInput.value = '';
     });
+
+    /* ---------- GitHub 关于区：版本号 + 检测更新（读最新 Release 对比） ---------- */
+    const ghCheck = IR.$('[data-gh-check]', mountEl);
+    if (ghCheck) {
+      const curVer = IR.APP_VERSION || '0.5.0';
+      const ghStatus = IR.$('[data-gh-status]', mountEl);
+      const parseVer = v => String(v || '').replace(/^v/i, '').split(/[^\d]+/).filter(Boolean).map(Number);
+      const cmpVer = (a, b) => {
+        const x = parseVer(a), y = parseVer(b);
+        for (let i = 0; i < Math.max(3, x.length, y.length); i++) {
+          if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1;
+        }
+        return 0;
+      };
+      ghCheck.addEventListener('click', async () => {
+        if (ghCheck.disabled) return;
+        const oldLabel = ghCheck.textContent;
+        ghCheck.disabled = true;
+        ghCheck.textContent = '检测中…';
+        ghStatus.className = 'gh-status';
+        ghStatus.textContent = '';
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
+        try {
+          const api = 'https://api.github.com/repos/nailao946/inkread-english-vocabulary-reader/releases/latest';
+          const opts = { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined };
+          let r;
+          try {
+            r = IR.translate && IR.translate.apiFetch
+              ? await IR.translate.apiFetch(api, opts)
+              : await fetch(api, opts);
+          } catch (e1) {
+            r = await fetch(api, opts);
+          }
+          if (!r || !r.ok) throw new Error('GitHub 返回 HTTP ' + (r ? r.status : '错误'));
+          const rel = await r.json();
+          const latest = String((rel && (rel.tag_name || rel.name)) || '').trim();
+          if (!latest) throw new Error('Release 未返回版本号');
+          if (cmpVer(latest, curVer) > 0) {
+            const link = (rel && rel.html_url) || ((IR.GITHUB_REPO || '') + '/releases');
+            ghStatus.className = 'gh-status ok';
+            ghStatus.innerHTML = `发现新版本 <b>${IR.esc(latest)}</b> · <a href="${IR.esc(link)}" target="_blank" rel="noopener">查看更新 ↗</a>`;
+            IR.toast('发现新版本 ' + latest, 'ok');
+          } else {
+            ghStatus.className = 'gh-status ok';
+            ghStatus.textContent = cmpVer(latest, curVer) === 0
+              ? '已是最新版本'
+              : `已是最新版本（当前 v${curVer} 高于线上 ${latest}）`;
+            IR.toast('当前已是最新版本 v' + curVer, 'ok');
+          }
+        } catch (err) {
+          const msg = err && err.name === 'AbortError' ? '请求超时' : ((err && err.message) || String(err));
+          ghStatus.className = 'gh-status err';
+          ghStatus.textContent = '检测失败：' + msg;
+          IR.toast('检测更新失败：' + msg, 'err');
+        } finally {
+          if (tm) clearTimeout(tm);
+          ghCheck.disabled = false;
+          ghCheck.textContent = oldLabel;
+        }
+      });
+    }
 
     /* 左侧悬浮 tab 栏（点击跳分区 + 滚动高亮） */
     this._bindSettingTabs(mountEl);

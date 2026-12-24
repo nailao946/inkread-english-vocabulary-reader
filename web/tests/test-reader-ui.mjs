@@ -182,6 +182,35 @@ try {
   await evl("document.querySelector('[data-keys-reset]').click()");
   check('恢复默认快捷键可用', await evl("IR.settings.data.reader.keys.prevPage === 'ArrowLeft' && IR.settings.data.reader.keys.nextPage === 'ArrowRight'") === true);
 
+  /* 设置最底部 GitHub 区：仓库/Star 跳转、版本号、检测更新（Release 版本对比） */
+  const ghInfo = await evl(`(async () => {
+    const secs = [...document.querySelectorAll('.settings-body .settings-section')];
+    const sec = document.querySelector('[data-sec="github"]');
+    const nav = document.querySelector('.settings-tabs [data-tab="github"]');
+    if (!sec) return JSON.stringify({ err: 'no github section' });
+    const star = sec.querySelector('.gh-star');
+    const btn = sec.querySelector('[data-gh-check]');
+    const status = sec.querySelector('[data-gh-status]');
+    const ver = sec.querySelector('[data-gh-ver]').textContent.trim();
+    const orig = IR.translate.apiFetch;
+    IR.translate.apiFetch = async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'v9.9.9', html_url: 'https://github.com/nailao946/inkread-english-vocabulary-reader/releases/tag/v9.9.9' }) });
+    btn.click();
+    for (let i = 0; i < 80 && !/发现新版本/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const newText = status.textContent;
+    IR.translate.apiFetch = async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'v0.5.0', html_url: '' }) });
+    btn.click();
+    for (let i = 0; i < 80 && !/已是最新/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const latestText = status.textContent;
+    IR.translate.apiFetch = orig;
+    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), ver, newText, latestText, btnDisabled: btn.disabled });
+  })()`);
+  let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
+  check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
+    gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
+    gh.ver === 'v0.5.0' && gh.btnDisabled === false, ghInfo);
+  check('检测更新：读取 Release 对比，新版本提示发现/最新版本提示已是最新',
+    /发现新版本/.test(gh.newText || '') && /v9\.9\.9/.test(gh.newText || '') && /已是最新/.test(gh.latestText || ''), ghInfo);
+
   /* ---------- 5. 书架回归：目录按钮不浮到书架 / 分组按阅读顺序 / 右下角词汇悬浮组件 / 长书打开性能 ---------- */
   await evl("document.querySelector('[data-page=\"reader\"]').click()");
   await sleep(250);

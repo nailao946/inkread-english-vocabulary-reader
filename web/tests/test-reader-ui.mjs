@@ -202,12 +202,12 @@ try {
     for (let i = 0; i < 80 && !/已是最新/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
     const latestText = status.textContent;
     IR.translate.apiFetch = orig;
-    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), ver, newText, latestText, btnDisabled: btn.disabled });
+    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), ver, appVer: 'v' + IR.APP_VERSION, newText, latestText, btnDisabled: btn.disabled });
   })()`);
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
     gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
-    gh.ver === 'v0.5.0' && gh.btnDisabled === false, ghInfo);
+    gh.ver === gh.appVer && gh.ver === 'v0.6.0' && gh.btnDisabled === false, ghInfo);
   check('检测更新：读取 Release 对比，新版本提示发现/最新版本提示已是最新',
     /发现新版本/.test(gh.newText || '') && /v9\.9\.9/.test(gh.newText || '') && /已是最新/.test(gh.latestText || ''), ghInfo);
 

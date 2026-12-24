@@ -1814,19 +1814,55 @@ IR.reader = {
         else IR.toast('这个词已不在当前页面（可能已翻页重排），请重新点词组', 'err');
         return;
       }
-      if (action === 'trans') {
+      if (action === 'trans' || action === 'ai-word') {
+        const isAi = action === 'ai-word';
+        if (isPhrase && isAi) return;
+        popup.dataset.manualTrans = '1';
         const box = IR.$('[data-trans]', popup);
         box.hidden = false;
-        box.innerHTML = '<span class="wp-trans-note">翻译中…</span>';
+        box.innerHTML = `<span class="wp-trans-note">${isAi ? 'AI 单词翻译中…' : '翻译中…'}</span>`;
+        this._placePopup(popup, popup._anchor);
         try {
-          /* 手动点「翻译」时强制重新请求翻译平台，不直接返回词表里已有的旧释义 */
-          const r = await this._translateWord(isPhrase ? key : word, { fresh: true });
+          let r;
+          if (isAi) {
+            if (!IR.ai || typeof IR.ai.translateWord !== 'function') throw new Error('AI 模块未加载');
+            if (typeof IR.ai.active === 'function' && !IR.ai.active()) throw new Error('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型');
+            r = await IR.ai.translateWord(word);
+          } else {
+            /* 手动点「翻译」时强制重新请求翻译平台，不直接返回词表里已有的旧释义；单词会自动取完整词典义项 */
+            r = await this._translateWord(isPhrase ? key : word, { fresh: true });
+          }
+          if (popup.hidden || popup.dataset.w !== word) return;   /* 弹窗已关或已换词 */
           this._renderTransResult(popup, r, isPhrase);
-          /* 手动翻译结果不自动写入词库：等用户点释义后再并入，避免没点也悄悄覆盖/合并 */
+          /* 手动翻译结果不自动写入词库：等用户点单条释义并入，或点「覆盖」用全部释义替换 */
         } catch (err) {
+          if (popup.hidden || popup.dataset.w !== word) return;
           box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
           this._placePopup(popup, popup._anchor);
         }
+        return;
+      }
+      if (action === 'overwrite-sense') {
+        if (popup.dataset.mode !== 'word') return;
+        const text = String(popup.dataset.transText || '').trim();
+        if (!text) return;
+        /* 用这次翻译/词典的全部释义完全替换词库原释义（清空原有内容，并锁定不再自动并入离线旧释义） */
+        popup.dataset.m = text;
+        popup.dataset.overwritten = '1';
+        delete popup.dataset.userMerged;
+        const meanEl = IR.$('[data-res]', popup);
+        if (meanEl) meanEl.innerHTML = IR.escLines(text);
+        const hint = IR.$('.wp-trans-hint', popup);
+        if (hint) hint.textContent = '已用这次翻译覆盖词库释义（原有释义已清空）';
+        IR.$$('.wp-trans-sense[data-sense]', popup).forEach(btn => {
+          btn.disabled = true;
+          btn.classList.add('added');
+          btn.innerHTML = IR.esc(btn.dataset.sense || '') + '<i>✓ 已加入</i>';
+          btn.title = '已在词库中';
+        });
+        this._placePopup(popup, popup._anchor);
+        await IR.vocab.setMeaning(key, text, display, { locked: true });
+        IR.toast('已覆盖词库释义', 'ok');
         return;
       }
       if (action === 'add-sense') {
@@ -1901,6 +1937,7 @@ IR.reader = {
         <button class="btn btn-sm st-new" data-op="new">＋ 生词本</button>
         <button class="btn btn-sm btn-ghost" data-op="trans">翻译</button>
         <button class="btn btn-sm btn-ghost" data-op="cam">剑桥词典</button>
+        <button class="btn btn-sm btn-ghost" data-op="ai-word">AI 单词翻译</button>
       </div>`;
     popup.dataset.mode = 'word';
     popup.dataset.w = word;
@@ -1908,6 +1945,9 @@ IR.reader = {
     popup.dataset.d = word;
     popup.dataset.m = entry && entry.meaning ? entry.meaning : '';   /* 当前已知的中文释义（标记时随词入库） */
     delete popup.dataset.userMerged;
+    delete popup.dataset.overwritten;
+    delete popup.dataset.manualTrans;
+    delete popup.dataset.transText;
     popup.hidden = false;
     const r = this._anchorRect(span);
     popup._anchor = r;
@@ -1925,7 +1965,9 @@ IR.reader = {
         if (popup.hidden || popup.dataset.w !== word) return;   // 弹窗已关或已换词，放弃更新
         if (res) {
           if (phonEl && res.phonetic) phonEl.textContent = '/' + res.phonetic + '/';
-          if (res.meaning) {
+          /* 用户点过「覆盖」的词释义已锁定：不再把离线词典旧释义重新并回来 */
+          const locked = popup.dataset.overwritten === '1' || !!(entry && entry.meaningLocked);
+          if (res.meaning && !locked) {
             /* 词表里已有翻译释义（如「愚蠢的」）时与离线词典释义合并展示/入库：词典在前、原有释义在后，不丢任何一边 */
             const prev = popup.dataset.m || '';
             const combined = IR.vocab.mergeMeanings ? IR.vocab.mergeMeanings(res.meaning, prev) : res.meaning;
@@ -1998,6 +2040,7 @@ IR.reader = {
 
   /* 释义回填/合并：弹窗当前释义与传入释义按行合并（已有词典释义 + 新翻译都保留），并写入词表 */
   _persistMeaning(popup, text) {
+    if (popup.dataset.overwritten === '1') return;   /* 已被用户「覆盖」钉住，不再自动合并 */
     const t = String(text || '').trim();
     if (!t) return;
     const cur = String(popup.dataset.m || '').trim();
@@ -2057,7 +2100,8 @@ IR.reader = {
     }, delay == null ? 1500 : delay);
   },
 
-  /* 渲染单词「翻译」结果：新释义可点击并入词库，已有释义显示为普通文本 */
+  /* 渲染单词「翻译」结果：新释义可点击并入词库，已有释义显示为普通文本；
+     右上角「覆盖」按钮可用这次翻译/词典的全部释义直接替换词库原释义 */
   _renderTransResult(popup, r, isPhrase) {
     const box = IR.$('[data-trans]', popup);
     if (!box) return;
@@ -2067,6 +2111,7 @@ IR.reader = {
     const key = popup.dataset.k;
     const entry = isWord && IR.vocab.cache ? IR.vocab.cache.find(e => e.word === key) : null;
     const cur = isWord ? (popup.dataset.m || (entry && entry.meaning) || '') : '';
+    if (isWord) popup.dataset.transText = text;
     let hasNew = false;
     const body = (lines.length ? lines : [text]).map(line => {
       if (!isWord) return IR.esc(line);
@@ -2074,8 +2119,11 @@ IR.reader = {
       hasNew = true;
       return `<button type="button" class="wp-trans-sense" data-op="add-sense" data-sense="${IR.esc(line)}" title="点击把这个意思并入词库">${IR.esc(line)}<i>＋</i></button>`;
     }).join('<br>');
-    box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + body +
-      (isWord ? `<div class="wp-trans-hint">${hasNew ? '点击释义可并入词库，保留原有释义' : '该释义已在词库中'}</div>` : '');
+    const head = isWord
+      ? `<div class="wp-trans-head"><b>${IR.esc(r.engine)}</b><button type="button" class="wp-trans-overwrite" data-op="overwrite-sense" title="用这次翻译的全部释义覆盖词库，原有释义会被清空">覆盖</button></div>`
+      : `<b>${IR.esc(r.engine)}</b>：`;
+    box.innerHTML = head + '<div class="wp-trans-body">' + body + '</div>' +
+      (isWord ? `<div class="wp-trans-hint">${hasNew ? '点击单条释义可并入词库（保留原有释义）；点右上「覆盖」可用全部释义替换原释义' : '释义均已在词库中；点右上「覆盖」可用这次翻译替换原释义'}</div>` : '');
     this._placePopup(popup, popup._anchor);
   },
 
@@ -2118,12 +2166,12 @@ IR.reader = {
     box.innerHTML = '<span class="wp-trans-note">翻译中…</span>';
     try {
       const r = await this._translateWord(query || word);   /* query：词组用基形查离线词组库 */
-      if (popup.hidden || popup.dataset.w !== word) return;   /* 弹窗已关或已换词 */
+      if (popup.hidden || popup.dataset.w !== word || popup.dataset.manualTrans === '1') return;   /* 弹窗已关/已换词/用户已手动翻译 */
       box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + IR.escLines(r.text);
       this._persistMeaning(popup, r.text);          /* 译文回存词表 */
       this._placePopup(popup, popup._anchor);
     } catch (err) {
-      if (popup.hidden || popup.dataset.w !== word) return;
+      if (popup.hidden || popup.dataset.w !== word || popup.dataset.manualTrans === '1') return;
       box.innerHTML = `<span class="wp-trans-note" style="color:var(--danger)">${IR.esc(err.message)}</span>`;
       this._placePopup(popup, popup._anchor);
     }

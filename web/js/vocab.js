@@ -14,9 +14,10 @@ IR.vocab = {
     document.dispatchEvent(new CustomEvent('ir:vocabchange'));
   },
 
-  async mark(word, display, status, meaning) {
+  async mark(word, display, status, meaning, opts) {
     const now = Date.now();
     const old = await IR.vocabStore.get(word);
+    const locked = opts && opts.locked != null ? !!opts.locked : !!(old && old.meaningLocked);
     const entry = {
       word,
       display: display || (old && old.display) || word,
@@ -24,6 +25,7 @@ IR.vocab = {
       status, source: old && old.source || 'reader', updatedAt: now,
       addedAt: old && old.addedAt || now
     };
+    if (locked) entry.meaningLocked = true;
     await IR.vocabStore.put(entry);
     if (this.statusMap) this.statusMap.set(word, status);
     const i = this.cache.findIndex(e => e.word === word);
@@ -79,13 +81,16 @@ IR.vocab = {
     return out.join('\n');
   },
 
-  /* 直接写入完整释义（保留原状态/来源；内容没变不重复写库） */
-  async setMeaning(word, meaning, display) {
+  /* 直接写入完整释义（保留原状态/来源；内容没变不重复写库）
+     opts.locked=true 表示这是用户点「覆盖」明确钉住的释义：之后点词不再自动并入离线词典旧释义 */
+  async setMeaning(word, meaning, display, opts) {
     const m = String(meaning || '').trim();
     if (!m) return null;
     const old = await IR.vocabStore.get(word);
-    if (old && String(old.meaning || '').trim() === m) return m;
-    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', m);
+    const same = old && String(old.meaning || '').trim() === m;
+    const wantLocked = opts && opts.locked != null ? !!opts.locked : !!(old && old.meaningLocked);
+    if (same && (!!(old && old.meaningLocked)) === wantLocked) return m;
+    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', m, { locked: wantLocked });
     return m;
   },
 

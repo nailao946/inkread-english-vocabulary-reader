@@ -451,6 +451,29 @@ IR.ai = {
     return { text: outText, engine: 'AI · ' + this.label(cfg), model: cfg.model };
   },
 
+  /* ---------- AI 单词全义翻译（单词弹窗里的「AI 单词翻译」按钮） ---------- */
+  async translateWord(word, opts) {
+    opts = opts || {};
+    const w = String(word || '').trim();
+    if (!w) throw new Error('缺少要查询的单词');
+    const cfg = opts.config ? this.normalize(opts.config) : (opts.modelId ? this.get(opts.modelId) : this.active());
+    if (!cfg) throw new Error('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型');
+    const system = '你是专业英汉词典。请给出英文单词的完整词典释义：按词性分组（如 n. / v. / adj. / adv. 等），每行一个词性，列出该词性的所有常见中文义项，用中文分号“；”分隔。只输出释义行本身，不要英文解释、例句、编号、Markdown、引号或任何多余前后缀。';
+    const raw = await this.chat([
+      { role: 'system', content: system },
+      { role: 'user', content: w }
+    ], { config: cfg, temperature: 0.2, maxTokens: 1600 });
+    const text = String(raw || '')
+      .replace(/^```(?:text)?\s*/i, '').replace(/\s*```$/i, '')
+      .split(/\r?\n+/)
+      .map(line => line.replace(/\*\*/g, '').replace(/^\s*(?:[-*•#>]+\s*|\d+[.、)]\s*)/, '').trim())
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    if (!text) throw new Error('AI 没有返回单词释义');
+    return { text, engine: 'AI · ' + this.label(cfg), model: cfg.model, full: true };
+  },
+
   /* ---------- 学习者词汇画像（AI 找书 / AI 生成书共用） ---------- */
   vocabProfile(maxChars) {
     const all = (IR.vocab && Array.isArray(IR.vocab.cache)) ? IR.vocab.cache : [];

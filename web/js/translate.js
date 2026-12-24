@@ -84,15 +84,72 @@ IR.translate = {
       .trim();
   },
 
+  /* ---------- 单词全义查询 ----------
+     机器翻译接口对单个单词通常只返回一两个对应词；查单词时统一用有道词典完整词条补全，
+     按词性给出全部中文义项（有道智云自己的 openapi 返回的 basic.explains 也可能不全）。
+     该接口同样走 apiFetch（本地转发），失败则静默回退到所选翻译接口的结果。 */
+  _wordCache: new Map(),
+  _wordPrompt: '你是专业英汉词典。用户给出一个英文单词，请给出它的完整词典释义：按词性分组（如 n. / v. / adj. / adv. 等），每行一个词性，列出该词性的所有常见中文义项，用中文分号“；”分隔。只输出释义行本身，不要英文解释、例句、编号、Markdown、引号或任何多余前后缀。',
+  isSingleWord(q) {
+    return /^[A-Za-z][A-Za-z'’-]+$/.test(String(q == null ? '' : q).trim());
+  },
+  _parseYoudaoDict(j) {
+    const out = [];
+    const words = j && j.ec && Array.isArray(j.ec.word) ? j.ec.word : [];
+    for (const w of words) {
+      const trs = w && Array.isArray(w.trs) ? w.trs : [];
+      for (const tr of trs) {
+        const list = tr && Array.isArray(tr.tr) ? tr.tr : [];
+        for (const t of list) {
+          const raw = t && t.l && t.l.i;
+          const arr = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+          for (const s of arr) {
+            const line = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+            if (line) out.push(line);
+          }
+        }
+      }
+    }
+    return Array.from(new Set(out));
+  },
+  async _youdaoDict(word) {
+    if (!this.isSingleWord(word)) return null;
+    const key = String(word).trim().toLowerCase();
+    if (this._wordCache.has(key)) return this._wordCache.get(key);
+    let out = null, timer = null, ctrl = null;
+    try {
+      if (typeof AbortController !== 'undefined') {
+        ctrl = new AbortController();
+        timer = setTimeout(() => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } }, 10000);
+      }
+      const u = 'https://dict.youdao.com/jsonapi?q=' + encodeURIComponent(key);
+      const r = await this.apiFetch(u, ctrl ? { method: 'GET', signal: ctrl.signal } : { method: 'GET' });
+      if (r && r.ok !== false) {
+        let j = null;
+        try { j = await r.json(); } catch (e) { j = null; }
+        const lines = this._parseYoudaoDict(j);
+        if (lines.length) out = { engine: '有道词典', text: lines.join('\n'), full: true };
+      }
+    } catch (e) { out = null; }
+    finally { if (timer) clearTimeout(timer); }
+    if (out) {
+      if (this._wordCache.size > 200) this._wordCache.clear();
+      this._wordCache.set(key, out);
+    }
+    return out;
+  },
+
   /* ---------- 大模型翻译共用实现（OpenAI 兼容端点：阿里云百炼 / 火山方舟） ----------
      两家都只要一个 API Key，请求体与响应结构一致（chat/completions）。 */
   async _chatTranslate(opts) {
     const useModel = (opts.model || '').trim() || opts.defModel;
+    const system = opts.word ? this._wordPrompt
+      : '你是专业翻译引擎。把用户给出的内容翻译成简体中文，只输出译文本身，不要解释、不要引号、不要任何多余前后缀。';
     const body = JSON.stringify({
       model: useModel,
       temperature: 0.2,
       messages: [
-        { role: 'system', content: '你是专业翻译引擎。把用户给出的内容翻译成简体中文，只输出译文本身，不要解释、不要引号、不要任何多余前后缀。' },
+        { role: 'system', content: system },
         { role: 'user', content: opts.q }
       ]
     });
@@ -119,19 +176,20 @@ IR.translate = {
         '（若提示模型不存在/未开通，请把设置里的「模型」改成你已开通的模型名或接入点 ID）');
     }
     const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-    return { engine: opts.label, text: String(t || '（无结果）').trim() };
+    return { engine: opts.label, text: String(t || '（无结果）').trim(), full: !!opts.word };
   },
 
   /* ---------- 阿里云百炼（只要 API Key，OpenAI 兼容端点） ----------
      API Key：bailian.console.aliyun.com → API-KEY（形如 sk-xxxx）
      不需要 AccessKey/Secret，也不需要单独开通机器翻译产品。 */
-  async aliyun(q) {
+  async aliyun(q, opts) {
     const c = IR.settings.data.api.aliyun || {};
     const key = this._cleanKey(c.apiKey);
     if (!key) throw new Error('未配置阿里云百炼：设置 → 翻译接口 填 API Key');
     return this._chatTranslate({
       url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
       apiKey: key, model: c.model, q, label: '阿里云百炼', defModel: 'qwen-plus',
+      word: !!(opts && opts.word && this.isSingleWord(q)),
       keyHint: '百炼 Key 以 sk- 开头，在 bailian.console.aliyun.com → API-KEY 管理 复制；其他平台的 Key 不能混用'
     });
   },
@@ -200,7 +258,7 @@ IR.translate = {
      也可填其他已开通的通用模型名（doubao-…，走 chat/completions）或推理接入点 ID（ep-…）。
      实测：翻译模型不支持 chat/completions（报 does not support this api），
      translation_options 必填且 source_language 不支持 auto → 锁定 en → zh。 */
-  async volcano(q) {
+  async volcano(q, opts) {
     const c = IR.settings.data.api.volcano || {};
     const key = this._cleanKey(c.apiKey);
     if (!key) throw new Error('未配置火山方舟：设置 → 翻译接口 填 API Key');
@@ -217,6 +275,7 @@ IR.translate = {
     return this._chatTranslate({
       url: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
       apiKey: key, model: useModel, q, label: '火山方舟', defModel: 'doubao-seed-translation-250915',
+      word: !!(opts && opts.word && this.isSingleWord(q)),
       keyHint: '方舟 Key 形如 ark-<UUID>，在 console.volcengine.com/ark → API Key 管理复制；ep-… 是接入点 ID（填「模型」栏），不能当 Key'
     });
   },
@@ -455,12 +514,17 @@ IR.translate = {
     if (j.basic && j.basic.explains) out += (out ? '\n' : '') + j.basic.explains.join('；');
     return { engine: '有道', text: (out || '（无结果）').trim() };
   },
-  async youdao(q) {
+  async youdao(q, opts) {
     const api = IR.settings.data.api.youdao;
     const appId = (api.key || '').trim();
     const apiKey = (api.apiKeys || '').trim();
     const secret = (api.secret || '').trim();
     if (!secret || (!appId && !apiKey)) throw new Error('未配置有道：设置 → 翻译接口 填 应用ID（或 API Keys）/ 应用密钥');
+    /* 查单词优先取有道词典完整词条（按词性列出全部义项）；失败再回退到翻译 openapi */
+    if (this.isSingleWord(q)) {
+      const full = await this._youdaoDict(q);
+      if (full) return full;
+    }
     if (appId) {
       try { return await this._youdaoCall(q, appId, secret); }
       catch (e) {
@@ -618,11 +682,26 @@ IR.translate = {
     return { engine: '必应', text: (text || '（无结果）').trim() };
   },
 
-  /* ---------- 统一入口 ---------- */
+  /* ---------- 统一入口 ----------
+     opts.word=true 可用于单词查询；无论选的是哪家翻译接口，单词都会尽量补全为完整词典义项：
+     · 大模型接口：提示词改为「按词性列出全部常见义项」
+     · 有道：直接取有道词典完整词条
+     · 其他机翻接口：保留接口可用性校验与调用，再补上有道词典完整义项（取不到则用原译文） */
   _engines: ['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl', 'ms', 'libre', 'google', 'bing', 'mymemory'],
-  async run(q, engine) {
+  async _enrichWord(r, q, word) {
+    if (!word || !r || r.full) return r;
+    const full = await this._youdaoDict(q);
+    if (!full) return r;
+    return { engine: (r.engine || '翻译') + ' · 有道词典全义', text: full.text, full: true };
+  },
+  async run(q, engine, opts) {
     const e = engine || IR.settings.data.api.engine || 'auto';
-    if (this._engines.indexOf(e) >= 0) return this[e](q);
+    const word = this.isSingleWord(q) && !(opts && opts.full === false);
+    const callOpts = Object.assign({}, opts || {}, { word });
+    if (this._engines.indexOf(e) >= 0) {
+      const r = await this[e](q, callOpts);
+      return this._enrichWord(r, q, word);
+    }
     /* auto：已配置的官方接口依次尝试（有道 → 阿里百炼 → 阿里机器翻译 → 火山方舟 → 火山机器翻译 v3 → 火山机器翻译经典
        → DeepL → 微软 → LibreTranslate），最后兜底免费 MyMemory */
     const api = IR.settings.data.api;
@@ -661,7 +740,10 @@ IR.translate = {
 
     const errs = [];
     for (const name of chain) {
-      try { return await this[name](q); }
+      try {
+        const r = await this[name](q, callOpts);
+        return await this._enrichWord(r, q, word);
+      }
       catch (err) { errs.push(err.message); }
     }
     throw new Error(errs.join('；') || '没有可用的翻译引擎');

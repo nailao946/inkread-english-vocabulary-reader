@@ -341,6 +341,64 @@ check('Libre 无协议时补 https', libreUrls[0] === 'https://my-libre.example.
 IR.settings.data.api.libre = { url: '', apiKey: '' };
 T.apiFetch = origFetchApi;
 
+/* 3e. 单词全义：有道词典完整词条解析 + 其他接口自动补全 + 大模型单词提示词 */
+{
+  const of = T.apiFetch;
+  const dictSample = { ec: { word: [{ trs: [
+    { tr: [{ l: { i: ['adj. 洁净的，干净的；无污染的；清白的'] } }] },
+    { tr: [{ l: { i: ['v. （使）清洁，清理；变干净'] } }] },
+    { tr: [{ l: { i: ['n. 清洁，清扫，打扫'] } }] },
+    { tr: [{ l: { i: ['adv. 彻底地，完全地'] } }] },
+    { tr: [{ l: { i: ['adv. 彻底地，完全地'] } }] }
+  ] }] } };
+  const lines = T._parseYoudaoDict(dictSample);
+  check('有道词典词条解析：按词性提取全部义项并去重',
+    lines.length === 4 && lines[0].indexOf('洁净的') >= 0 && lines[1].indexOf('清洁，清理') >= 0 && lines[3].indexOf('彻底地') >= 0, JSON.stringify(lines));
+
+  T._wordCache.clear();
+  let dictUrls = [];
+  T.apiFetch = async (url) => {
+    dictUrls.push(url);
+    if (/dict\.youdao\.com\/jsonapi/.test(url)) return { ok: true, status: 200, json: async () => dictSample };
+    return { ok: true, status: 200, json: async () => ({ Response: { TargetText: '干净' } }) };
+  };
+  const yd = await T._youdaoDict('clean');
+  check('单词全义来自有道词典 jsonapi（走 apiFetch 本地转发）',
+    yd && yd.engine === '有道词典' && yd.full === true && yd.text.split('\n').length === 4 &&
+    dictUrls[0] === 'https://dict.youdao.com/jsonapi?q=clean', JSON.stringify(dictUrls));
+  check('非单词/短语不走词典全义接口', (await T._youdaoDict('clean room')) === null);
+
+  IR.settings.data.api.youdao = { key: 'appid', apiKeys: '', secret: 'secret' };
+  T._wordCache.clear();
+  const yfull = await T.youdao('clean');
+  check('有道查询单词优先返回完整词典义项', yfull.engine === '有道词典' && yfull.full === true && yfull.text.split('\n').length === 4, JSON.stringify(yfull));
+  IR.settings.data.api.youdao = { key: '', apiKeys: '', secret: '' };
+
+  IR.settings.data.api.tencent = { secretId: 'id', secretKey: 'key', region: 'ap-guangzhou' };
+  T._wordCache.clear();
+  const tfull = await T.run('clean', 'tencent');
+  check('其他机翻接口查单词时也补全为完整词典义项',
+    tfull.full === true && tfull.engine === '腾讯云 · 有道词典全义' && tfull.text.indexOf('n. 清洁') >= 0, JSON.stringify(tfull));
+  IR.settings.data.api.tencent = { secretId: '', secretKey: '', region: 'ap-guangzhou' };
+
+  let capBody = null;
+  T.apiFetch = async (url, opts) => {
+    if (/dashscope\.aliyuncs\.com/.test(url)) {
+      capBody = JSON.parse(opts.body);
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'adj. 洁净的；干净的\nv. 清洁' } }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  IR.settings.data.api.aliyun = { apiKey: 'sk-test', model: '' };
+  const aw = await T.aliyun('clean', { word: true });
+  check('大模型接口查单词改用「完整词典释义」提示词并标记 full',
+    aw.full === true && capBody && capBody.messages[0].content.indexOf('完整词典释义') >= 0 && capBody.messages[0].content.indexOf('所有常见中文义项') >= 0,
+    JSON.stringify(capBody && capBody.messages[0]));
+  IR.settings.data.api.aliyun = { apiKey: '', model: '' };
+  T.apiFetch = of;
+  T._wordCache.clear();
+}
+
 /* 4. 引擎分派：指定引擎走对应实现 */
 T.mymemory = async () => ({ engine: 'MyMemory', text: '桩' });
 check('run 指定 mymemory', (await T.run('x', 'mymemory')).engine === 'MyMemory');

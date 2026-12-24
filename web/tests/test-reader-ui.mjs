@@ -359,6 +359,81 @@ try {
     wm.posBottom && wm.posBottom.b <= wm.vh - 22 && wm.posBottom.t >= 8, JSON.stringify({ l: wm.posLeft, r: wm.posRight, b: wm.posBottom }));
   check('鼠标移开单词弹窗后约 1.5 秒自动消失', wm.autoClosed === true, JSON.stringify(wm.autoClosed));
 
+  /* 10c. 单词全义翻译 / 右侧 AI 单词翻译按钮 / 「覆盖」按钮清空原释义并锁定 */
+  const wordFullInfo = await evl(`(async () => {
+    const origRun = IR.translate.run;
+    const hadAiWord = !!(IR.ai && IR.ai.translateWord);
+    const origAiWord = IR.ai && IR.ai.translateWord;
+    const origAiActive = IR.ai && IR.ai.active;
+    IR.translate.run = async () => ({ engine: '有道词典', text: 'adj. 洁净的，干净的；无污染的；清白的\\nv. （使）清洁，清理；变干净\\nn. 清洁，清扫，打扫\\nadv. 彻底地，完全地' });
+    IR.ai = IR.ai || {};
+    IR.ai.active = () => ({ id: 'e2e-model', name: '测试模型' });
+    IR.ai.translateWord = async () => ({ engine: 'AI · 测试模型', text: 'n. 小东西\\nv. 变小\\nadj. 微小的' });
+    await IR.vocab.reload();
+    await IR.vocab.mark('small', 'small', 'learning', 'a. 小的；年幼的');
+    IR.settings.data.tts.autoSpeak = false;
+    await IR.reader.openBook('popbook');
+    await new Promise(r => setTimeout(r, 150));
+    const span = document.querySelector('.article .w[data-w="small"]');
+    if (!span) return JSON.stringify({ err: 'no small span' });
+    span.click();
+    await new Promise(r => setTimeout(r, 180));
+    const popup = document.querySelector('#wordPopup');
+    const cam = popup.querySelector('[data-op="cam"]');
+    const aiBtn = popup.querySelector('[data-op="ai-word"]');
+    const aiAfterCam = !!(cam && aiBtn && (cam.compareDocumentPosition(aiBtn) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const aiBtnText = aiBtn ? aiBtn.textContent.trim() : '';
+    popup.querySelector('[data-op="trans"]').click();
+    for (let i = 0; i < 40 && !popup.querySelector('.wp-trans-overwrite'); i++) await new Promise(r => setTimeout(r, 50));
+    const transBoxText = popup.querySelector('.wp-trans') ? popup.querySelector('.wp-trans').textContent : '';
+    const senses = popup.querySelectorAll('.wp-trans-sense').length;
+    const ov = popup.querySelector('.wp-trans-overwrite');
+    const ovExists = !!ov && ov.textContent.trim() === '覆盖';
+    if (ov) ov.click();
+    await new Promise(r => setTimeout(r, 250));
+    let e = IR.vocab.cache.find(x => x.word === 'small') || await IR.vocabStore.get('small');
+    const meanAfterOverwrite = popup.querySelector('.wp-meaning') ? popup.querySelector('.wp-meaning').textContent : '';
+    const overwriteStored = e ? e.meaning : '';
+    const locked1 = !!(e && e.meaningLocked);
+    const hasOldAfterOverwrite = overwriteStored.indexOf('年幼的') >= 0;
+
+    /* 关掉重开：已覆盖的释义不能被离线词典旧释义重新并回来 */
+    IR.reader._closePopup(popup);
+    span.click();
+    await new Promise(r => setTimeout(r, 300));
+    const popup2 = document.querySelector('#wordPopup');
+    const reopenText = popup2.querySelector('.wp-meaning') ? popup2.querySelector('.wp-meaning').textContent : '';
+    const reopenStored = (IR.vocab.cache.find(x => x.word === 'small') || {}).meaning || '';
+
+    /* AI 单词翻译：复用同一个结果框，可再次覆盖 */
+    popup2.querySelector('[data-op="ai-word"]').click();
+    for (let i = 0; i < 40 && !/AI · 测试模型/.test(popup2.querySelector('.wp-trans').textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const aiTransText = popup2.querySelector('.wp-trans').textContent;
+    const ov2 = popup2.querySelector('.wp-trans-overwrite');
+    if (ov2) ov2.click();
+    await new Promise(r => setTimeout(r, 250));
+    const e2 = IR.vocab.cache.find(x => x.word === 'small') || await IR.vocabStore.get('small');
+    const aiStored = e2 ? e2.meaning : '';
+    const locked2 = !!(e2 && e2.meaningLocked);
+
+    IR.translate.run = origRun;
+    if (hadAiWord) IR.ai.translateWord = origAiWord; else delete IR.ai.translateWord;
+    if (origAiActive) IR.ai.active = origAiActive;
+    IR.reader._closePopup(popup2);
+    IR.reader.showShelf();
+    return JSON.stringify({ aiAfterCam, aiBtnText, transBoxText, senses, ovExists, meanAfterOverwrite, overwriteStored, locked1, hasOldAfterOverwrite, reopenText, reopenStored, aiTransText, aiStored, locked2 });
+  })()`);
+  let wf = {}; try { wf = JSON.parse(wordFullInfo); } catch (e) {}
+  check('翻译结果展示多个词性全部义项，每条可点击，右上角有「覆盖」小按钮',
+    wf.ovExists === true && wf.senses >= 3 && /adj\./.test(wf.transBoxText || '') && /v\./.test(wf.transBoxText || '') && /n\./.test(wf.transBoxText || '') && /adv\./.test(wf.transBoxText || ''), wordFullInfo);
+  check('点「覆盖」用全部词典义项完全替换词库原释义（旧释义清空且重开不复现）',
+    wf.locked1 === true && wf.hasOldAfterOverwrite === false && /adj\./.test(wf.overwriteStored || '') && /adv\./.test(wf.overwriteStored || '') &&
+    wf.meanAfterOverwrite.indexOf('年幼的') < 0 && wf.reopenText.indexOf('年幼的') < 0 && wf.reopenStored.indexOf('年幼的') < 0, wordFullInfo);
+  check('剑桥词典右侧有「AI 单词翻译」按钮，可翻译并覆盖词库释义',
+    wf.aiAfterCam === true && wf.aiBtnText === 'AI 单词翻译' && /AI · 测试模型/.test(wf.aiTransText || '') &&
+    /n\. 小东西/.test(wf.aiTransText || '') && /v\. 变小/.test(wf.aiTransText || '') &&
+    wf.aiStored === 'n. 小东西\nv. 变小\nadj. 微小的' && wf.locked2 === true, wordFullInfo);
+
   const hudInfo = await evl(`(async () => {
     const cache = [];
     for (let i = 0; i < 139; i++) cache.push({ word: 'known' + i, status: 'known', updatedAt: i });

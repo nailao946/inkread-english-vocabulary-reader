@@ -130,6 +130,7 @@ READ/
     stretches its neighbours
   - **API key first**: Alibaba and Volcano need just one key — no AccessKey/Secret pairs
   - **Auto-translate on word tap** (can be disabled; results are cached in memory)
+  - **Complete dictionary senses for words**: tapping *Translate* fetches the full entry — Youdao reads Youdao Dictionary directly, other MT APIs are enriched with the full Youdao entry, and LLM APIs are prompted to list all common senses by part of speech. A small **Overwrite** button at the top-right of the result replaces the vocabulary meaning with all senses (old senses are cleared and locked so the offline dictionary cannot merge them back); individual senses remain clickable to merge. An **AI word translation** button sits to the right of *Cambridge Dictionary*
   - **Local forwarding (essential)**: browsers block direct calls to those APIs with CORS. The
     desktop app ships a forwarder; the web version gets one by launching `web/start-server.bat`
     (`tools/serve.py`). The front-end probes `/__proxy` and routes through it automatically, so the
@@ -227,7 +228,7 @@ node tests/test-store.mjs       # 18/18 on-disk archive against a real server (C
 node tests/test-dict.mjs        # 8/8  dictionary shards, lookup, lemmatisation, file:// fallback
 node tests/test-shelf.mjs       # 46/46 reading state, groups + icons, reading time, throttling, group frames, difficulty
 node tests/test-web.mjs         # 77/77 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
-node tests/test-reader-ui.mjs   # 13/13 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated)
+node tests/test-reader-ui.mjs   # 38/38 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation)
 ```
 
 See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data model and handover notes.

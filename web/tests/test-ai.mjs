@@ -158,6 +158,18 @@ const tr = await ai.translate('Hello world');
 check('AI 翻译返回译文与引擎标签（去外层引号）', tr.text === '你好世界' && /^AI · DeepSeek 主力$/.test(tr.engine), JSON.stringify(tr));
 check('AI 翻译 system 提示词要求只输出译文', JSON.parse(calls[0].opts.body).messages[0].content.includes('只输出译文'));
 
+/* 6b. AI 单词全义翻译（单词弹窗「AI 单词翻译」） */
+calls = [];
+responder = (url, opts) => jsonRes({ choices: [{ message: { content: '```\n- adj. 洁净的；干净的\n- v. 清洁；清理\n- n. 清洁\n```' } }] });
+const tw = await ai.translateWord('clean');
+const twSys = JSON.parse(calls[0].opts.body).messages[0].content;
+check('AI 单词翻译要求按词性输出完整义项并清理 Markdown 行首',
+  tw.full === true && tw.text === 'adj. 洁净的；干净的\nv. 清洁；清理\nn. 清洁' && /完整词典释义/.test(twSys) && /每行一个词性/.test(twSys), JSON.stringify(tw));
+ctx.IR.settings.data = { ai: { models: [], activeId: '' } };
+try { await ai.translateWord('clean'); errMsg = ''; } catch (e) { errMsg = e.message; }
+check('未导入模型时 AI 单词翻译给出明确指引', /设置 → 大模型/.test(errMsg), errMsg);
+ctx.IR.settings.data = { ai: { models: [m1], activeId: m1.id } };
+
 /* 7. 词库画像 */
 const prof = ai.vocabProfile(2000);
 check('vocabProfile 统计已学/在学/生词本', prof.counts.total === 3 && prof.counts.known === 1 && prof.counts.learning === 1 && prof.counts.fresh === 1);

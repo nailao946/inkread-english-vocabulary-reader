@@ -40,7 +40,8 @@ export function normalizeMarks(m) {
       if (!st) continue;
       out.words[w] = { status: st, at: (e && e.at) || 0, note: (e && e.note) || '',
         prev: (e && MARK_STATUS.indexOf(e.prev) >= 0) ? e.prev : '',
-        meaning: String((e && e.meaning) || '').trim().slice(0, 500) };
+        meaning: String((e && e.meaning) || '').trim().slice(0, 4000),
+        meaningLocked: !!(e && e.meaningLocked) };
     }
   }
   if (m.highlights && typeof m.highlights === 'object') {
@@ -81,15 +82,16 @@ export function urlKeyOf(href) {
 /** 设置/更新一个词的标记；status 传空则删除该标记。
  *  prev：覆盖前词库里的原始状态（可为空 = 词库原本没有这个词），用于「取消标记」时写回词库恢复原状。
  *  meaning：卡片里查到的释义（离线词典 / 在线翻译），随标记写回共享词库，避免下次再耗 API 翻译。 */
-export function setWordMark(marks, word, status, at, prev, meaning) {
+export function setWordMark(marks, word, status, at, prev, meaning, meaningLocked) {
   const w = String(word || '').toLowerCase().trim();
   const next = normalizeMarks(clone(marks));
   if (!w) return next;
   if (!status || MARK_STATUS.indexOf(status) < 0) { delete next.words[w]; return next; }
   const old = next.words[w] || {};
-  const m = String(meaning == null ? '' : meaning).trim().slice(0, 500);
+  const m = String(meaning == null ? '' : meaning).trim().slice(0, 4000);
+  const locked = meaningLocked == null ? !!old.meaningLocked : !!meaningLocked;
   next.words[w] = { status, at: at || 0, note: old.note || '', prev: (prev && MARK_STATUS.indexOf(prev) >= 0) ? prev : '',
-    meaning: m || old.meaning || '' };
+    meaning: m || old.meaning || '', meaningLocked: locked };
   return next;
 }
 

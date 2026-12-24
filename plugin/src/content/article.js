@@ -429,6 +429,29 @@
   .card .mk button[data-mk="learning"] { color: #93c5fd; }
   .card .mk button[data-mk="known"] { color: #86efac; }
   .card .mk .clr { flex: 0 0 auto; color: #9aa1b0; }
+  .card .wp-tools { margin-top: 5px; }
+  .card .wp-tools button { flex: 1 1 auto; min-width: 58px; }
+  .card .wp-tools button.on { border-color: rgba(147,197,253,.6); color: #bfdbfe; background: rgba(59,130,246,.16); }
+  .card .wp-trans { margin-top: 8px; padding: 7px 8px; border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); font-size: 12px; }
+  .card .wp-trans-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #93c5fd; font-size: 10.5px; }
+  .card .wp-trans-hd > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .wp-trans-overwrite { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: #e5e7eb; border-radius: 5px; padding: 1px 6px; font: inherit; font-size: 10px; cursor: pointer; }
+  .card .wp-trans-overwrite:hover { background: rgba(255,255,255,.16); color: #fff; }
+  .card .wp-trans-done { color: #86efac; font-size: 10px; }
+  .card .wp-trans-line { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; color: #e6e8ee; line-height: 1.55; }
+  .card .wp-trans-line > span { flex: 1; word-break: break-word; }
+  .card .wp-trans-sense { flex: 0 0 auto; width: 20px; height: 20px; line-height: 16px; text-align: center; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.05); color: #9ec5fe; border-radius: 5px; padding: 0; font: inherit; font-size: 12px; cursor: pointer; }
+  .card .wp-trans-sense:hover { background: rgba(59,130,246,.22); color: #fff; }
+  .card .wp-trans-sense.on { color: #86efac; border-color: rgba(134,239,172,.35); cursor: default; }
+  .card .wp-trans-hint { margin-top: 4px; font-size: 10.5px; color: #9aa1b0; line-height: 1.5; }
+  .card .wp-examples { margin-top: 8px; padding: 7px 8px; border-radius: 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); font-size: 11.5px; }
+  .card .wp-ex-head { display: flex; align-items: center; gap: 6px; color: #93c5fd; font-size: 10.5px; margin-bottom: 4px; }
+  .card .wp-ex-head > span:first-child { flex: 1; }
+  .card .wp-ex-item { padding: 3px 0; border-top: 1px dashed rgba(255,255,255,.07); }
+  .card .wp-ex-item:first-of-type { border-top: 0; }
+  .card .wp-ex-en { color: #e6e8ee; line-height: 1.5; word-break: break-word; }
+  .card .wp-ex-zh { color: #9aa1b0; margin-top: 1px; line-height: 1.5; word-break: break-word; }
+  .card .wp-ex-empty { color: #8b93a3; }
 
   /* ---------- 选中文本：浮动工具条 ---------- */
   .selbar { position: fixed; z-index: 2147483002; display: none; align-items: center; gap: 4px;
@@ -1339,9 +1362,10 @@
     const lower = String(word).toLowerCase();
     const seq = ++_cardSeq;
     _phraseCard = null;
-    _wordCard = { seq, word, st, at, entry: null };
+    _wordCard = { seq, word, st, at, entry: null, ui: newWordCardUi() };
     card.hidden = false;
-    card.innerHTML = cardHtml(word, st, null);
+    card.dataset.m = '';
+    card.innerHTML = cardHtml(word, st, null, _wordCard.ui);
     bindWordCard(card, word);
     place(card, at);
     let entry = dictCache.get(lower);
@@ -1352,17 +1376,34 @@
     }
     if (!_wordCard || _wordCard.seq !== seq) return;     /* 等词典期间用户已经点了别的词 / 收起卡片 */
     _wordCard.entry = entry || null;
-    card.innerHTML = cardHtml(word, st, entry);
+    card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+    card.innerHTML = cardHtml(word, st, entry, _wordCard.ui);
     bindWordCard(card, word);
     place(card, at);
   }
 
-  /* 阅读模式卡片上的「生词本 / 在学 / 已学」：写入标记 → 重算文章 → 刷新正文词色与卡片 */
+  /* 阅读模式卡片重绘（标记 / 并入释义 / 覆盖后保持同一个 ui 状态与位置） */
+  function redrawReaderCard() {
+    const wc = _wordCard;
+    if (!wc || !readerRefs || !readerRefs.card) return;
+    const card = readerRefs.card;
+    const entry = wc.entry || dictCache.get(String(wc.word).toLowerCase()) || null;
+    card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+    card.innerHTML = cardHtml(wc.word, wc.st, entry, wc.ui);
+    bindWordCard(card, wc.word);
+    place(card, wc.at);
+  }
+
+  /* 阅读模式卡片上的「生词本 / 在学 / 已学」+ 新功能按钮：写入标记 → 重算文章 → 刷新正文词色与卡片 */
   function bindWordCard(card, word) {
     card.querySelectorAll('[data-mk]').forEach(b => b.addEventListener('click', ev => {
       ev.preventDefault(); ev.stopPropagation();
       markWordInReader(word, b.dataset.mk || null);
     }));
+    bindCardFeatures(card, word,
+      () => (_wordCard ? _wordCard.entry : null),
+      () => (_wordCard ? _wordCard.ui : null),
+      redrawReaderCard);
     card.addEventListener('click', ev => ev.stopPropagation());
   }
 
@@ -1395,7 +1436,9 @@
     if (wc && String(wc.word).toLowerCase() === lower && readerRefs && !readerRefs.card.hidden) {
       const card = readerRefs.card;
       wc.st = statusMap().get(lower) || next || 'unknown';
-      card.innerHTML = cardHtml(wc.word, wc.st, wc.entry || dictCache.get(lower) || null);
+      const ent = wc.entry || dictCache.get(lower) || null;
+      card.dataset.m = (ent && ent.ok && ent.meaning) ? String(ent.meaning) : '';
+      card.innerHTML = cardHtml(wc.word, wc.st, ent, wc.ui);
       bindWordCard(card, wc.word);
       place(card, wc.at);
     }
@@ -1488,21 +1531,84 @@
     return `<div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>`;
   }
 
-  /* 释义来源标注：离线词典 vs 在线翻译 API */
+  /* 释义来源标注：离线词典 vs 在线翻译 API vs 已存词库 */
   function entrySource(e) {
     if (e && e.fromApi) return '在线翻译' + (e.engine ? ' · ' + e.engine : '');
+    if (e && (e.fromVocab || e.base === 'vocab')) return '墨阶词库 · 已保存释义';
     return '墨阶离线词典';
   }
 
-  /* 一次性渲染整张卡片——避免「先插音标再删掉」这类残留节点 bug */
-  function cardHtml(word, st, entry) {
+  /* ---------- 单词卡片新功能：完整义项 / AI 单词翻译 / 覆盖 / 单条＋并入 / 例句 ---------- */
+  function newWordCardUi() {
+    return {
+      trans: null,
+      ex: { shown: false, loading: false, loaded: false, list: [], engine: '' },
+      added: new Set(),
+      overwritten: false,
+      hint: ''
+    };
+  }
+
+  /* 与 shared/vocab-sync.js#mergeMeanings 同口径的行合并（内容脚本不能 import 共享 ESM） */
+  function mergeMeaningLocal(primary, secondary) {
+    const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const lines = t => String(t || '').replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n|；/).map(s => s.trim()).filter(Boolean);
+    const out = [], norms = [];
+    const covered = k => !k || norms.some(n => n === k || n.includes(k)) || (norms.length > 1 && norms.join('').includes(k));
+    for (const src of [primary, secondary]) {
+      for (const line of lines(src)) {
+        const k = norm(line);
+        if (covered(k)) continue;
+        out.push(line); norms.push(k);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function transBoxHtml(ui) {
+    const t = ui && ui.trans;
+    if (!t) return (ui && ui.hint) ? `<div class="wp-trans-hint">${esc(ui.hint)}</div>` : '';
+    if (t.loading) {
+      return `<div class="wp-trans"><div class="wp-trans-hd"><span>${esc(t.label || '翻译中…')}</span></div></div>`;
+    }
+    if (!t.ok) {
+      return `<div class="wp-trans"><div class="wp-trans-hd"><span>${esc(t.message || '翻译失败')}</span></div></div>`;
+    }
+    const lines = String(t.text || '').replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const rows = lines.map(s => {
+      const on = !!(ui.added && ui.added.has(s));
+      return `<div class="wp-trans-line"><span>${esc(s)}</span><button class="wp-trans-sense${on ? ' on' : ''}" data-op="add-sense" data-sense="${esc(s)}" title="${on ? '已并入词库' : '并入词库'}"${on ? ' disabled' : ''}>${on ? '✓' : '＋'}</button></div>`;
+    }).join('');
+    const tail = ui.overwritten
+      ? '<span class="wp-trans-done">已覆盖词库</span>'
+      : '<button class="wp-trans-overwrite" data-op="overwrite-sense" title="用这次翻译完全替换词库释义">覆盖</button>';
+    return `<div class="wp-trans" data-trans>
+      <div class="wp-trans-hd"><span>${esc(t.engine || '在线翻译')}</span>${tail}</div>
+      ${rows || '<div class="wp-trans-hint">（没有可用的释义行）</div>'}
+      ${ui.hint ? `<div class="wp-trans-hint">${esc(ui.hint)}</div>` : ''}
+    </div>`;
+  }
+
+  function examplesBoxHtml(ui) {
+    const ex = ui && ui.ex;
+    if (!ex || !ex.shown) return '';
+    if (ex.loading) return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句 · 加载中…</span></div></div>`;
+    if (!ex.list || !ex.list.length) {
+      return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句</span><span>${esc(ex.engine || '')}</span></div><div class="wp-ex-empty">暂时没有找到这个单词的常见例句</div></div>`;
+    }
+    const items = ex.list.map((it, i) => `<div class="wp-ex-item"><div class="wp-ex-en">${i + 1}. ${esc(it.en || '')}</div>${it.zh ? `<div class="wp-ex-zh">${esc(it.zh)}</div>` : ''}</div>`).join('');
+    return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句</span><span>${esc(ex.engine || '')}</span></div>${items}</div>`;
+  }
+
+  function wordCardFullHtml(word, st, entry, ui) {
+    const u = ui || newWordCardUi();
     const ok = !!(entry && entry.ok);
     const phon = (ok && entry.phonetic) ? `<span class="ph-txt">/${esc(entry.phonetic)}/</span>` : '';
     let meaning = '查询离线词典…';
     if (entry) {
       if (ok) meaning = entry.meaning || '(无释义)';
       else meaning = (entry.message || '未查到释义') +
-        ((entry.word && entry.word !== word.toLowerCase()) ? `（原形 ${entry.word}）` : '');
+        ((entry.word && entry.word !== String(word).toLowerCase()) ? `（原形 ${entry.word}）` : '');
     }
     return `<div class="hd">
         <span class="wd">${esc(word)}</span>${phon}
@@ -1510,7 +1616,131 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
       ${mkRowHtml(word)}
+      <div class="mk wp-tools">
+        <button data-op="trans" title="重新请求接口，取完整词典义项">翻译</button>
+        <button data-op="ai-word" title="用已导入的大模型按词性输出完整义项">AI 单词翻译</button>
+        <button data-op="examples" class="${u.ex && u.ex.shown ? 'on' : ''}" title="展开/收起常见中英双语例句">例句</button>
+      </div>
+      ${transBoxHtml(u)}
+      ${examplesBoxHtml(u)}
       <div class="ft"><span>${esc(entrySource(entry))}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+  }
+
+  async function handleCardOp(op, btn, word, getEntry, getUi, redraw) {
+    const entry = getEntry && getEntry();
+    const ui = getUi && getUi();
+    if (!entry || !ui) return;
+    const lower = String(word || '').toLowerCase();
+    if (op === 'trans' || op === 'ai-word') {
+      const isAi = op === 'ai-word';
+      ui.trans = { loading: true, label: isAi ? 'AI 单词翻译中…' : '翻译中…' };
+      ui.added = new Set(); ui.overwritten = false; ui.hint = '';
+      redraw();
+      let r = null;
+      try {
+        r = await api.runtime.sendMessage(isAi ? { type: 'aiTranslateWord', word } : { type: 'translateWord', word });
+      } catch (e) {
+        r = { ok: false, message: String((e && e.message) || e) };
+      }
+      if (!r || !r.ok) {
+        ui.trans = { ok: false, message: (r && (r.message || r.error)) || (isAi ? 'AI 翻译失败' : '翻译失败') };
+      } else {
+        ui.trans = { ok: true, text: String(r.text || ''), engine: r.engine || (isAi ? 'AI' : '在线翻译'), kind: isAi ? 'ai' : 'trans' };
+      }
+      redraw();
+      return;
+    }
+    if (op === 'examples') {
+      if (ui.ex.shown) { ui.ex.shown = false; redraw(); return; }
+      ui.ex.shown = true;
+      if (!ui.ex.loaded && !ui.ex.loading) {
+        ui.ex.loading = true;
+        redraw();
+        let r = null;
+        try { r = await api.runtime.sendMessage({ type: 'wordExamples', word }); }
+        catch (e) { r = { ok: false, message: String((e && e.message) || e) }; }
+        if (r && r.ok) {
+          ui.ex.list = Array.isArray(r.examples) ? r.examples : [];
+          ui.ex.engine = r.engine || '有道词典';
+          ui.ex.loaded = true;
+        } else {
+          ui.ex.list = [];
+          ui.ex.loaded = false;
+        }
+        ui.ex.loading = false;
+      }
+      redraw();
+      return;
+    }
+    if (op === 'add-sense') {
+      const sense = String((btn && btn.dataset && btn.dataset.sense) || '').trim();
+      if (!sense) return;
+      const base = String(entry.meaning || '');
+      const merged = mergeMeaningLocal(base, sense);
+      if (merged === base) { ui.added.add(sense); redraw(); return; }
+      if (btn) btn.disabled = true;
+      let res = null;
+      try { res = await api.runtime.sendMessage({ type: 'setWordMeaning', word, meaning: merged, display: word }); }
+      catch (e) { res = { ok: false, message: String((e && e.message) || e) }; }
+      if (!res || !res.ok) {
+        if (btn) btn.disabled = false;
+        ui.hint = '保存失败：' + ((res && (res.message || res.error)) || '请稍后再试');
+        redraw();
+        return;
+      }
+      entry.ok = true;
+      entry.meaning = merged;
+      entry.vocabMeaning = merged;
+      if (res.locked != null) { entry.meaningLocked = !!res.locked; entry.vocabMeaningLocked = !!res.locked; }
+      entry.fromVocab = true; entry.base = entry.base === 'api' ? entry.base : 'vocab';
+      ui.added.add(sense);
+      ui.hint = res.shared ? ('已并入词库：' + sense) : ('已并入（未连接词库，先存本机：' + (res.message || '') + '）');
+      dictCache.set(lower, entry);
+      redraw();
+      return;
+    }
+    if (op === 'overwrite-sense') {
+      const t = ui.trans;
+      if (!t || !t.ok || !String(t.text || '').trim()) return;
+      const text = String(t.text || '').trim();
+      if (btn) btn.disabled = true;
+      ui.hint = '';
+      let res = null;
+      try { res = await api.runtime.sendMessage({ type: 'setWordMeaning', word, meaning: text, display: word, locked: true }); }
+      catch (e) { res = { ok: false, message: String((e && e.message) || e) }; }
+      if (!res || !res.ok) {
+        if (btn) btn.disabled = false;
+        ui.hint = '保存失败：' + ((res && (res.message || res.error)) || '请稍后再试');
+        redraw();
+        return;
+      }
+      entry.ok = true;
+      entry.meaning = text;
+      entry.vocabMeaning = text;
+      entry.meaningLocked = true;
+      entry.vocabMeaningLocked = true;
+      entry.fromVocab = true; entry.base = entry.base === 'api' ? entry.base : 'vocab';
+      entry.lockedFrom = 'vocab';
+      ui.overwritten = true;
+      ui.added = new Set(text.replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n/).map(s => s.trim()).filter(Boolean));
+      ui.hint = res.shared ? '已用这次翻译覆盖词库释义（原有释义已清空）'
+        : ('已覆盖（未连接词库，先存本机：' + (res.message || '') + '）');
+      dictCache.set(lower, entry);
+      redraw();
+      return;
+    }
+  }
+
+  function bindCardFeatures(card, word, getEntry, getUi, redraw) {
+    card.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      handleCardOp(b.dataset.op || '', b, word, getEntry, getUi, redraw);
+    }));
+  }
+
+  /* 一次性渲染整张卡片——避免「先插音标再删掉」这类残留节点 bug */
+  function cardHtml(word, st, entry, ui) {
+    return wordCardFullHtml(word, st, entry, ui);
   }
 
   function place(card, rect) {
@@ -1942,10 +2172,11 @@
     const word = span.getAttribute('data-w') || span.textContent || '';
     const st = (span.className.match(/irw-(\w+)/) || [, 'unknown'])[1];
     const rect = span.getBoundingClientRect();
-    pageCard = { word, st, rect: { left: rect.left, top: rect.top, bottom: rect.bottom } };
+    pageCard = { word, st, rect: { left: rect.left, top: rect.top, bottom: rect.bottom }, entry: null, ui: newWordCardUi() };
     const card = refs.card;
     card.hidden = false;
-    card.innerHTML = pageCardHtml(word, st, null);
+    card.dataset.m = '';
+    card.innerHTML = pageCardHtml(word, st, null, pageCard.ui);
     bindCard(card, word);
     place(card, pageCard.rect);
 
@@ -1957,28 +2188,27 @@
       if (entry && entry.ok) dictCache.set(lower, entry);
     }
     if (!pageCard || pageCard.word !== word) return;
-    card.innerHTML = pageCardHtml(word, st, entry);
+    pageCard.entry = entry || null;
+    card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+    card.innerHTML = pageCardHtml(word, st, entry, pageCard.ui);
     bindCard(card, word);
     place(card, pageCard.rect);
   }
 
   function hidePageCard() { if (refs && refs.card) refs.card.hidden = true; }
 
-  function pageCardHtml(word, st, entry) {
-    const ok = !!(entry && entry.ok);
-    const phon = (ok && entry.phonetic) ? `<span class="ph-txt">/${esc(entry.phonetic)}/</span>` : '';
-    let meaning = '查询离线词典…';
-    if (entry) {
-      if (ok) meaning = entry.meaning || '(无释义)';
-      else meaning = (entry.message || '未查到释义') + ((entry.word && entry.word !== word.toLowerCase()) ? `（原形 ${entry.word}）` : '');
-    }
-    return `<div class="hd">
-        <span class="wd">${esc(word)}</span>${phon}
-        <span class="st" data-s="${esc(st)}">${esc(STATUS_TXT[st] || st)}</span>
-      </div>
-      <div class="mn${(entry && !ok) ? ' empty' : ''}">${escLines(meaning)}</div>
-      ${mkRowHtml(word)}
-      <div class="ft"><span>${esc(entrySource(entry))}</span><span style="flex:1"></span><span>${esc(location.hostname)}</span></div>`;
+  function redrawInlineCard() {
+    if (!pageCard || !refs || !refs.card) return;
+    const card = refs.card;
+    const entry = pageCard.entry || dictCache.get(String(pageCard.word).toLowerCase()) || null;
+    card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+    card.innerHTML = pageCardHtml(pageCard.word, pageCard.st, entry, pageCard.ui);
+    bindCard(card, pageCard.word);
+    place(card, pageCard.rect);
+  }
+
+  function pageCardHtml(word, st, entry, ui) {
+    return wordCardFullHtml(word, st, entry, ui);
   }
 
   function bindCard(card, word) {
@@ -1986,6 +2216,10 @@
       ev.preventDefault(); ev.stopPropagation();
       markWord(word, b.dataset.mk || null);
     }));
+    bindCardFeatures(card, word,
+      () => (pageCard ? pageCard.entry : null),
+      () => (pageCard ? pageCard.ui : null),
+      redrawInlineCard);
     card.addEventListener('click', ev => ev.stopPropagation());
   }
 
@@ -2004,8 +2238,10 @@
     if (pageCard && pageCard.word.toLowerCase() === lower) {
       const card = refs.card;
       const stNow = (statusMap().get(lower) || 'unknown');
-      const entry = dictCache.get(lower) || null;
-      card.innerHTML = pageCardHtml(word, stNow, entry);
+      const entry = pageCard.entry || dictCache.get(lower) || null;
+      pageCard.st = stNow;
+      card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+      card.innerHTML = pageCardHtml(word, stNow, entry, pageCard.ui);
       bindCard(card, word);
       place(card, pageCard.rect);
     }

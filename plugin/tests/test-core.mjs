@@ -32,11 +32,12 @@ import {
 import {
   PLUGIN_SOURCE, entryWord, entriesToStatusMap, marksToChanges,
   upsertEntries, wouldChange, stringifyVocab, parseVocabText, removeEntries,
-  addTombstones, clearTombstones
+  addTombstones, clearTombstones, meaningLines, mergeMeanings, meaningsFromEntries, setEntryMeaning
 } from '../src/shared/vocab-sync.js';
 import { buildPhraseIndex, createPhrases, tokenizeItems, scanPhrases } from '../src/shared/phrases.js';
 import {
-  AUTO_ENGINES, ENGINES, ENGINE_LABELS, detectEngine, engineConfigured, run as trRun, runOne
+  AUTO_ENGINES, ENGINES, ENGINE_LABELS, detectEngine, engineConfigured, run as trRun, runOne,
+  isSingleWord, wordExamples
 } from '../src/shared/translate.js';
 
 let pass = 0, fail = 0;
@@ -706,6 +707,84 @@ check('article：articleKey 非法输入不炸', articleKey('not a url').startsW
     await trRun('hi', { api: { engine: 'mymemory' }, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
   } catch (e) { err2 = String(e && e.message || e); }
   check('翻译：网络失败给出可读错误', !!err2 && !/ECONNREFUSED/.test(err2));
+}
+
+/* ================= 单词完整义项 / 例句 / 释义合并与锁定（与网页版同步） ================= */
+{
+  check('单词：isSingleWord 识别单个英文词', isSingleWord('clean') && isSingleWord("don't") && !isSingleWord('clean up') && !isSingleWord('好的'));
+
+  const dictJson = {
+    ec: { word: [{ trs: [{ tr: [{ l: { i: ['adj. 干净的；清澈的', 'v. 打扫；清理'] } }] }] }] },
+    blng_sents_part: { 'sentence-pair': [{ sentence: 'Keep it <b>clean</b>.', 'sentence-translation': '保持干净。' }] },
+    collins_primary: { gramcat: [{ senses: [{ examples: [{ example: 'Clean your room.', sense: { word: '打扫你的房间。' } }] }] }] },
+    auth_sents_part: { sent: [{ foreign: 'A clean desk.' }, { foreign: 'Keep it clean.' }] }
+  };
+  let dictHits = 0;
+  const wordFetch = async (u, opts) => {
+    const s = String(u);
+    if (s.indexOf('dict.youdao.com/jsonapi') >= 0) {
+      dictHits++;
+      return { ok: true, status: 200, json: async () => dictJson, text: async () => JSON.stringify(dictJson) };
+    }
+    if (s.indexOf('mymemory') >= 0) {
+      return { ok: true, status: 200, json: async () => ({ responseData: { translatedText: '干净的' } }), text: async () => '' };
+    }
+    return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+  };
+  const rw = await trRun('clean', { api: { engine: 'mymemory' }, fetchImpl: wordFetch });
+  check('单词：机翻接口查词自动补全有道完整义项', /有道词典全义/.test(rw.engine || '') && rw.full === true);
+  check('单词：完整义项按行保留多个词性', /adj\. 干净的/.test(rw.text) && /v\. 打扫/.test(rw.text) && rw.text.split('\n').length >= 2);
+  check('单词：例句随完整词条返回（去 HTML / 去重）', Array.isArray(rw.examples) && rw.examples.length >= 2
+    && rw.examples[0].en === 'Keep it clean.' && rw.examples[0].zh === '保持干净。' && rw.examples.some(e => e.zh === '打扫你的房间。'));
+
+  const ex1 = await wordExamples('clean', { fetchImpl: wordFetch });
+  check('例句：wordExamples 返回双语常见例句', ex1.engine === '有道词典' && ex1.examples.length >= 2 && ex1.examples[1].en === 'Clean your room.');
+  const hitsBefore = dictHits;
+  await wordExamples('clean', { fetchImpl: wordFetch });
+  check('例句：复用已缓存的词典条目，不重复请求', dictHits === hitsBefore);
+
+  /* 大模型接口查单词 → 用「完整词典释义」提示词，结果带 full:true */
+  let sysSeen = '';
+  const aiFetch = async (u, opts) => {
+    if (String(u).indexOf('dict.youdao.com') >= 0) return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    try { sysSeen = JSON.parse(opts.body).messages[0].content; } catch (e) { sysSeen = ''; }
+    return {
+      ok: true, status: 200,
+      json: async () => ({ choices: [{ message: { content: 'adj. 干净的；清澈的\nv. 打扫；清理\nn. 清洁' } }] }),
+      text: async () => ''
+    };
+  };
+  const ra = await trRun('clean', { api: { engine: 'aliyun', aliyun: { apiKey: 'k' } }, fetchImpl: aiFetch });
+  check('单词：大模型接口改用词典全义提示词', /专业英汉词典/.test(sysSeen) && /按词性分组/.test(sysSeen));
+  check('单词：大模型直接返回按词性分组的义项', ra.full === true && /n\. 清洁/.test(ra.text));
+
+  /* 段落不要走单词逻辑 */
+  const rp = await trRun('clean your room', { api: { engine: 'mymemory' }, fetchImpl: wordFetch });
+  check('段落/短语：不套用单词完整义项', rp.full !== true && rp.text === '干净的');
+
+  /* 释义行拆分 / 合并去重 */
+  check('释义：meaningLines 支持真实换行、字面量 \\n 与旧版「；」拼接', eq(meaningLines('adj. 干净的；清澈的\\nv. 打扫\n\nn. 清洁'), ['adj. 干净的', '清澈的', 'v. 打扫', 'n. 清洁']));
+  check('释义：mergeMeanings 词典在前、按行去重、多行拼接', mergeMeanings('adj. 干净的', 'adj. 干净的\nv. 打扫') === 'adj. 干净的\nv. 打扫');
+
+  /* 覆盖锁定 / 单条并入写词库 */
+  const base = [{ word: 'clean', display: 'clean', meaning: 'adj. 干净的', status: 'learning', source: PLUGIN_SOURCE, updatedAt: 1 }];
+  const ov = setEntryMeaning(base, 'clean', 'adj. 干净的；清澈的\nv. 打扫', { at: 2, locked: true, display: 'clean' });
+  check('写词库：覆盖写入多行释义并锁 meaningLocked', ov.changed && ov.entry.meaningLocked === true && ov.entry.meaning.indexOf('\n') > 0);
+  const add = setEntryMeaning(ov.entries, 'clean', 'adj. 干净的；清澈的\nv. 打扫\nn. 清洁', { at: 3, display: 'clean' });
+  check('写词库：单条并入保留原锁与多行', add.entry.meaningLocked === true && /n\. 清洁/.test(add.entry.meaning));
+  const rt = parseVocabText(stringifyVocab(add.entries));
+  check('写词库：多行 meaning 与 meaningLocked 能完整往返落盘', rt[0].meaningLocked === true && rt[0].meaning.split('\n').length === 3);
+  const up = upsertEntries(add.entries, {}, 4, { clean: '旧义应该被忽略' });
+  check('写词库：upsertEntries 不覆盖已有释义（锁定的完整义项保留）', /n\. 清洁/.test(up.entries[0].meaning) && up.entries[0].meaningLocked === true);
+  const ms = meaningsFromEntries(add.entries);
+  check('写词库：缓存释义表带 meaningLocked', ms.clean && ms.clean.meaningLocked === true && ms.clean.meaning.indexOf('\n') > 0);
+
+  /* 本地标记保留多行释义与锁定字段，不再截断到 500 字 */
+  const longM = Array.from({ length: 40 }, (_, i) => `义项 ${i + 1}：很长的释义文本`).join('\n');
+  const nextM = setWordMark(DEFAULT_MARKS(), 'clean', 'new', 10, '', longM, true);
+  check('标记：meaning 支持多行长释义且保留 meaningLocked', nextM.words.clean.meaning.length > 500 && nextM.words.clean.meaningLocked === true);
+  const normM = normalizeMarks(JSON.parse(JSON.stringify(nextM)));
+  check('标记：normalizeMarks 往返保留 meaningLocked 与多行', normM.words.clean.meaningLocked === true && normM.words.clean.meaning.indexOf('\n') > 0);
 }
 
 /* ================= 汇总 ================= */

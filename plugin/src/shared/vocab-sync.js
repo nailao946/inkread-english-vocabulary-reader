@@ -101,6 +101,87 @@ export function upsertEntries(list, changes, now, meanings) {
   return { entries: src, added, updated, changed: added + updated };
 }
 
+/** 把释义拆成行：支持真实换行、字面量 \n、旧版用「；」拼接的释义，以及行首词性标记前的空白 */
+export function meaningLines(meaning) {
+  return String(meaning || '')
+    .replace(/\\r\\n|\\n|\\r/g, '\n')
+    .split(/\r?\n|；/)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+/** 合并两段释义（与 web/js/vocab.js#mergeMeanings 同口径）：按行去重，前面的优先，多行用换行拼接；
+ *  旧版把多行词典释义压成一行时，能由已收录几行拼出来的行也视为重复。 */
+export function mergeMeanings(primary, secondary) {
+  const out = [], norms = [];
+  const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+  const covered = k => {
+    if (!k) return true;
+    if (norms.some(n => n === k || n.includes(k))) return true;
+    if (norms.length > 1 && norms.join('').includes(k)) return true;
+    return false;
+  };
+  const add = text => {
+    for (const line of meaningLines(text)) {
+      const k = norm(line);
+      if (covered(k)) continue;
+      out.push(line); norms.push(k);
+    }
+  };
+  add(primary); add(secondary);
+  return out.join('\n');
+}
+
+/** 墨阶词条数组 → { word: { meaning, meaningLocked } }（扩展缓存用：卡片点词合并显示 / 覆盖时保留锁） */
+export function meaningsFromEntries(list) {
+  const out = {};
+  for (const e of (Array.isArray(list) ? list : [])) {
+    if (!e || typeof e !== 'object') continue;
+    const w = String(e.word || e.display || '').trim().toLowerCase();
+    if (!w) continue;
+    const m = String(e.meaning || '').trim();
+    if (m || e.meaningLocked) {
+      out[w] = { meaning: m, meaningLocked: !!e.meaningLocked };
+    }
+  }
+  return out;
+}
+
+/**
+ * 「覆盖 / 并入释义」：直接写完整释义进词条数组（保留状态、来源、原有字段）。
+ *   opts.locked=true  → 写入 meaningLocked:true（之后点词不再把离线词典旧义并回来）
+ *   opts.locked=false → 清除 meaningLocked
+ *   opts.locked 省略   → 沿用原词条的 meaningLocked
+ *   词库里没有这个词 → 追加新词条（status 默认 new，source='inkread-plugin'）
+ */
+export function setEntryMeaning(list, word, meaning, opts) {
+  const o = opts || {};
+  const src = Array.isArray(list) ? list.filter(e => e && typeof e === 'object').map(e => ({ ...e })) : [];
+  const w = String(word || '').trim().toLowerCase();
+  const m = String(meaning == null ? '' : meaning).trim();
+  if (!w || !WORD_RE.test(w) || !m) return { entries: src, changed: false, added: 0, entry: null };
+  const at = o.at || Date.now();
+  const display = String(o.display || '').trim() || w;
+  const idx = src.findIndex(e => entryWord(e) === w);
+  if (idx >= 0) {
+    const cur = src[idx];
+    const locked = o.locked != null ? !!o.locked : !!cur.meaningLocked;
+    const next = { ...cur, word: cur.word || w, display: cur.display || display, meaning: m, updatedAt: at };
+    if (locked) next.meaningLocked = true; else delete next.meaningLocked;
+    src[idx] = next;
+    const changed = String(cur.meaning || '') !== m || !!cur.meaningLocked !== !!locked || cur.display !== next.display;
+    return { entries: src, changed, added: 0, entry: next };
+  }
+  const locked = o.locked != null ? !!o.locked : false;
+  const status = statusStrict(o.status, '') || 'new';
+  const entry = {
+    word: w, display, meaning: m, status, source: PLUGIN_SOURCE, addedAt: at, updatedAt: at
+  };
+  if (locked) entry.meaningLocked = true;
+  src.push(entry);
+  return { entries: src, changed: true, added: 1, entry };
+}
+
 /** 墓碑：把被取消标记、且词库原本没有的词记下来（带时间戳），防止别的端旧缓存把它加回来 */
 export function addTombstones(list, words, at) {
   const src = Array.isArray(list) ? list.filter(t => t && t.word) : [];

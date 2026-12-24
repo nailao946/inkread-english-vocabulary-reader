@@ -74,8 +74,9 @@ async function readVocabFromDir() {
   if (!res || !res.ok) return null;
   const arr = vc.parseVocabText(res.text);
   const entries = vs.toEntryPairs(arr);
+  const meanings = vc.meaningsFromEntries(arr);
   const root = _dirName || (await dirNameOf()) || '存档目录';
-  return { entries, raw: arr, count: entries.length, root, label: `存档目录 · ${root}` };
+  return { entries, raw: arr, meanings, count: entries.length, root, label: `存档目录 · ${root}` };
 }
 
 async function dirNameOf() {
@@ -88,11 +89,153 @@ async function dirNameOf() {
 async function refreshCachedVocabFromEntries(source, entries) {
   try {
     const pairs = vs.toEntryPairs(entries);
+    const meanings = vc.meaningsFromEntries(entries);
     const rec = await store.getVocab();
-    await store.setVocab(source || (rec && rec.source) || 'dir', (rec && rec.label) || '共享词库 vocab.json', pairs);
+    await store.setVocab(source || (rec && rec.source) || 'dir', (rec && rec.label) || '共享词库 vocab.json', pairs, meanings);
   } catch (e) { /* 缓存更新失败不影响已写入的词库 */ }
   _vocab = { map: null, rec: null, link: null, at: 0 };
   _articles.clear();
+}
+
+/** 取一个词已保存的释义（优先级：本机兜底覆盖 > 共享词库缓存 > 本地标记里带的释义） */
+async function getSenseInfo(word) {
+  const w = String(word || '').trim().toLowerCase();
+  if (!w) return null;
+  try {
+    const ov = await store.getSenses();
+    if (ov && ov[w] && ov[w].meaning) {
+      return { meaning: ov[w].meaning, meaningLocked: !!ov[w].meaningLocked, display: ov[w].display || '', from: 'local', at: ov[w].at || 0 };
+    }
+  } catch (e) { /* 忽略 */ }
+  const v = await ensureVocab(false);
+  const mr = v && v.rec && v.rec.meanings && v.rec.meanings[w];
+  if (mr && mr.meaning) return { meaning: mr.meaning, meaningLocked: !!mr.meaningLocked, display: '', from: 'vocab' };
+  try {
+    const m = await ensureMarks(false);
+    const wm = m && m.words && m.words[w];
+    if (wm && wm.meaning) return { meaning: wm.meaning, meaningLocked: !!wm.meaningLocked, display: '', from: 'mark' };
+  } catch (e) { /* 忽略 */ }
+  return null;
+}
+
+/** 把词库已存释义并进查词结果：未锁定 → 词典释义在前、已存释义按行去重接在后面；
+ *  已锁定（用户点过「覆盖」）→ 只用锁定释义，不再把离线词典旧义并回来。 */
+async function attachSenseToEntry(entry, word) {
+  if (!entry || !entry.ok) return entry;
+  let si = await getSenseInfo(word || entry.word);
+  if (!si && entry.word && String(entry.word).toLowerCase() !== String(word || '').toLowerCase()) {
+    si = await getSenseInfo(entry.word);
+  }
+  entry.meaningLocked = !!(si && si.meaningLocked);
+  entry.vocabMeaning = si ? si.meaning : '';
+  entry.vocabMeaningLocked = !!(si && si.meaningLocked);
+  if (si && si.meaning) {
+    if (si.meaningLocked) {
+      entry.meaning = si.meaning;
+      entry.lockedFrom = 'vocab';
+    } else {
+      entry.meaning = vc.mergeMeanings(entry.meaning || '', si.meaning);
+    }
+  }
+  return entry;
+}
+
+async function updateMarkMeaning(word, meaning, locked) {
+  try {
+    const m = await ensureMarks(false);
+    const w = String(word || '').trim().toLowerCase();
+    const old = w && m && m.words && m.words[w];
+    if (!old) return;
+    const next = setWordMark(m, w, old.status, old.at, old.prev, meaning, locked);
+    await saveMarks(next);
+  } catch (e) { /* 标记更新失败不影响释义 */ }
+}
+
+/** 把一条完整释义写进存档目录里的 vocab.json（覆盖 / 并入 / 锁定共用） */
+async function writeMeaningToDir(word, meaning, display, locked) {
+  const cur = await fsx.dirRead('vocab.json');
+  if (!cur || !cur.ok) {
+    return { ok: false, error: cur && cur.error === 'no-dir' ? '未绑定存档目录' : ((cur && cur.error) || '读取失败') };
+  }
+  let arr = [];
+  try { arr = vc.parseVocabText(cur.text); } catch (e) { arr = []; }
+  const r = vc.setEntryMeaning(arr, word, meaning, { display, locked, at: Date.now() });
+  if (!r.changed) return { ok: true, changed: 0, via: 'dir' };
+  const w = await fsx.dirWrite('vocab.json', vc.stringifyVocab(r.entries));
+  if (!w || !w.ok) return { ok: false, error: (w && w.error) || '写入失败' };
+  _vocab = { map: null, rec: null, link: null, at: 0 };
+  await refreshCachedVocabFromEntries('dir', r.entries);
+  return { ok: true, changed: 1, via: 'dir' };
+}
+
+/** 把一条完整释义写进共享 vocab.json —— 走墨阶本地服务（未绑定目录时） */
+async function writeMeaningToServer(word, meaning, display, locked) {
+  const pc = await pcServer(false);
+  if (!pc.base) return { ok: false, skipped: 'no-server', error: '未连接墨阶（未绑定存档目录，本地服务也未运行）' };
+  let root = '';
+  try {
+    const ps = await readPcSettings(pc.base, 3000);
+    root = (ps && ps.storageDir) || '';
+  } catch (e) { /* 用服务默认目录 */ }
+  const rq = root ? '&root=' + encodeURIComponent(root) : '';
+  let arr = [];
+  try {
+    const cur = await fetchWithTimeout(`${pc.base}/__store/read?path=vocab.json${rq}`, { cache: 'no-store' }, 3000);
+    if (!cur.ok) return { ok: false, error: '读取 vocab.json 失败：HTTP ' + cur.status };
+    arr = vc.parseVocabText(await cur.text());
+  } catch (e) {
+    return { ok: false, error: '读取 vocab.json 失败：' + String((e && e.message) || e) };
+  }
+  const r = vc.setEntryMeaning(arr, word, meaning, { display, locked, at: Date.now() });
+  if (!r.changed) return { ok: true, changed: 0, via: 'server' };
+  try {
+    const w = await fetchWithTimeout(`${pc.base}/__store/write?path=vocab.json${rq}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: vc.stringifyVocab(r.entries), cache: 'no-store'
+    }, 5000);
+    if (!w.ok) return { ok: false, error: '写入 vocab.json 失败：HTTP ' + w.status };
+  } catch (e) {
+    return { ok: false, error: '写入 vocab.json 失败：' + String((e && e.message) || e) };
+  }
+  _vocab = { map: null, rec: null, link: null, at: 0 };
+  await refreshCachedVocabFromEntries('local', r.entries);
+  return { ok: true, changed: 1, via: 'server' };
+}
+
+async function pushMeaningToShared(word, meaning, display, locked) {
+  const s = await store.getSettings();
+  if (s.link.writeBack === false) return { ok: false, skipped: 'writeback-off', error: '已关闭词库写回' };
+  const d = await writeMeaningToDir(word, meaning, display, locked);
+  if (d && d.ok) return d;
+  if (d && d.skipped === 'writeback-off') return d;
+  const srv = await writeMeaningToServer(word, meaning, display, locked);
+  if (srv && srv.ok) return srv;
+  const bound = await fsx.dirStatus().then(st => !!(st && st.ok)).catch(() => false);
+  return bound ? (d || srv) : (srv || d);
+}
+
+/** 卡片「覆盖 / 单条＋并入」落盘：写共享词库；连不上桌面端/目录时先存本机兜底，卡片重开仍能读到。
+ *  locked=true（覆盖）→ 词库写 meaningLocked:true，之后不再被离线词典旧义盖回。 */
+async function applyWordMeaning(word, meaning, display, lockedIn) {
+  const w = String(word || '').trim().toLowerCase();
+  const m = String(meaning == null ? '' : meaning).trim().slice(0, 4000);
+  if (!w || !m) return { ok: false, error: 'empty', message: '没有可保存的释义' };
+  const old = await getSenseInfo(w);
+  const locked = lockedIn == null ? !!(old && old.meaningLocked) : !!lockedIn;
+  const shared = await pushMeaningToShared(w, m, display || w, locked);
+  await updateMarkMeaning(w, m, locked);
+  if (shared && shared.ok) {
+    try { await store.clearSense(w); } catch (e) { /* 忽略 */ }
+  } else {
+    try { await store.putSense(w, m, locked, display || w); } catch (e) { /* 忽略 */ }
+    _vocab = { map: null, rec: null, link: null, at: 0 };
+  }
+  _articles.clear();
+  return {
+    ok: true, word: w, locked, shared: !!(shared && shared.ok),
+    via: (shared && shared.ok) ? (shared.via || 'shared') : 'local',
+    message: (shared && shared.ok) ? '' : ((shared && (shared.error || shared.skipped)) || '未连接词库，已先存到本机')
+  };
 }
 
 /** 把一批 {word: status}（以及 {word: meaning}）写回共享 vocab.json（读 → 合并 → 写）。走「已绑定的存档目录」。
@@ -299,9 +442,10 @@ async function refreshVocabQuiet(force) {
 
   const oldRec = await store.getVocab();
   const sig = arr => (arr || []).map(p => p[0] + '\u0000' + p[1]).join('|');
-  const oldSig = oldRec && Array.isArray(oldRec.entries) ? sig(oldRec.entries) : '';
-  const newSig = sig(got.entries);
-  const rec = await store.setVocab(source, got.label, got.entries);
+  const oldSig = oldRec && Array.isArray(oldRec.entries)
+    ? sig(oldRec.entries) + '|' + JSON.stringify(oldRec.meanings || {}) : '';
+  const newSig = sig(got.entries) + '|' + JSON.stringify(got.meanings || vc.meaningsFromEntries(got.raw || []));
+  const rec = await store.setVocab(source, got.label, got.entries, got.meanings || vc.meaningsFromEntries(got.raw || []));
   let reconcile = null;
   try { reconcile = await reconcileMarksWithVocab(got.raw || []); } catch (e) { reconcile = null; }
   const changed = oldSig !== newSig || (oldRec && oldRec.source !== source);
@@ -332,7 +476,7 @@ async function ensureVocab(force) {
         try {
           const got = await readVocabFromDir();
           if (got) {
-            rec = await store.setVocab('dir', got.label, got.entries);
+            rec = await store.setVocab('dir', got.label, got.entries, got.meanings);
             link.source = 'dir';
             link.ok = true;
             done = true;
@@ -355,7 +499,7 @@ async function ensureVocab(force) {
           link.base = hit.base;
           try {
             const got = await vs.readVocabFromServer(hit.base, 3000);
-            rec = await store.setVocab('local', got.label, got.entries);
+            rec = await store.setVocab('local', got.label, got.entries, vc.meaningsFromEntries(got.raw || []));
             link.ok = true;
             /* 首次连上本地服务：把墨阶 settings.json 里的翻译接口 + 大模型配置一次性拷进扩展 */
             if (!s.api.importedAt || !(s.ai && s.ai.importedAt)) {
@@ -920,9 +1064,15 @@ async function dictApiFallback(word) {
   const settings = await store.getSettings();
   if (!settings.translate || settings.translate.enabled === false) return null;
   try {
+    /* 单词默认取完整词典义项（translate.js 内按有道完整词条补全），并带常见例句缓存 */
     const r = await runTranslate(word, '');
     if (r && r.text) {
-      return { ok: true, fromApi: true, word, phonetic: '', meaning: r.text, engine: r.engine || '', base: 'api' };
+      let entry = {
+        ok: true, fromApi: true, word, phonetic: '', meaning: r.text,
+        engine: r.engine || '', base: 'api', full: !!r.full, examples: Array.isArray(r.examples) ? r.examples : []
+      };
+      entry = await attachSenseToEntry(entry, word);
+      return entry;
     }
     return { ok: false, error: 'api-empty', word, message: '离线词典里没有这个词，在线翻译也没有返回结果' };
   } catch (e) {
@@ -956,8 +1106,19 @@ async function dictLookup(msg) {
     const sh = shards[letters.indexOf(shardName(c))];
     const e = sh && sh[c];
     if (e) {
-      return { ok: true, word: c, phonetic: e.p || '', meaning: e.t || '', pos: e.pos || '', base };
+      const entry = { ok: true, word: c, phonetic: e.p || '', meaning: e.t || '', pos: e.pos || '', base };
+      return await attachSenseToEntry(entry, word);
     }
+  }
+  /* ②.5 离线词典未收录，但墨阶词库里已经有这个词的释义（PC/网页端标过 / 之前翻译写回过）：
+     直接用词库释义，不再消耗在线翻译 API */
+  const saved = await getSenseInfo(word);
+  if (saved && saved.meaning) {
+    const entry = {
+      ok: true, fromVocab: true, word, phonetic: '', meaning: saved.meaning,
+      engine: '词库', base: 'vocab', full: true
+    };
+    return await attachSenseToEntry(entry, word);
   }
   /* ③ 离线词典未收录 → 自动调用在线翻译 API（若已开启在线翻译） */
   const fb = await dictApiFallback(word);
@@ -1107,19 +1268,25 @@ async function importConfigFromDir() {
 }
 
 /** 真正执行一次翻译：后台直连翻译接口（host_permissions 覆盖全部内置引擎），无需桌面版/本地服务 */
-async function runTranslate(q, engine) {
+async function runTranslate(q, engine, opts) {
   const text = String(q == null ? '' : q).trim();
   if (!text) throw new Error('没有要翻译的内容');
   const s = await store.getSettings();
   if (!s.translate.enabled) throw new Error('在线翻译未开启（设置 → 翻译接口）');
+  const o = opts || {};
   return await tr.run(text, {
     api: s.api,
     engine: engine || s.api.engine,
     proxyBase: '',
     root: s.link.pcRoot || '',
-    fetchImpl: (u, o) => fetch(u, o)
+    fresh: !!o.fresh,
+    full: o.full === false ? false : undefined,
+    dictBase: (s.api && s.api.dictBase) || '',
+    fetchImpl: (u, opt) => fetch(u, opt)
   });
 }
+
+const AI_WORD_PROMPT = '你是专业英汉词典。用户给出一个英文单词，请给出它的完整词典释义：按词性分组（如 n. / v. / adj. / adv. 等），每行一个词性，列出该词性的所有常见中文义项，用中文分号“；”分隔。只输出释义行本身，不要英文解释、例句、编号、Markdown、引号或任何多余前后缀。';
 
 /** AI 段落翻译：用从墨阶 settings.json 导入的大模型（OpenAI 兼容 / Anthropic / Gemini）翻译整段。
  *  直接由扩展后台带 host_permissions 请求，不依赖桌面版开着。 */
@@ -1143,8 +1310,11 @@ async function runAiTranslate(q, opts) {
   else if (protocol === 'gemini') url = base.replace(/\/models(?:\/.*)?$/i, '') + '/models/' + encodeURIComponent(cfg.model) + ':generateContent';
   else url = base.replace(/\/chat\/completions$/i, '') + '/chat/completions';
 
-  const sys = '你是专业英汉翻译。把用户给出的英文翻译成准确、自然、流畅的简体中文；保持原意、语气与段落节奏。只输出译文本身，不要解释、不要加引号、不要任何前后缀。';
-  const maxTokens = Math.min(4096, Math.max(512, Math.ceil(text.length * 1.3)));
+  const wordMode = !!(opts && opts.word);
+  const sys = wordMode
+    ? AI_WORD_PROMPT
+    : '你是专业英汉翻译。把用户给出的英文翻译成准确、自然、流畅的简体中文；保持原意、语气与段落节奏。只输出译文本身，不要解释、不要加引号、不要任何前后缀。';
+  const maxTokens = wordMode ? 1600 : Math.min(4096, Math.max(512, Math.ceil(text.length * 1.3)));
   const headers = { 'Content-Type': 'application/json' };
   let body;
   if (protocol === 'anthropic') {
@@ -1193,9 +1363,22 @@ async function runAiTranslate(q, opts) {
     const parts = (j.candidates[0].content && j.candidates[0].content.parts) || [];
     out = parts.map(p => (p && p.text) || '').join('');
   }
-  out = String(out || '').trim().replace(/^["“]|["”]$/g, '');
-  if (!out) throw new Error(label + '：没有返回译文');
-  return { text: out, engine: 'AI · ' + (cfg.name || cfg.model), model: cfg.model };
+  out = String(out || '').trim().replace(/^```[a-zA-Z]*\s*/, '').replace(/```\s*$/, '').trim();
+  if (wordMode) {
+    out = out.split(/\r?\n/)
+      .map(l => l.trim()
+        .replace(/^[-*•·]\s*/, '')
+        .replace(/^\d+[.)、]\s*/, '')
+        .replace(/\*\*/g, '')
+        .replace(/^[“”"']|[“”"']$/g, '')
+        .trim())
+      .filter(Boolean)
+      .join('\n');
+  } else {
+    out = out.replace(/^["“]|["”]$/g, '');
+  }
+  if (!out) throw new Error(label + '：没有返回' + (wordMode ? '释义' : '译文'));
+  return { text: out, engine: 'AI · ' + (cfg.name || cfg.model), model: cfg.model, full: wordMode };
 }
 
 /* ================= 消息路由 ================= */
@@ -1249,7 +1432,7 @@ onMessage(async (msg, sender, reply) => {
         if (dirBound) {
           try { got = await readVocabFromDir(); } catch (e) { got = null; }
           if (got) {
-            const rec = await store.setVocab('dir', got.label, got.entries);
+            const rec = await store.setVocab('dir', got.label, got.entries, got.meanings);
             out.ok = true; out.via = 'dir'; out.count = rec.count; out.name = got.root;
             try {
               const c = await importConfigFromDir();
@@ -1266,7 +1449,7 @@ onMessage(async (msg, sender, reply) => {
           if (pc.base) {
             try {
               const g = await vs.readVocabFromServer(pc.base, 4000);
-              const rec = await store.setVocab('local', g.label, g.entries);
+              const rec = await store.setVocab('local', g.label, g.entries, vc.meaningsFromEntries(g.raw || []));
               got = g;
               out.ok = true; out.via = 'local'; out.count = rec.count; out.name = g.root || pc.root || '';
             } catch (e) { out.vocabError = String(e && e.message || e); }
@@ -1322,13 +1505,50 @@ onMessage(async (msg, sender, reply) => {
     }
 
     case 'translate': {
-      try { const r = await runTranslate(msg.q, msg.engine); return { ok: true, engine: r.engine, text: r.text }; }
+      try {
+        const r = await runTranslate(msg.q, msg.engine, { fresh: !!msg.fresh });
+        return { ok: true, engine: r.engine, text: r.text, full: !!r.full, examples: r.examples || [] };
+      }
       catch (e) { return { ok: false, error: 'translate-failed', message: String(e && e.message || e) }; }
+    }
+
+    case 'translateWord': {
+      /* 单词弹窗「翻译」按钮：强制重新请求接口，取完整词典义项（不自动写库，由用户点「＋」或「覆盖」） */
+      try {
+        const r = await runTranslate(msg.word || msg.q, msg.engine || '', { fresh: true });
+        return { ok: true, engine: r.engine, text: r.text, full: !!r.full, examples: r.examples || [] };
+      } catch (e) { return { ok: false, error: 'translate-failed', message: String(e && e.message || e) }; }
     }
 
     case 'aiTranslate': {
       try { const r = await runAiTranslate(msg.q); return { ok: true, engine: r.engine, text: r.text, model: r.model || '' }; }
       catch (e) { return { ok: false, error: 'ai-translate-failed', message: String(e && e.message || e) }; }
+    }
+
+    case 'aiTranslateWord': {
+      /* AI 单词翻译：按词性分组输出完整义项（无需用户选翻译接口，走已导入的大模型） */
+      try {
+        const r = await runAiTranslate(msg.word || msg.q, { word: true });
+        return { ok: true, engine: r.engine, text: r.text, model: r.model || '', full: true };
+      } catch (e) { return { ok: false, error: 'ai-translate-failed', message: String(e && e.message || e) }; }
+    }
+
+    case 'wordExamples': {
+      /* 常见中英双语例句：复用有道词典完整词条（translate.js 内缓存，不重复请求网络） */
+      try {
+        const s = await store.getSettings();
+        const r = await tr.wordExamples(msg.word, {
+          api: s.api, engine: s.api.engine, proxyBase: '', root: s.link.pcRoot || '',
+          fresh: !!msg.fresh, dictBase: (s.api && s.api.dictBase) || '', fetchImpl: (u, o) => fetch(u, o)
+        });
+        return { ok: true, engine: r.engine, examples: r.examples || [] };
+      } catch (e) { return { ok: false, error: 'examples-failed', message: String(e && e.message || e), examples: [] }; }
+    }
+
+    case 'setWordMeaning': {
+      /* 卡片「覆盖 / 单条＋并入」：写共享 vocab.json（含 meaningLocked），连不上时先存本机兜底 */
+      try { return await applyWordMeaning(msg.word, msg.meaning, msg.display, msg.locked); }
+      catch (e) { return { ok: false, error: 'meaning-failed', message: String(e && e.message || e) }; }
     }
 
     case 'wordStatuses': {
@@ -1431,9 +1651,11 @@ onMessage(async (msg, sender, reply) => {
         const v = await ensureVocab(false);
         prev = (v && v.map && v.map.get(word)) || '';   /* 覆盖前这个词在共享词库里的状态（空 = 词库原本没有） */
       }
-      const meaning = String(msg.meaning == null ? '' : msg.meaning).trim().slice(0, 500);
+      const meaning = String(msg.meaning == null ? '' : msg.meaning).trim().slice(0, 4000);
+      const si = meaning ? await getSenseInfo(word) : null;
+      const locked = msg.meaningLocked != null ? !!msg.meaningLocked : !!(si && si.meaningLocked);
       const next = msg.status
-        ? setWordMark(m, word, msg.status, Date.now(), prev, meaning)
+        ? setWordMark(m, word, msg.status, Date.now(), prev, meaning, locked)
         : clearWordMark(m, word);
       await saveMarks(next);
 

@@ -183,6 +183,16 @@ const ART_LATE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 let LIVE_VOCAB = FIXTURE_VOCAB.map(x => ({ ...x }));
 let LIVE_TOMB = [];
 let VOCAB_WRITES = 0;
+let YOUDAO_HITS = 0;
+const FAKE_YOUDAO = {
+  ec: { word: [{ trs: [{ tr: [{ l: { i: ['adj. 词典的；词汇的', 'v. 查阅（词典）'] } }] }] }] },
+  blng_sents_part: { 'sentence-pair': [
+    { sentence: 'Keep a <b>vocabulary</b> notebook.', 'sentence-translation': '准备一个词汇笔记本。' },
+    { sentence: 'Her vocabulary is rich.', 'sentence-translation': '她的词汇量很丰富。' }
+  ] },
+  collins_primary: { gramcat: [{ senses: [{ examples: [{ example: 'Build your vocabulary every day.', sense: { word: '每天积累你的词汇。' } }] }] }] },
+  auth_sents_part: { sent: [{ foreign: 'A wide vocabulary helps.' }] }
+};
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -211,18 +221,28 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (u.pathname === '/__debug/vocab') return json({ writes: VOCAB_WRITES, vocab: LIVE_VOCAB, tombstones: LIVE_TOMB });
-  /* 假大模型（OpenAI 兼容）：验证「AI 段落翻译」按钮 → 后台直连用户的模型配置 */
+  if (u.pathname === '/__debug/vocab') return json({ writes: VOCAB_WRITES, vocab: LIVE_VOCAB, tombstones: LIVE_TOMB, youdaoHits: YOUDAO_HITS });
+  /* 假有道词典完整词条：验证「单词点翻译取完整义项 / 例句 / 覆盖锁定」 */
+  if (u.pathname === '/fake-youdao') {
+    YOUDAO_HITS++;
+    return json(FAKE_YOUDAO);
+  }
+  /* 假大模型（OpenAI 兼容）：验证「AI 段落翻译 / AI 单词翻译」按钮 → 后台直连用户的模型配置 */
   if (u.pathname === '/fake-ai/v1/chat/completions') {
     let body = '';
     req.on('data', c => { body += c; });
     req.on('end', () => {
-      let q = '';
+      let q = '', sys = '';
       try {
-        const j = JSON.parse(body); const m = (j.messages || []).find(x => x.role === 'user');
+        const j = JSON.parse(body);
+        const m = (j.messages || []).find(x => x.role === 'user');
+        const sm = (j.messages || []).find(x => x.role === 'system');
         q = String((m && m.content) || '');
+        sys = String((sm && sm.content) || '');
       } catch (e) { /* 忽略 */ }
-      return json({ choices: [{ message: { role: 'assistant', content: '假AI译文：' + q } }] });
+      const wordMode = /专业英汉词典/.test(sys);
+      const content = wordMode ? 'adj. 词典的；词汇的\nv. 查阅（词典）' : '假AI译文：' + q;
+      return json({ choices: [{ message: { role: 'assistant', content } }] });
     });
     return;
   }
@@ -439,7 +459,9 @@ try {
           rating: { system: 'step' },
           article: { enabled: true, autoPill: true, dimKnown: false, fontSize: 17,
                      inlineColor: true, inlineStyle: 'line', hlStyle: 'mark', siteOff: [] },
-          cache: { ttlHours: 6, maxReports: 60 }
+          cache: { ttlHours: 6, maxReports: 60 },
+          api: { engine: 'libre', libre: { url: 'http://127.0.0.1:${PORT}/fake-libre', apiKey: '' },
+                 dictBase: 'http://127.0.0.1:${PORT}/fake-youdao' }
         } });
         await chrome.runtime.sendMessage({ type: 'settingsChanged' });
         const r = await chrome.storage.local.get('iv.settings');
@@ -788,6 +810,150 @@ try {
   check('阅读模式标记：再点「已学」取消标记 → 回到生词本（w-new）', !!rdAfterCancel && rdAfterCancel.cls === 'new', JSON.stringify(rdAfterCancel && rdAfterCancel.cls));
   check('阅读模式标记：取消后卡片状态回到生词本', !!rdAfterCancel && !!rdAfterCancel.card && rdAfterCancel.card.st === 'new', JSON.stringify(rdAfterCancel && rdAfterCancel.card && rdAfterCancel.card.st));
 
+  /* ---------- 单词卡片新功能（与 PC/Web 同步）：完整义项翻译 / 单条＋并入 / 覆盖锁定 / 常见例句 ---------- */
+  const rdTools = JSON.parse(await page.eval(`(() => {
+    const h = document.getElementById('inkread-reader-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    if (!c) return JSON.stringify({});
+    const q = op => c.querySelector('[data-op="' + op + '"]');
+    return JSON.stringify({
+      trans: !!q('trans'), ai: !!q('ai-word'), ex: !!q('examples'),
+      texts: ['trans', 'ai-word', 'examples'].map(op => (q(op) ? q(op).textContent.trim() : ''))
+    });
+  })()`));
+  check('阅读模式卡片：新增「翻译 / AI 单词翻译 / 例句」按钮',
+    rdTools.trans && rdTools.ai && rdTools.ex && rdTools.texts[0] === '翻译' && rdTools.texts[1] === 'AI 单词翻译' && rdTools.texts[2] === '例句',
+    JSON.stringify(rdTools));
+
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="trans"]'); if (b) b.click(); return 1; })()`);
+  let rdTrans = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const raw = await page.eval(`(() => {
+      const h = document.getElementById('inkread-reader-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      if (!c) return JSON.stringify({});
+      return JSON.stringify({
+        text: c.innerText,
+        engine: (c.querySelector('.wp-trans-hd span') || {}).textContent || '',
+        lines: c.querySelectorAll('.wp-trans-line').length,
+        rows: Array.from(c.querySelectorAll('.wp-trans-line > span')).map(x => x.textContent.trim()),
+        overwrite: !!c.querySelector('[data-op="overwrite-sense"]')
+      });
+    })()`);
+    try { rdTrans = JSON.parse(raw); } catch (e) { rdTrans = {}; }
+    if (rdTrans.lines >= 2) break;
+  }
+  check('阅读模式卡片：点「翻译」显示完整词典义项（多行）', !!rdTrans && rdTrans.lines >= 2 && rdTrans.rows.some(s => /adj\. 词典的/.test(s)) && rdTrans.rows.some(s => /v\. 查阅/.test(s)), JSON.stringify(rdTrans));
+  check('阅读模式卡片：机翻接口查词标注「有道词典全义」并带「覆盖」按钮',
+    !!rdTrans && /有道词典全义/.test(rdTrans.engine || '') && rdTrans.overwrite === true, JSON.stringify({ engine: rdTrans && rdTrans.engine, ow: rdTrans && rdTrans.overwrite }));
+  const liveAfterTrans = await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`);
+  const lvTrans = (liveAfterTrans.vocab || []).find(e => String(e.word).toLowerCase() === 'vocabulary');
+  check('阅读模式卡片：手动点「翻译」不自动写库', !!(lvTrans && lvTrans.meaning === '词汇' && !lvTrans.meaningLocked), JSON.stringify(lvTrans));
+
+  /* 单条「＋」并入：保留原释义，新释义单独一行，不压成一行 */
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const bs = h.shadowRoot.querySelectorAll('.card .wp-trans-sense');
+    const b = bs[bs.length - 1]; if (b) b.click(); return 1; })()`);
+  let rdAdd = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const raw = await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      return c ? c.innerText : ''; })()`);
+    if (/已并入词库/.test(raw)) { rdAdd = raw; break; }
+  }
+  const liveAfterAdd = await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`);
+  const lvAdd = (liveAfterAdd.vocab || []).find(e => String(e.word).toLowerCase() === 'vocabulary');
+  check('阅读模式卡片：点单条「＋」提示已并入词库', !!rdAdd && /已并入词库/.test(rdAdd), String(rdAdd).slice(0, 120));
+  check('阅读模式卡片：单条并入写回 vocab.json（保留原释义 + 新行，不压成一行）',
+    !!(lvAdd && /词表/.test(lvAdd.meaning || '') && /v\. 查阅（词典）/.test(lvAdd.meaning || '') && lvAdd.meaning.indexOf(String.fromCharCode(10)) > 0 && !lvAdd.meaningLocked),
+    JSON.stringify(lvAdd && { meaning: lvAdd.meaning, locked: lvAdd.meaningLocked }));
+
+  /* 「覆盖」：词库释义完全替换为本次结果，并写 meaningLocked:true（重开不再并回离线词典旧义） */
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="overwrite-sense"]'); if (b) b.click(); return 1; })()`);
+  let rdOv = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const raw = await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      return c ? c.innerText : ''; })()`);
+    if (/已覆盖词库/.test(raw)) { rdOv = raw; break; }
+  }
+  const liveAfterOv = await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`);
+  const lvOv = (liveAfterOv.vocab || []).find(e => String(e.word).toLowerCase() === 'vocabulary');
+  check('阅读模式卡片：点「覆盖」提示已覆盖并锁定', !!rdOv && /已覆盖词库/.test(rdOv), String(rdOv).slice(0, 120));
+  check('阅读模式卡片：覆盖后 vocab.json 原释义清空、写入完整结果与 meaningLocked',
+    !!(lvOv && JSON.stringify(String(lvOv.meaning || '').split(String.fromCharCode(10))) === JSON.stringify(['adj. 词典的；词汇的', 'v. 查阅（词典）']) && lvOv.meaningLocked === true && !/词表/.test(lvOv.meaning || '')),
+    JSON.stringify(lvOv && { meaning: lvOv.meaning, locked: lvOv.meaningLocked }));
+
+  /* 例句：展开双语常见例句；收起后再展开不重复请求网络 */
+  const hitsBeforeEx = (await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`)).youdaoHits;
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
+  let rdEx = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const raw = await page.eval(`(() => {
+      const h = document.getElementById('inkread-reader-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      if (!c) return JSON.stringify({});
+      const box = c.querySelector('.wp-examples');
+      return JSON.stringify({
+        box: !!box,
+        count: box ? box.querySelectorAll('.wp-ex-item').length : 0,
+        text: box ? box.innerText : '',
+        btnOn: !!(c.querySelector('[data-op="examples"]') && c.querySelector('[data-op="examples"]').classList.contains('on'))
+      });
+    })()`);
+    try { rdEx = JSON.parse(raw); } catch (e) { rdEx = {}; }
+    if (rdEx.count >= 3) break;
+  }
+  check('阅读模式卡片：点「例句」展开 3 条中英双语例句（去 HTML）',
+    !!rdEx && rdEx.box && rdEx.count >= 3 && /Keep a vocabulary notebook\./.test(rdEx.text) && /准备一个词汇笔记本。/.test(rdEx.text) && !/<b>/.test(rdEx.text) && rdEx.btnOn,
+    JSON.stringify(rdEx));
+  const hitsAfterEx = (await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`)).youdaoHits;
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
+  await sleep(300);
+  const exCollapsed = await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    return !!(c && !c.querySelector('.wp-examples')); })()`);
+  check('阅读模式卡片：再点「例句」收起', exCollapsed === true);
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
+  await sleep(300);
+  const exAgain = await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    return !!(c && c.querySelectorAll('.wp-examples .wp-ex-item').length >= 3); })()`);
+  const hitsAfterReopen = (await httpJson(`http://127.0.0.1:${PORT}/__debug/vocab`)).youdaoHits;
+  check('阅读模式卡片：例句再次展开直接复用缓存（不重复请求网络）',
+    exAgain === true && hitsAfterReopen === hitsAfterEx, JSON.stringify({ exAgain, hitsBeforeEx, hitsAfterEx, hitsAfterReopen }));
+
+  /* 锁定释义在重开卡片后仍然生效：不把离线词典旧义并回来 */
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const r = h.shadowRoot.querySelector('.reader');
+    const a = Array.from(r.querySelectorAll('.rd-content .w')).find(w => w.textContent === 'material');
+    if (a) a.click(); return 1; })()`);
+  await sleep(700);
+  await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+    const r = h.shadowRoot.querySelector('.reader');
+    const a = Array.from(r.querySelectorAll('.rd-content .w')).find(w => w.textContent === 'vocabulary');
+    if (a) a.click(); return 1; })()`);
+  let rdLocked = '';
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    rdLocked = await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      return c && !c.hidden ? c.innerText : ''; })()`);
+    if (/adj\. 词典的/.test(rdLocked)) break;
+  }
+  check('阅读模式卡片：覆盖锁定后重开卡片只显示锁定释义（不并回离线词典旧义）',
+    /adj\. 词典的；词汇的/.test(rdLocked) && /v\. 查阅（词典）/.test(rdLocked) && !/词表/.test(rdLocked),
+    rdLocked.slice(0, 160));
+
   /* 只看生词 / 退出 */
   await page.eval(`(() => { const h = document.getElementById('inkread-reader-root');
     h.shadowRoot.querySelector('[data-act="dim"]').click(); return 1; })()`);
@@ -868,6 +1034,32 @@ try {
   check('上色后点词：释义来自离线词典（中文）', /词汇/.test(pageCardText), pageCardText);
   check('上色后点词：卡片带标记按钮（生词本/在学/已学）',
     /生词本/.test(pageCardText) && /在学/.test(pageCardText) && /已学/.test(pageCardText), pageCardText);
+
+  /* 内联卡片与阅读模式卡片同一套新功能（翻译 / AI 单词翻译 / 例句） */
+  const pgTools = JSON.parse(await page.eval(`(() => {
+    const h = document.getElementById('inkread-article-root');
+    const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+    if (!c) return JSON.stringify({});
+    const q = op => c.querySelector('[data-op="' + op + '"]');
+    return JSON.stringify({ trans: !!q('trans'), ai: !!q('ai-word'), ex: !!q('examples') });
+  })()`));
+  check('内联点词卡片：同样带「翻译 / AI 单词翻译 / 例句」按钮',
+    pgTools.trans && pgTools.ai && pgTools.ex, JSON.stringify(pgTools));
+  await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
+  let pgEx = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const raw = await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+      const c = h && h.shadowRoot ? h.shadowRoot.querySelector('.card') : null;
+      const box = c ? c.querySelector('.wp-examples') : null;
+      return box ? box.innerText : ''; })()`);
+    if (/Keep a vocabulary notebook\./.test(raw)) { pgEx = raw; break; }
+  }
+  check('内联点词卡片：点「例句」展开双语常见例句', !!pgEx && /准备一个词汇笔记本。/.test(pgEx), String(pgEx).slice(0, 120));
+  await page.eval(`(() => { const h = document.getElementById('inkread-article-root');
+    const b = h.shadowRoot.querySelector('.card [data-op="examples"]'); if (b) b.click(); return 1; })()`);
+  await sleep(200);
 
   /* 换行渲染：词典释义里的「字面量 \n」必须变成 <br>，不能原样显示 */
   const mnHtml = await page.eval(`(() => {
@@ -1145,11 +1337,16 @@ try {
       await chrome.runtime.sendMessage({ type: 'settingsChanged' });
       return JSON.stringify({ hit, miss });
     })()`));
-    check('在线词典兜底：离线词典没收录的词 → 自动调在线翻译 API 并标注来源',
-      !!(fb.hit && fb.hit.ok && fb.hit.fromApi === true && /假翻译/.test(fb.hit.meaning || '') && /LibreTranslate/i.test(fb.hit.engine || '')),
+    check('在线词典兜底：离线词典没收录的词 → 调在线翻译并用有道完整义项补全',
+      !!(fb.hit && fb.hit.ok && fb.hit.fromApi === true && /adj\. 词典的/.test(fb.hit.meaning || '')
+        && /v\. 查阅/.test(fb.hit.meaning || '') && /有道词典全义/.test(fb.hit.engine || '')),
       JSON.stringify(fb.hit));
-    check('在线词典兜底：离线词典已有的词仍走内置词典（不误调 API）',
-      !!(fb.miss && fb.miss.ok && !fb.miss.fromApi && /词汇/.test(fb.miss.meaning || '')), JSON.stringify(fb.miss).slice(0, 180));
+    check('在线词典兜底：离线词典已有的词仍走内置词典（不误调 API）', 
+      !!(fb.miss && fb.miss.ok && !fb.miss.fromApi && /词汇/.test(fb.miss.meaning || '')),
+      JSON.stringify(fb.miss).slice(0, 180));
+    check('阅读模式卡片：覆盖锁定后后台查词直接沿用锁定义项（不并回离线词典旧义）',
+      !!(fb.miss && fb.miss.meaningLocked === true && /v\. 查阅/.test(fb.miss.meaning || '') && !/词表/.test(fb.miss.meaning || '')),
+      JSON.stringify({ locked: fb.miss && fb.miss.meaningLocked, meaning: fb.miss && fb.miss.meaning }));
 
     /* AI 段落翻译：后台用从墨阶 settings.ai 导入的大模型配置直连（假 OpenAI 兼容端点），不需要桌面版 */
     const aiTr = JSON.parse(await page.eval(`(async () => {
@@ -1162,15 +1359,20 @@ try {
       await chrome.storage.local.set({ 'iv.settings': s });
       await chrome.runtime.sendMessage({ type: 'settingsChanged' });
       const ok = await chrome.runtime.sendMessage({ type: 'aiTranslate', q: 'Hello ladder' });
+      const word = await chrome.runtime.sendMessage({ type: 'aiTranslateWord', word: 'vocabulary' });
       const st = await chrome.runtime.sendMessage({ type: 'translateStatus' });
       s.ai = oldAi;
       await chrome.storage.local.set({ 'iv.settings': s });
       await chrome.runtime.sendMessage({ type: 'settingsChanged' });
-      return JSON.stringify({ ok, ai: st && st.ai });
+      return JSON.stringify({ ok, word, ai: st && st.ai });
     })()`));
     check('AI 翻译：插件后台可调用已导入的大模型配置（OpenAI 兼容端点）',
       !!(aiTr.ok && aiTr.ok.ok && /假AI译文：Hello ladder/.test(aiTr.ok.text || '') && /E2E 模型/.test(aiTr.ok.engine || '')),
       JSON.stringify(aiTr.ok));
+    check('AI 单词翻译：按词性分组的完整义项（system 提示词切换为词典）',
+      !!(aiTr.word && aiTr.word.ok && aiTr.word.full === true && /adj\. 词典的；词汇的/.test(aiTr.word.text || '')
+        && /v\. 查阅（词典）/.test(aiTr.word.text || '') && /E2E 模型/.test(aiTr.word.engine || '')),
+      JSON.stringify(aiTr.word));
     check('AI 翻译：翻译状态里能报出已导入的大模型数量与名称',
       !!(aiTr.ai && aiTr.ai.configured && aiTr.ai.count === 1 && /E2E 模型/.test(aiTr.ai.model || '')), JSON.stringify(aiTr.ai));
 

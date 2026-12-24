@@ -674,6 +674,46 @@ function renderAbout() {
   const ua = navigator.userAgent || '';
   const hit = ua.match(/(Edg|EdgA|Chrome|Firefox)\/([\d.]+)/);
   $('#abUa').textContent = hit ? `${hit[1]} ${String(hit[2]).split('.')[0]}` : '未知浏览器';
+
+  const REPO = 'https://github.com/nailao946/inkread-english-vocabulary-reader';
+  const repo = $('#abRepo'), star = $('#abStar'), rel = $('#abRelease');
+  if (repo) repo.href = REPO;
+  if (star) star.href = REPO;
+  if (rel) rel.href = REPO + '/releases/latest';
+  const btn = $('#abCheck'), out = $('#abUpdate');
+  if (!btn || !out) return;
+  const cmpVer = (a, b) => {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  };
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    out.textContent = '检测中…';
+    try {
+      const r = await fetch('https://api.github.com/repos/nailao946/inkread-english-vocabulary-reader/releases/latest', {
+        cache: 'no-store', headers: { Accept: 'application/vnd.github+json' }
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const latest = String((j && j.tag_name) || '').trim();
+      if (!latest) throw new Error('没有读到版本号');
+      const cur = 'v' + m.version;
+      if (cmpVer(latest, cur) > 0) {
+        out.textContent = `发现新版本 ${latest}（当前 ${cur}）`;
+        if (rel) rel.href = (j && j.html_url) || (REPO + '/releases/latest');
+      } else {
+        out.textContent = `已是最新版本（${cur}）`;
+      }
+    } catch (e) {
+      out.textContent = '检测失败：' + String((e && e.message) || e);
+    }
+    btn.disabled = false;
+  });
 }
 
 /* ================= 翻译接口 ================= */

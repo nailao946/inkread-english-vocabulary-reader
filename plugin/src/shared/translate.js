@@ -144,6 +144,11 @@ async function youdao(q, api, opts) {
   const apiKey = (a.apiKeys || '').trim();
   const secret = (a.secret || '').trim();
   if (!secret || (!appId && !apiKey)) throw new Error('未配置有道：设置 → 翻译接口 填 应用ID（或 API Keys）/ 应用密钥');
+  /* 查单词优先取有道词典完整词条（按词性列出全部义项）；失败再回退到翻译 openapi */
+  if (isSingleWord(q) && !(opts && opts.full === false)) {
+    const full = await _youdaoDict(q, opts);
+    if (full) return full;
+  }
   if (appId) {
     try { return await _youdaoCall(q, appId, secret, opts); }
     catch (e) {
@@ -197,14 +202,110 @@ async function tencent(q, api, opts) {
   return _tencentCall(q, sid, skey, (c.region || 'ap-guangzhou').trim(), opts);
 }
 
+/* ---------- 单词完整词典义项 + 常见例句（有道词典公开词条接口，与网页版同一口径） ---------- */
+const _wordCache = new Map();
+const _exampleLimit = 6;
+const _wordPrompt = '你是专业英汉词典。用户给出一个英文单词，请给出它的完整词典释义：按词性分组（如 n. / v. / adj. / adv. 等），每行一个词性，列出该词性的所有常见中文义项，用中文分号“；”分隔。只输出释义行本身，不要英文解释、例句、编号、Markdown、引号或任何多余前后缀。';
+
+export function isSingleWord(q) {
+  return /^[A-Za-z][A-Za-z'’-]+$/.test(String(q == null ? '' : q).trim());
+}
+
+function _parseYoudaoExamples(j) {
+  const out = [], seen = new Set();
+  const clean = s => String(s == null ? '' : s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const add = (en, zh) => {
+    en = clean(en); zh = clean(zh);
+    const k = en.toLowerCase();
+    if (!en || seen.has(k) || out.length >= _exampleLimit) return;
+    seen.add(k); out.push({ en, zh });
+  };
+  const bp = j && j.blng_sents_part && j.blng_sents_part['sentence-pair'];
+  if (Array.isArray(bp)) for (const it of bp) {
+    if (out.length >= _exampleLimit) break;
+    if (it) add(it.sentence || it['sentence-eng'], it['sentence-translation']);
+  }
+  const gc = j && j.collins_primary && j.collins_primary.gramcat;
+  if (Array.isArray(gc)) for (const g of gc) {
+    for (const s of ((g && g.senses) || [])) {
+      for (const ex of ((s && s.examples) || [])) {
+        if (out.length >= _exampleLimit) break;
+        if (ex) add(ex.example, ex.sense && ex.sense.word);
+      }
+    }
+  }
+  if (out.length < 3) {
+    const au = j && j.auth_sents_part && j.auth_sents_part.sent;
+    if (Array.isArray(au)) for (const it of au) {
+      if (out.length >= _exampleLimit) break;
+      if (it) add(it.foreign || it.speech, '');
+    }
+  }
+  return out;
+}
+
+function _parseYoudaoDict(j) {
+  const out = [];
+  const words = j && j.ec && Array.isArray(j.ec.word) ? j.ec.word : [];
+  for (const w of words) {
+    const trs = w && Array.isArray(w.trs) ? w.trs : [];
+    for (const tr of trs) {
+      const list = tr && Array.isArray(tr.tr) ? tr.tr : [];
+      for (const t of list) {
+        const raw = t && t.l && t.l.i;
+        const arr = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+        for (const s of arr) {
+          const line = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+          if (line) out.push(line);
+        }
+      }
+    }
+  }
+  return Array.from(new Set(out));
+}
+
+async function _youdaoDict(word, opts) {
+  if (!isSingleWord(word)) return null;
+  const o = opts || {};
+  const key = String(word).trim().toLowerCase();
+  if (!o.fresh && _wordCache.has(key)) return _wordCache.get(key);
+  let out = null;
+  try {
+    const base = String((o && o.dictBase) || 'https://dict.youdao.com/jsonapi').trim();
+    const u = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'q=' + encodeURIComponent(key);
+    const r = await _doFetch(u, { method: 'GET' }, o);
+    if (r && r.ok !== false) {
+      let j = null;
+      try { j = await r.json(); } catch (e) { j = null; }
+      const lines = _parseYoudaoDict(j);
+      if (lines.length) out = { engine: '有道词典', text: lines.join('\n'), full: true, examples: _parseYoudaoExamples(j) };
+    }
+  } catch (e) { out = null; }
+  if (out) {
+    /* 即使这次是 fresh（用户手点「翻译」强制重取），也把最新结果放进缓存，例句/下次查词直接复用 */
+    if (_wordCache.size > 200) _wordCache.clear();
+    _wordCache.set(key, out);
+  }
+  return out;
+}
+
+/** 常见中英双语例句（有道词典；最多 6 条）。结果随词典条目一起缓存，避免重复请求。 */
+export async function wordExamples(word, opts) {
+  const w = String(word || '').trim();
+  if (!isSingleWord(w)) return { engine: '有道词典', examples: [] };
+  const full = await _youdaoDict(w, opts);
+  return { engine: (full && full.engine) || '有道词典', examples: (full && full.examples) || [] };
+}
+
 /* ---------- 大模型翻译共用实现（OpenAI 兼容端点：阿里云百炼 / 火山方舟） ---------- */
 async function _chatTranslate(q, cfg, opts) {
   const useModel = (cfg.model || '').trim() || cfg.defModel;
+  const word = !!(opts && opts.word && isSingleWord(q));
   const body = JSON.stringify({
     model: useModel,
     temperature: 0.2,
     messages: [
-      { role: 'system', content: '你是专业翻译引擎。把用户给出的内容翻译成简体中文，只输出译文本身，不要解释、不要引号、不要任何多余前后缀。' },
+      { role: 'system', content: word ? _wordPrompt : '你是专业翻译引擎。把用户给出的内容翻译成简体中文，只输出译文本身，不要解释、不要引号、不要任何多余前后缀。' },
       { role: 'user', content: q }
     ]
   });
@@ -226,7 +327,7 @@ async function _chatTranslate(q, cfg, opts) {
     throw new Error(cfg.label + '：' + m + '（若提示模型不存在/未开通，请把设置里的「模型」改成你已开通的模型名或接入点 ID）');
   }
   const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-  return { engine: cfg.label, text: String(t || '（无结果）').trim() };
+  return { engine: cfg.label, text: String(t || '（无结果）').trim(), full: word };
 }
 
 /* ---------- 阿里云百炼（只要 API Key，OpenAI 兼容端点） ---------- */
@@ -657,19 +758,42 @@ function _dispatch(name, q, api, opts) {
   return fn(q, api, opts);
 }
 
-/* 调单个引擎，供设置页「测试」用 */
+/** 单词结果补全为完整词典义项：任何机翻接口对单词只给一两个词时，用有道词典完整词条替换释义，
+ *  标签注明「 · 有道词典全义」；取不到词典就保留原接口译文。 */
+async function _enrichWord(r, q, word, opts) {
+  if (!word || !r || r.full || (opts && opts.full === false)) return r;
+  const full = await _youdaoDict(q, opts);
+  if (!full) return r;
+  return {
+    engine: (r.engine || '翻译') + ' · 有道词典全义',
+    text: full.text, full: true, examples: full.examples || []
+  };
+}
+
+/* 调单个引擎，供设置页「测试」用（单词同样会补全完整义项，除非 opts.word=false） */
 export async function runOne(name, q, opts) {
   opts = opts || {};
   const api = opts.api || {};
-  return _dispatch(name, q, api, opts);
+  const word = opts.word === false ? false : isSingleWord(q);
+  const callOpts = Object.assign({}, opts, { word });
+  const r = await _dispatch(name, q, api, callOpts);
+  return await _enrichWord(r, q, word && !opts.noWordEnrich, callOpts);
 }
 
-/* 统一入口：engine 指定则直跑；auto 则按已配置引擎链 + mymemory 兜底；全失败抛聚合错误 */
+/** 统一入口：engine 指定则直跑；auto 则按已配置引擎链 + mymemory 兜底；全失败抛聚合错误。
+ *  与网页版一致：单个英文单词默认取完整词典义项（有道词典优先；机翻结果补全为「XX · 有道词典全义」；
+ *  大模型接口用「按词性输出全部义项」提示词）。传 opts.full=false 可关闭（段落/句子翻译不受影响）。 */
 export async function run(q, opts) {
   opts = opts || {};
   const api = opts.api || {};
   const engine = opts.engine || api.engine || 'auto';
-  if (ENGINES.indexOf(engine) >= 0) return _dispatch(engine, q, api, opts);
+  const word = opts.full === false ? false : isSingleWord(q);
+  const callOpts = Object.assign({}, opts, { word });
+
+  if (ENGINES.indexOf(engine) >= 0) {
+    const r = await _dispatch(engine, q, api, callOpts);
+    return await _enrichWord(r, q, word, callOpts);
+  }
 
   /* auto：已配置的官方接口依次尝试（默认腾讯垫底），最后兜底免费 MyMemory */
   const configured = engineConfigured(api);
@@ -682,8 +806,10 @@ export async function run(q, opts) {
 
   const errs = [];
   for (const name of chain) {
-    try { return await _dispatch(name, q, api, opts); }
-    catch (err) { errs.push(err.message); }
+    try {
+      const r = await _dispatch(name, q, api, callOpts);
+      return await _enrichWord(r, q, word, callOpts);
+    } catch (err) { errs.push(err.message); }
   }
   throw new Error(errs.join('；') || '没有可用的翻译引擎');
 }

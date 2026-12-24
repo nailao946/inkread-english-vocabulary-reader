@@ -122,13 +122,37 @@ export async function getVocab() {
   return r[VOCAB_KEY] || null;
 }
 
-export async function setVocab(source, label, entries) {
+export async function setVocab(source, label, entries, meanings) {
   const rec = { at: Date.now(), source, label, count: entries.length, entries };
+  if (meanings && typeof meanings === 'object' && Object.keys(meanings).length) rec.meanings = meanings;
   await set('local', { [VOCAB_KEY]: rec });
   return rec;
 }
 
 export async function clearVocab() { await del('local', VOCAB_KEY); }
+
+/* ---------- 本地释义兜底（没有连上客户端/存档目录时，卡片里「覆盖 / 并入释义」的结果） ---------- */
+const SENSES_KEY = 'iv.senses';
+export async function getSenses() {
+  const r = await get('local', SENSES_KEY);
+  return (r[SENSES_KEY] && typeof r[SENSES_KEY] === 'object') ? r[SENSES_KEY] : {};
+}
+export async function putSense(word, meaning, meaningLocked, display) {
+  const w = String(word || '').trim().toLowerCase();
+  if (!w) return null;
+  const all = await getSenses();
+  const rec = { meaning: String(meaning || '').trim().slice(0, 4000), meaningLocked: !!meaningLocked, at: Date.now() };
+  if (display) rec.display = String(display).slice(0, 80);
+  all[w] = rec;
+  await set('local', { [SENSES_KEY]: all });
+  return rec;
+}
+export async function clearSense(word) {
+  const w = String(word || '').trim().toLowerCase();
+  if (!w) return;
+  const all = await getSenses();
+  if (all[w]) { delete all[w]; await set('local', { [SENSES_KEY]: all }); }
+}
 
 /* ---------- 标记（词级标记 + 文本划线） ----------
    词级标记全局生效、优先于墨阶词库；划线按 URL 存。见 shared/marks.js */

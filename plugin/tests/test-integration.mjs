@@ -708,6 +708,23 @@ const ytInfo = {
     /syncDict/.test(bin) && existsSync(resolve(ROOT, 'tools/sync-dict.mjs')) && /plugin\/data\/dict\//.test(readFileSync(resolve(ROOT, '..', '.gitignore'), 'utf8')));
   check('接线：设置页说明阅读模式释义来自内置离线词典',
     /内置的离线词典/.test(ohtml) && !/本地服务的 <code>\/dict\//.test(ohtml));
+
+  /* --- 2026-12-24 下午同步：单词完整义项 / AI 单词翻译 / 例句 / 覆盖锁定 / 释义合并 --- */
+  check('接线：SW 提供单词翻译/AI 单词翻译/例句/写释义消息', 
+    /case 'translateWord'/.test(sw) && /case 'aiTranslateWord'/.test(sw) && /case 'wordExamples'/.test(sw) && /case 'setWordMeaning'/.test(sw));
+  check('接线：SW 查词走完整词典义项 + 词库缓存释义合并（带 meaningLocked）', 
+    /async function attachSenseToEntry/.test(sw) && /meaningLocked/.test(sw) && /vc\.mergeMeanings/.test(sw) && /getSenseInfo/.test(sw));
+  check('接线：SW 写释义落共享词库（目录/本地服务）并兜底本机', 
+    /async function pushMeaningToShared/.test(sw) && /vc\.setEntryMeaning/.test(sw) && /putSense/.test(sw) && /writeMeaningToDir/.test(sw) && /writeMeaningToServer/.test(sw));
+  check('接线：三处单词卡片都有「翻译 / AI 单词翻译 / 例句 / 覆盖 / 单条＋并入」',
+    [ajs, cjs].every(s => /data-op="trans"/.test(s) && /data-op="ai-word"/.test(s) && /data-op="examples"/.test(s)
+      && /data-op="overwrite-sense"/.test(s) && /data-op="add-sense"/.test(s) && /wp-trans/.test(s) && /wp-examples/.test(s)));
+  check('接线：卡片读取合并释义并支持多行显示（escLines / white-space: pre-wrap）',
+    /escLines\(meaning\)/.test(ajs) && /white-space: pre-wrap/.test(ajs) && /wordCardFullHtml/.test(ajs) && /cardHtml\(word, st, entry, ui/.test(cjs.replace(/\s+/g, ' ')));
+  check('接线：单词翻译带 fresh 重新请求 + 有道词典完整义项（shared/translate.js）', 
+    /export async function wordExamples/.test(readFileSync(resolve(ROOT, 'src/shared/translate.js'), 'utf8')) && /_wordPrompt/.test(readFileSync(resolve(ROOT, 'src/shared/translate.js'), 'utf8')));
+  check('接线：设置页关于区有版本 / 检测更新 / GitHub 仓库与 Release 入口', 
+    /id="abCheck"/.test(ohtml) && /id="abRepo"/.test(ohtml) && /id="abStar"/.test(ohtml) && /id="abRelease"/.test(ohtml) && /releases\/latest/.test(ojss) && /检测更新/.test(ohtml));
 }
 
 /* ================= 汇总 ================= */

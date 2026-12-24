@@ -9,6 +9,7 @@
 - **标记与划线**：点词标记「生词本 / 在学 / 已学」，选中句子划线留痕——像微信读书那样
 - **阅读模式**：把网页正文搬进干净的覆盖层，按你的词库**逐词着色**，**点词即查离线释义**
 - **词组识别**：内置 2.4 万条常用词组，正文里整组画**一条不断的线**，点词组给整组中文 + 「分开看各词」
+- **单词完整义项 / AI 单词翻译 / 例句**：卡片点「翻译」强制重新请求接口并按词性给出**完整词典义项**（机翻接口自动用有道完整词条补全）；「AI 单词翻译」走已导入大模型；「例句」展开常见中英双语例句（最多 6 条）；每条释义可点「＋」并入词库，右上角「覆盖」可完全替换并锁定词库释义，之后不再被离线词典旧义盖回
 - **段落翻译**：每段末尾一个「译」，一键出中文（译文按句分行）；**一次性读取墨阶 PC 端的翻译配置（API Key 等）后直连翻译接口**，不打开桌面版也能用
 - **i+1 推荐**：95–98% 为「理想区」，直接告诉你「符合 i+1」还是「超出当前水平」
 - **客观难度**：脱离个人词库，只看用词本身的词频分层与蓝思值
@@ -371,9 +372,9 @@ plugin/
 │  ├─ popup/                  点扩展图标的弹出面板（视频 / 文章两种形态）
 │  └─ options/                ★ 设置页（左侧悬浮 tab 跳转：联动 / 目录直连 / 导入 / 评级体系 / 文章 / 上色与标记 / 翻译接口 / 关于 / 数据）
 ├─ tests/
-│  ├─ test-core.mjs           核心单测（279 项，含共享词库合并 + 字幕格式 + 词组匹配/区间 + 翻译引擎 + PoToken URL）
-│  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（344 项，不需要浏览器）
-│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底，188 项）
+│  ├─ test-core.mjs           核心单测（307 项，含共享词库合并/多行释义/锁定 + 字幕格式 + 词组匹配/区间 + 翻译引擎/完整义项/例句）
+│  ├─ test-integration.mjs    清单 + 依赖图 + 端到端管线 + 商店资产 + 功能接线（353 项，不需要浏览器）
+│  └─ e2e-browser.mjs         真机 E2E：Edge + CDP（假视频/文章页/假墨阶服务 + 离屏文档 + 拖动 + PoToken 拦截 + 晚渲染正文 + 站点排除 + 内置词典查词 + 阅读模式标记 + 写回共享词库 + 在线翻译兜底 + 单词完整义项/覆盖锁定/例句缓存/内联卡片，204 项）
 └─ tools/
    ├─ make-freq.mjs           生成 data/freq-bands.json（words + counts）
    ├─ calibrate.mjs           客观难度 L1–L5 阈值校准
@@ -391,9 +392,9 @@ plugin/
 ## 7. 开发与测试
 
 ```bash
-node plugin/tests/test-core.mjs                              # 289 项
-node plugin/tests/test-integration.mjs                       # 346 项
-node plugin/tests/e2e-browser.mjs --headless                 # 188 项（需要 Edge）
+node plugin/tests/test-core.mjs                              # 307 项
+node plugin/tests/test-integration.mjs                       # 353 项
+node plugin/tests/e2e-browser.mjs --headless                 # 204 项（需要 Edge）
 node plugin/tools/check-syntax.mjs
 node plugin/tools/calibrate-rating.mjs                       # 评级公式自检
 node plugin/tools/make-freq.mjs                              # 优先用 tools/_cache/，缺失才联网

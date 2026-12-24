@@ -215,6 +215,7 @@ Marks written back include the **meaning** looked up on the card (new words get 
 The desktop/web side watches `vocab.json` every 2 seconds and merges before every save, and the extension aligns quietly every minute (plus when the popup opens or an article is analysed), so both sides stay in sync; un-marking uses `vocab-tombstones.json` so an old cache on another end cannot add the word back.
 It also reads `settings.json` **once** (translation API keys **and large-model / AI config**), so translation and the small **AI** paragraph button in reading mode work directly **without opening the desktop app**.
 The popup has a **"Disable on this site"** button; search-engine result pages and words inside links are never coloured and never block clicks.
+Word cards also support **Translate** (full dictionary senses; machine-translation engines are enriched with Youdao's complete entry), **AI word translation**, and **Examples** (up to 6 bilingual common sentences). Each sense can be merged with **＋** while **Overwrite** replaces and locks the stored meaning (`meaningLocked`) so old offline-dictionary senses no longer come back; offline and saved senses are merged line by line.
 
 ---
 

@@ -158,7 +158,7 @@
   /* ---------- 点词卡片（字幕 / 正文通用） ---------- */
   .wcard {
     position: fixed; z-index: 2147483600;
-    width: 290px; max-width: calc(100vw - 32px);
+    width: 290px; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px); overflow: auto;
     border: 1px solid var(--line); border-radius: 14px;
     background: linear-gradient(180deg, rgba(28,31,38,.985), rgba(17,19,24,.99));
     box-shadow: 0 18px 46px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
@@ -186,6 +186,29 @@
   .wcard .sp { margin-top: 8px; display: flex; gap: 6px; align-items: center; }
   .wcard .ft { margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.07); font-size: 10.5px; color: #7d8494; display: flex; gap: 6px; }
   .wcard .ft .grow { flex: 1; }
+  .wcard .wp-tools { margin-top: 6px; flex-wrap: wrap; }
+  .wcard .wp-tools button { flex: 1 1 auto; padding: 5px 6px; }
+  .wcard .wp-tools button.on { border-color: rgba(147,197,253,.6); color: #bfdbfe; background: rgba(59,130,246,.16); }
+  .wcard .wp-trans { margin-top: 8px; padding: 7px 8px; border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); font-size: 12px; }
+  .wcard .wp-trans-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #93c5fd; font-size: 10.5px; }
+  .wcard .wp-trans-hd > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wcard .wp-trans-overwrite { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: #e5e7eb; border-radius: 5px; padding: 1px 6px; font: inherit; font-size: 10px; cursor: pointer; }
+  .wcard .wp-trans-overwrite:hover { background: rgba(255,255,255,.16); color: #fff; }
+  .wcard .wp-trans-done { color: #86efac; font-size: 10px; }
+  .wcard .wp-trans-line { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; color: #e6e8ee; line-height: 1.5; }
+  .wcard .wp-trans-line > span { flex: 1; word-break: break-word; }
+  .wcard .wp-trans-sense { flex: 0 0 auto; width: 20px; height: 20px; line-height: 16px; text-align: center; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.05); color: #9ec5fe; border-radius: 5px; padding: 0; font: inherit; font-size: 12px; cursor: pointer; }
+  .wcard .wp-trans-sense:hover { background: rgba(59,130,246,.22); color: #fff; }
+  .wcard .wp-trans-sense.on { color: #86efac; border-color: rgba(134,239,172,.35); cursor: default; }
+  .wcard .wp-trans-hint { margin-top: 4px; font-size: 10.5px; color: #9aa1b0; line-height: 1.5; }
+  .wcard .wp-examples { margin-top: 8px; padding: 7px 8px; border-radius: 8px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); font-size: 11.5px; }
+  .wcard .wp-ex-head { display: flex; align-items: center; gap: 6px; color: #93c5fd; font-size: 10.5px; margin-bottom: 4px; }
+  .wcard .wp-ex-head > span:first-child { flex: 1; }
+  .wcard .wp-ex-item { padding: 3px 0; border-top: 1px dashed rgba(255,255,255,.07); }
+  .wcard .wp-ex-item:first-of-type { border-top: 0; }
+  .wcard .wp-ex-en { color: #e6e8ee; line-height: 1.5; word-break: break-word; }
+  .wcard .wp-ex-zh { color: #9aa1b0; margin-top: 1px; line-height: 1.5; word-break: break-word; }
+  .wcard .wp-ex-empty { color: #8b93a3; }
   `;
 
   /* 页面级样式：字幕里的逐词标记必须落在**页面 DOM** 上（内容脚本的 Shadow DOM 管不到），
@@ -1015,7 +1038,56 @@
     if (refs && refs.card) refs.card.hidden = true;
   }
 
-  function cardHtml(word, st, entry) {
+  function newVideoCardUi() {
+    return { trans: null, ex: { shown: false, loading: false, loaded: false, list: [], engine: '' }, added: new Set(), overwritten: false, hint: '' };
+  }
+
+  function videoMergeMeaning(primary, secondary) {
+    const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const lines = t => String(t || '').replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n|；/).map(s => s.trim()).filter(Boolean);
+    const out = [], norms = [];
+    const covered = k => !k || norms.some(n => n === k || n.includes(k)) || (norms.length > 1 && norms.join('').includes(k));
+    for (const src of [primary, secondary]) {
+      for (const line of lines(src)) {
+        const k = norm(line);
+        if (covered(k)) continue;
+        out.push(line); norms.push(k);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function videoTransBoxHtml(ui) {
+    const t = ui && ui.trans;
+    if (!t) return (ui && ui.hint) ? `<div class="wp-trans-hint">${esc(ui.hint)}</div>` : '';
+    if (t.loading) return `<div class="wp-trans"><div class="wp-trans-hd"><span>${esc(t.label || '翻译中…')}</span></div></div>`;
+    if (!t.ok) return `<div class="wp-trans"><div class="wp-trans-hd"><span>${esc(t.message || '翻译失败')}</span></div></div>`;
+    const lines = String(t.text || '').replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const rows = lines.map(s => {
+      const on = !!(ui.added && ui.added.has(s));
+      return `<div class="wp-trans-line"><span>${esc(s)}</span><button class="wp-trans-sense${on ? ' on' : ''}" data-op="add-sense" data-sense="${esc(s)}" title="${on ? '已并入词库' : '并入词库'}"${on ? ' disabled' : ''}>${on ? '✓' : '＋'}</button></div>`;
+    }).join('');
+    const tail = ui.overwritten
+      ? '<span class="wp-trans-done">已覆盖词库</span>'
+      : '<button class="wp-trans-overwrite" data-op="overwrite-sense" title="用这次翻译完全替换词库释义">覆盖</button>';
+    return `<div class="wp-trans" data-trans>
+      <div class="wp-trans-hd"><span>${esc(t.engine || '在线翻译')}</span>${tail}</div>
+      ${rows || '<div class="wp-trans-hint">（没有可用的释义行）</div>'}
+      ${ui.hint ? `<div class="wp-trans-hint">${esc(ui.hint)}</div>` : ''}
+    </div>`;
+  }
+
+  function videoExamplesBoxHtml(ui) {
+    const ex = ui && ui.ex;
+    if (!ex || !ex.shown) return '';
+    if (ex.loading) return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句 · 加载中…</span></div></div>`;
+    if (!ex.list || !ex.list.length) return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句</span><span>${esc(ex.engine || '')}</span></div><div class="wp-ex-empty">暂时没有找到这个单词的常见例句</div></div>`;
+    const items = ex.list.map((it, i) => `<div class="wp-ex-item"><div class="wp-ex-en">${i + 1}. ${esc(it.en || '')}</div>${it.zh ? `<div class="wp-ex-zh">${esc(it.zh)}</div>` : ''}</div>`).join('');
+    return `<div class="wp-examples" data-examples><div class="wp-ex-head"><span>常见例句</span><span>${esc(ex.engine || '')}</span></div>${items}</div>`;
+  }
+
+  function cardHtml(word, st, entry, ui) {
+    const u = ui || newVideoCardUi();
     const ok = !!(entry && entry.ok);
     const phon = (ok && entry.phonetic) ? `<span class="ph-txt">/${esc(entry.phonetic)}/</span>` : '';
     let meaning = '<span class="loading">查询离线词典…</span>';
@@ -1029,6 +1101,9 @@
     const cur = _sm.cache.get(String(word).toLowerCase()) || null;
     const btn = (id, label) => `<button data-mk="${id}" data-on="${cur === id ? 1 : 0}">${label}</button>`;
     const clr = cur ? `<button class="clr" data-mk="" title="取消标记">✕</button>` : '';
+    let src = '墨阶离线词典';
+    if (entry && entry.fromApi) src = '在线翻译' + (entry.engine ? ' · ' + entry.engine : '');
+    else if (entry && (entry.fromVocab || entry.base === 'vocab')) src = '墨阶词库 · 已保存释义';
     return `<div class="hd">
         <span class="wd">${esc(word)}</span>${phon}
         <span class="st" data-s="${esc(st)}">${esc(STATUS_TXT[st] || st)}</span>
@@ -1036,20 +1111,143 @@
       </div>
       <div class="mn${(entry && !ok) ? ' empty' : ''}">${meaning}</div>
       <div class="mk">${btn('new', '生词本')}${btn('learning', '在学')}${btn('known', '已学')}${clr}</div>
-      <div class="ft"><span>${esc((entry && entry.fromApi) ? ('在线翻译' + (entry.engine ? ' · ' + entry.engine : '')) : '墨阶离线词典')}</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
+      <div class="mk wp-tools">
+        <button data-op="trans" title="重新请求接口，取完整词典义项">翻译</button>
+        <button data-op="ai-word" title="用已导入的大模型按词性输出完整义项">AI 单词翻译</button>
+        <button data-op="examples" class="${u.ex && u.ex.shown ? 'on' : ''}" title="展开/收起常见中英双语例句">例句</button>
+      </div>
+      ${videoTransBoxHtml(u)}
+      ${videoExamplesBoxHtml(u)}
+      <div class="ft"><span>${esc(src)}</span><span class="grow"></span><span>${esc(location.hostname)} 字幕</span></div>`;
   }
 
-  function paintCard(word, st, entry) {
+  function paintCard(word, st, entry, ui) {
     if (!refs) return;
     const card = refs.card;
     card.hidden = false;
-    card.innerHTML = cardHtml(word, st, entry);
+    card.dataset.m = (entry && entry.ok && entry.meaning) ? String(entry.meaning) : '';
+    card.innerHTML = cardHtml(word, st, entry, ui || (_wc && _wc.ui));
     card.querySelectorAll('[data-mk]').forEach(b => b.addEventListener('click', ev => {
       ev.preventDefault(); ev.stopPropagation();
       markWord(word, b.dataset.mk || null);
     }));
+    card.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      handleVideoCardOp(b.dataset.op || '', b, word);
+    }));
     const x = card.querySelector('.x');
     if (x) x.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); hideCard(); });
+  }
+
+  function videoCardEntry() {
+    if (!_wc) return null;
+    const lower = String(_wc.word).toLowerCase();
+    return _wc.entry || _dictCache.get(lower) || null;
+  }
+
+  function redrawVideoCard() {
+    if (!_wc || !refs) return;
+    const lower = String(_wc.word).toLowerCase();
+    paintCard(_wc.word, _sm.cache.get(lower) || _wc.st || 'unknown', videoCardEntry(), _wc.ui);
+    placeCard();
+  }
+
+  async function handleVideoCardOp(op, btn, word) {
+    const entry = videoCardEntry();
+    const ui = _wc && _wc.ui;
+    if (!entry || !ui) return;
+    const lower = String(word || '').toLowerCase();
+    if (op === 'trans' || op === 'ai-word') {
+      const isAi = op === 'ai-word';
+      ui.trans = { loading: true, label: isAi ? 'AI 单词翻译中…' : '翻译中…' };
+      ui.added = new Set(); ui.overwritten = false; ui.hint = '';
+      redrawVideoCard();
+      let r = null;
+      try { r = await api.runtime.sendMessage(isAi ? { type: 'aiTranslateWord', word } : { type: 'translateWord', word }); }
+      catch (e) { r = { ok: false, message: String((e && e.message) || e) }; }
+      if (!r || !r.ok) ui.trans = { ok: false, message: (r && (r.message || r.error)) || (isAi ? 'AI 翻译失败' : '翻译失败') };
+      else ui.trans = { ok: true, text: String(r.text || ''), engine: r.engine || (isAi ? 'AI' : '在线翻译'), kind: isAi ? 'ai' : 'trans' };
+      redrawVideoCard();
+      return;
+    }
+    if (op === 'examples') {
+      if (ui.ex.shown) { ui.ex.shown = false; redrawVideoCard(); return; }
+      ui.ex.shown = true;
+      if (!ui.ex.loaded && !ui.ex.loading) {
+        ui.ex.loading = true;
+        redrawVideoCard();
+        let r = null;
+        try { r = await api.runtime.sendMessage({ type: 'wordExamples', word }); }
+        catch (e) { r = { ok: false, message: String((e && e.message) || e) }; }
+        if (r && r.ok) {
+          ui.ex.list = Array.isArray(r.examples) ? r.examples : [];
+          ui.ex.engine = r.engine || '有道词典';
+          ui.ex.loaded = true;
+        } else { ui.ex.list = []; ui.ex.loaded = false; }
+        ui.ex.loading = false;
+      }
+      redrawVideoCard();
+      return;
+    }
+    if (op === 'add-sense') {
+      const sense = String((btn && btn.dataset && btn.dataset.sense) || '').trim();
+      if (!sense) return;
+      const base = String(entry.meaning || '');
+      const merged = videoMergeMeaning(base, sense);
+      if (merged === base) { ui.added.add(sense); redrawVideoCard(); return; }
+      if (btn) btn.disabled = true;
+      let res = null;
+      try { res = await api.runtime.sendMessage({ type: 'setWordMeaning', word, meaning: merged, display: word }); }
+      catch (e) { res = { ok: false, message: String((e && e.message) || e) }; }
+      if (!res || !res.ok) {
+        if (btn) btn.disabled = false;
+        ui.hint = '保存失败：' + ((res && (res.message || res.error)) || '请稍后再试');
+        redrawVideoCard();
+        return;
+      }
+      entry.ok = true;
+      entry.meaning = merged;
+      entry.vocabMeaning = merged;
+      if (res.locked != null) { entry.meaningLocked = !!res.locked; entry.vocabMeaningLocked = !!res.locked; }
+      entry.fromVocab = true; entry.base = entry.base === 'api' ? entry.base : 'vocab';
+      ui.added.add(sense);
+      ui.hint = res.shared ? ('已并入词库：' + sense) : ('已并入（未连接词库，先存本机：' + (res.message || '') + '）');
+      _dictCache.set(lower, entry);
+      if (_wc) _wc.entry = entry;
+      redrawVideoCard();
+      return;
+    }
+    if (op === 'overwrite-sense') {
+      const t = ui.trans;
+      if (!t || !t.ok || !String(t.text || '').trim()) return;
+      const text = String(t.text || '').trim();
+      if (btn) btn.disabled = true;
+      ui.hint = '';
+      let res = null;
+      try { res = await api.runtime.sendMessage({ type: 'setWordMeaning', word, meaning: text, display: word, locked: true }); }
+      catch (e) { res = { ok: false, message: String((e && e.message) || e) }; }
+      if (!res || !res.ok) {
+        if (btn) btn.disabled = false;
+        ui.hint = '保存失败：' + ((res && (res.message || res.error)) || '请稍后再试');
+        redrawVideoCard();
+        return;
+      }
+      entry.ok = true;
+      entry.meaning = text;
+      entry.vocabMeaning = text;
+      entry.meaningLocked = true;
+      entry.vocabMeaningLocked = true;
+      entry.fromVocab = true; entry.base = entry.base === 'api' ? entry.base : 'vocab';
+      entry.lockedFrom = 'vocab';
+      ui.overwritten = true;
+      ui.added = new Set(text.replace(/\\r\\n|\\n|\\r/g, '\n').split(/\r?\n/).map(s => s.trim()).filter(Boolean));
+      ui.hint = res.shared ? '已用这次翻译覆盖词库释义（原有释义已清空）'
+        : ('已覆盖（未连接词库，先存本机：' + (res.message || '') + '）');
+      _dictCache.set(lower, entry);
+      if (_wc) _wc.entry = entry;
+      redrawVideoCard();
+      return;
+    }
   }
 
   function placeCard() {
@@ -1074,8 +1272,8 @@
     const lower = String(word).toLowerCase();
     const st = _sm.cache.get(lower) || 'unknown';
     const rect = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-    _wc = { word, el, rect };
-    paintCard(word, st, null);
+    _wc = { word, el, rect, st, entry: null, ui: newVideoCardUi() };
+    paintCard(word, st, null, _wc.ui);
     placeCard();
     let entry = _dictCache.get(lower);
     if (entry === undefined) {
@@ -1084,7 +1282,8 @@
       if (entry && entry.ok) _dictCache.set(lower, entry);
     }
     if (!_wc || String(_wc.word).toLowerCase() !== lower) return;   /* 用户已经点了别的词 */
-    paintCard(word, _sm.cache.get(lower) || st, entry);
+    _wc.entry = entry || null;
+    paintCard(word, _sm.cache.get(lower) || st, entry, _wc.ui);
     placeCard();
   }
 
@@ -1092,13 +1291,13 @@
     const lower = String(word).toLowerCase();
     const cur = _sm.cache.get(lower) || null;
     const next = (status == null) ? null : (cur === status ? null : status);   /* 再点一次 = 取消 */
-    const ent = _dictCache.get(lower);
+    const ent = (_wc && String(_wc.word).toLowerCase() === lower && _wc.entry) ? _wc.entry : _dictCache.get(lower);
     const meaning = (ent && ent.ok) ? String(ent.meaning || '') : '';
     try { await api.runtime.sendMessage({ type: 'markSet', word, status: next, meaning }); } catch (e) { /* 忽略 */ }
     if (next) _sm.cache.set(lower, next); else _sm.cache.delete(lower);
     subsRepaint();
     if (_wc && String(_wc.word).toLowerCase() === lower) {
-      paintCard(word, _sm.cache.get(lower) || 'unknown', _dictCache.get(lower) || null);
+      paintCard(word, _sm.cache.get(lower) || 'unknown', videoCardEntry(), _wc.ui);
       placeCard();
     }
   }

@@ -70,7 +70,7 @@ READ/
 │  ├─ src/content/content.js  页面悬浮徽标 + 面板（Shadow DOM 隔离；可拖动、位置记忆）
 │  ├─ src/offscreen/          离屏文档（`ir:fs` 中转，绕开 Service Worker 无 DOM 的限制）
 │  ├─ src/popup · src/options 弹出面板 / 设置页（含「绑定存档目录」交互）
-│  ├─ tests/                  test-core（232）· test-integration（276）· e2e-browser（158，真机 CDP）
+│  ├─ tests/                  test-core（307）· test-integration（353）· e2e-browser（204，真机 CDP）
 │  └─ tools/                  make-freq · calibrate · gen-icons · gen-store · check-syntax
 ├─ THEMES.md                  主题规范与维护契约
 ├─ HANDOVER.md                本文件
@@ -349,6 +349,7 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
   - 合并口径以 `updatedAt` 新旧为准（新的赢），因此三端任一处改动，其它两端下次启动/手动同步即对齐。
   - **v1.7.0 实时双向同步 + 释义 + 墓碑**：`filestore.saveVocab()` 写盘前先调 `_syncVocabInner({write:false})` 吸收磁盘新增/更新（修「插件新增词被 PC 旧缓存整份覆盖」的 194 vs 183）；`watchVocab()` 每 2s（可见时）比对 `vocab.json` 原文，变了就合并并 `IR.vocab.reload()`（`app.js` 的 `ir:vocabchange` 监听现在会重渲染词库/生词本列表）。同时间戳字段不同时收敛（状态取磁盘、释义优先非空）。插件侧 `sw.js#refreshVocabQuiet()` 在 `alarms`（1 分钟）、弹窗 `vocabStatus`、`analyzeArticle`（5s 节流）时静默拉最新词库并对账。`marks.js` 词标记新增 `meaning`，`markSet` 接收内容脚本卡片查到的释义，`upsertEntries(list, changes, now, meanings)` 新词写入 `meaning`、已有词为空时补全（不覆盖已有释义）；`reconcileMarksWithVocab` / `dirPushMarks` 用 `marksMeanings()` 带释义推送。
   - **取消标记防回弹**：插件删除「词库原本没有」的词时写 `<存档目录>/vocab-tombstones.json`（`[{word,at}]`，`addTombstones/clearTombstones`）；两端合并时 `tombAt >= ts` 的词被移除，重新标记（时间晚于墓碑）自动清墓碑。`vocab-tombstones.json` 是内部同步文件，不影响 `vocab.json` 格式。
+  - **v1.8.0 插件同步 PC/Web 单词卡片能力**：`plugin/src/shared/translate.js` 移植 `isSingleWord` / `_wordPrompt` / `_youdaoDict`（`dict.youdao.com/jsonapi` 完整词条 + 缓存）/ `_parseYoudaoDict` / `_parseYoudaoExamples` / `wordExamples` / `_enrichWord`（机翻单词补全为「XX · 有道词典全义」；大模型按词性输出全义）；`sw.js` 新增 `translateWord` / `aiTranslateWord` / `wordExamples` / `setWordMeaning` 消息与 `attachSenseToEntry` / `getSenseInfo` / `applyWordMeaning`；`vocab-sync.js` 新增 `meaningLines` / `mergeMeanings` / `meaningsFromEntries` / `setEntryMeaning`（保留多行与 `meaningLocked`）；`store.js` 的 `setVocab` 额外缓存释义表 `meanings`、`getSenses/putSense/clearSense` 做未连桌面端时的本机兜底；`marks.js` 词标记保留 `meaningLocked` 且 `meaning` 上限放宽到 4000；`article.js` 阅读模式 / 内联卡片与 `content.js` 视频字幕卡片统一增加「翻译 / AI 单词翻译 / 例句 / 覆盖 / 单条＋并入」与多行样式；设置页关于区加 GitHub 仓库/Release/检测更新。单测见 `plugin/tests/*`。
   - **AI 段落翻译（v1.7.0）**：`options`/`store.DEFAULT_SETTINGS.ai` 与 `settings.json → settings.ai` 同形，`importConfigFromDir`/`pcImportApiFromBase` 一并导入（`saveImportedAi`/`normalizeAiCfg`）；`sw.js#runAiTranslate` 支持 OpenAI 兼容 / Anthropic / Gemini 三协议直连（`ai.models` 中 `activeId` 对应的模型），`manifest*.json` 的 `host_permissions` 加了 `http://*/*`、`https://*/*`、`permissions` 加 `alarms`。`content/article.js` 每段末尾「译」旁加 `.para-tr.para-ai`（小「AI」），`toggleParaTrans(btn, 'ai')` 走 `_paraAiTrans` 独立缓存与 `{type:'aiTranslate'}` 消息；未导入大模型时错误提示引导去 PC 端配置后「立即同步」。
 - **写回开关**：选项里 `link.writeBack`（默认开）。关掉就退回只读行为，只读不写。
 - **翻译配置一次性直读（v1.6.0）**：`sw.js#importConfigFromDir()` 从绑定目录读 `settings.json → settings.api`

@@ -133,6 +133,15 @@ try {
   await evl("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); true");
   await sleep(200);
   check('改成 A / D 后旧方向键不再触发翻页', await evl("IR.reader.pageIndex") === 1, 'index=' + await evl("IR.reader.pageIndex"));
+  await evl(`(() => {
+    IR.reader.pageIndex = 1; IR.reader._showPage();
+    const a = document.querySelector('#article'); const r = a.getBoundingClientRect();
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + 8, clientY: r.top + 200 }));
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.right - 8, clientY: r.top + 200 }));
+    return true;
+  })()`);
+  await sleep(200);
+  check('页面内点击左右空白不再翻页（只保留箭头按钮与快捷键）', await evl("IR.reader.pageIndex") === 1, 'index=' + await evl("IR.reader.pageIndex"));
   await shoot('02-key-page-mode.png');
 
   /* ---------- 4. EPUB 图片：../images 相对路径 + <a><img> + <svg><image> 在浏览器中显示 ---------- */
@@ -279,14 +288,35 @@ try {
     const e = IR.vocab.cache.find(x => x.word === 'dumb') || await IR.vocabStore.get('dumb');
     const resText = popup.querySelector('.wp-meaning') ? popup.querySelector('.wp-meaning').textContent : '';
     const added = !!(btn && btn.classList.contains('added') && btn.disabled);
-    IR.reader._closePopup(popup);
+
+    /* 弹窗避让：靠左往右弹、靠右往左弹、靠下往上弹 */
+    const measure = anchor => {
+      IR.reader._placePopup(popup, anchor);
+      const rr = popup.getBoundingClientRect();
+      return { l: Math.round(rr.left), r: Math.round(rr.right), t: Math.round(rr.top), b: Math.round(rr.bottom) };
+    };
+    const vw = innerWidth, vh = innerHeight;
+    const posLeft = measure({ left: 4, right: 44, top: 200, bottom: 220, width: 40 });
+    const posRight = measure({ left: vw - 50, right: vw - 10, top: 200, bottom: 220, width: 40 });
+    const posBottom = measure({ left: 400, right: 440, top: vh - 42, bottom: vh - 22, width: 40 });
+    IR.reader._placePopup(popup, popup._anchor);
+
+    /* 鼠标移开弹窗后 1.5 秒自动消失 */
+    popup.dispatchEvent(new MouseEvent('mouseleave'));
+    await new Promise(r => setTimeout(r, 1700));
+    const autoClosed = popup.hidden;
     IR.reader.showShelf();
-    return JSON.stringify({ btnText, meaning: e && e.meaning, hasOld: !!(e && e.meaning.includes('哑的')), hasNew: !!(e && e.meaning.includes('愚蠢的')), resText, added });
+    return JSON.stringify({ btnText, meaning: e && e.meaning, hasOld: !!(e && e.meaning.includes('哑的')), hasNew: !!(e && e.meaning.includes('愚蠢的')), resText, added, posLeft, posRight, posBottom, vw, vh, autoClosed });
   })()`);
   let wm = {}; try { wm = JSON.parse(wordMergeInfo); } catch (e) {}
   check('已入库单词点「翻译」会重新翻译，且新释义可点击并入词库',
     wm.btnText && wm.btnText.indexOf('愚蠢的') >= 0 && wm.hasOld === true && wm.hasNew === true && wm.added === true &&
     wm.resText.indexOf('哑的') >= 0 && wm.resText.indexOf('愚蠢的') >= 0, wordMergeInfo);
+  check('单词弹窗避让：靠左向右弹、靠右向左弹、靠下往上弹且不出视口',
+    wm.posLeft && wm.posLeft.l >= 8 && wm.posLeft.l <= 16 &&
+    wm.posRight && wm.posRight.r <= wm.vw - 8 && wm.posRight.r >= wm.vw - 16 &&
+    wm.posBottom && wm.posBottom.b <= wm.vh - 22 && wm.posBottom.t >= 8, JSON.stringify({ l: wm.posLeft, r: wm.posRight, b: wm.posBottom }));
+  check('鼠标移开单词弹窗后约 1.5 秒自动消失', wm.autoClosed === true, JSON.stringify(wm.autoClosed));
 
   const hudInfo = await evl(`(async () => {
     const cache = [];
@@ -395,8 +425,8 @@ try {
     return JSON.stringify(out);
   })()`);
   let ti = {}; try { ti = JSON.parse(toastInfo); } catch (e) {}
-  check('提示为右上角扁平矩形通知（不再居中贴底）',
-    ti.right >= 0 && ti.right <= 48 && ti.top >= 0 && ti.top <= 30 && ti.radius === '8px' && ti.w <= 380, toastInfo);
+  check('提示为右上角扁平矩形通知（在顶栏下方、不贴底）',
+    ti.right >= 0 && ti.right <= 48 && ti.top >= 56 && ti.top <= 96 && ti.radius === '8px' && ti.w <= 380, toastInfo);
 
   check('全流程无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
 } catch (err) {

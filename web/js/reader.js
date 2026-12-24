@@ -1727,17 +1727,10 @@ IR.reader = {
   },
   bindPageNav() {
     this.articleEl = IR.$('#article');
-    /* 段落「译」按钮：优先处理，且不触发翻页 */
+    /* 段落「译」按钮：优先处理；页面内左右区域点击不再翻页（只保留箭头按钮与快捷键翻页），避免点词没点准误翻页 */
     this.articleEl.addEventListener('click', e => {
       const pt = e.target.closest('.para-tr');
       if (pt) { e.stopPropagation(); this.toggleParaTrans(+pt.dataset.tb, pt); return; }
-      if (e.target.closest('.para-trans')) return;
-      if (this.mode !== 'page') return;
-      if (e.target.closest('.w') || e.target.closest('.word-popup') || e.target.closest('.block-figure img')) return;
-      const rect = this.articleEl.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      if (x < rect.width * 0.28) this.prevPage();
-      else if (x > rect.width * 0.72) this.nextPage();
     });
     /* 键盘翻页：按键可在「设置 → 快捷键」自定义（默认 ← / →，可改为 A / D 等） */
     document.addEventListener('keydown', e => {
@@ -1767,6 +1760,17 @@ IR.reader = {
   /* ---------- 点词弹窗 ---------- */
   bindPopup() {
     const popup = IR.$('#wordPopup');
+    document.addEventListener('mousemove', e => { this._lastMouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
+    /* 鼠标移开弹窗（或移开刚点的词）后 1.5 秒自动消失；移回弹窗内取消 */
+    document.addEventListener('mousemove', e => {
+      if (popup.hidden) return;
+      if (popup.contains(e.target)) { this._clearPopupClose(); return; }
+      const op = popup._openPoint;
+      if (!op) return;
+      if (Math.hypot(e.clientX - op.x, e.clientY - op.y) > 16) this._armPopupClose(popup, 1500);
+    }, { passive: true });
+    popup.addEventListener('mouseenter', () => this._clearPopupClose());
+    popup.addEventListener('mouseleave', () => { if (!popup.hidden) this._armPopupClose(popup, 1500); });
     document.addEventListener('click', e => {
       const sel = window.getSelection();
       const selLen = sel ? sel.toString().trim().length : 0;
@@ -1819,7 +1823,10 @@ IR.reader = {
           const r = await this._translateWord(isPhrase ? key : word, { fresh: true });
           this._renderTransResult(popup, r, isPhrase);
           this._persistMeaning(popup, r.text);          /* 译文回存词表，下次点词不再消耗接口 */
-        } catch (err) { box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`; }
+        } catch (err) {
+          box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
+          this._placePopup(popup, popup._anchor);
+        }
         return;
       }
       if (action === 'add-sense') {
@@ -1838,6 +1845,7 @@ IR.reader = {
             btn.title = '已并入词库';
           }
         });
+        this._placePopup(popup, popup._anchor);
         IR.toast('已并入词库：' + sense, 'ok');
         return;
       }
@@ -1886,15 +1894,13 @@ IR.reader = {
     popup.dataset.k = key;
     popup.dataset.d = word;
     popup.dataset.m = entry && entry.meaning ? entry.meaning : '';   /* 当前已知的中文释义（标记时随词入库） */
+    delete popup.dataset.userMerged;
     popup.hidden = false;
     const r = this._anchorRect(span);
-    const pw = popup.offsetWidth, ph = popup.offsetHeight;
-    let x = r.left + r.width / 2 - pw / 2;
-    x = Math.max(8, Math.min(x, innerWidth - pw - 8));
-    let y = r.bottom + 8;
-    if (y + ph > innerHeight - 8) y = Math.max(8, r.top - ph - 8);
-    popup.style.left = x + 'px';
-    popup.style.top = y + 'px';
+    popup._anchor = r;
+    this._clearPopupClose();
+    popup._openPoint = this._lastMouse ? { x: this._lastMouse.x, y: this._lastMouse.y } : null;
+    this._placePopup(popup, r);
     if (IR.settings.data.tts.autoSpeak !== false) IR.tts.speak(word);
 
     /* M3：异步查询离线词典，查到后填充音标与释义（弹窗可能已关闭，需判空）；
@@ -1911,6 +1917,7 @@ IR.reader = {
             if (res.pos) html += '<span class="pos">' + IR.esc(res.pos) + '</span>';
             html += IR.escLines(res.meaning);
             meanEl.innerHTML = html;
+            this._placePopup(popup, popup._anchor);
           }
           if (res.meaning) this._persistMeaning(popup, res.meaning);
         }
@@ -1958,15 +1965,13 @@ IR.reader = {
     popup.dataset.k = base;
     popup.dataset.d = surface;
     popup.dataset.m = offMeaning || '';
+    delete popup.dataset.userMerged;
     popup.hidden = false;
     const r = ph.getBoundingClientRect();
-    const pw = popup.offsetWidth, pp = popup.offsetHeight;
-    let x = r.left + r.width / 2 - pw / 2;
-    x = Math.max(8, Math.min(x, innerWidth - pw - 8));
-    let y = r.bottom + 8;
-    if (y + pp > innerHeight - 8) y = Math.max(8, r.top - pp - 8);
-    popup.style.left = x + 'px';
-    popup.style.top = y + 'px';
+    popup._anchor = r;
+    this._clearPopupClose();
+    popup._openPoint = this._lastMouse ? { x: this._lastMouse.x, y: this._lastMouse.y } : null;
+    this._placePopup(popup, r);
     if (IR.settings.data.tts.autoSpeak !== false) IR.tts.speak(surface);
     /* 离线词组库没收录 → 在线翻译整组 */
     if (!offMeaning) this._autoTranslate(popup, surface, base);
@@ -1990,6 +1995,45 @@ IR.reader = {
     return !a.includes(b);
   },
 
+  /* 弹窗定位：靠左的词向右展开、靠右的词向左展开；下方放不下就翻到词上方，
+     内容异步变长（词典/翻译/并入新释义后）可重复调用，始终不出视口 */
+  _placePopup(popup, r) {
+    if (!popup || popup.hidden) return;
+    if (!r) r = popup._anchor || { left: (innerWidth || 1200) / 2, right: (innerWidth || 1200) / 2, top: 96, bottom: 112, width: 0 };
+    const vw = innerWidth || 1200, vh = innerHeight || 800;
+    const pw = popup.offsetWidth, ph = popup.offsetHeight;
+    if (!pw || !ph) return;
+    const margin = 10, gap = 8;
+    let x;
+    if (r.left < 96) x = r.left - 4;                    /* 靠最左：往右弹 */
+    else if (vw - r.right < 96) x = r.right - pw + 4;   /* 靠最右：往左弹 */
+    else x = r.left + r.width / 2 - pw / 2;
+    x = Math.max(margin, Math.min(x, vw - pw - margin));
+    let y;
+    const below = r.bottom + gap;
+    const above = r.top - gap - ph;
+    if (below + ph <= vh - margin) y = below;           /* 下方放得下 */
+    else if (above >= margin) y = above;                /* 靠下：翻到词上方 */
+    else {
+      y = r.top > vh - r.bottom ? above : below;        /* 上下都紧张：选空间大的一侧并夹在视口内 */
+      y = Math.max(margin, Math.min(y, Math.max(margin, vh - ph - margin)));
+    }
+    popup.style.left = x + 'px';
+    popup.style.top = y + 'px';
+  },
+
+  /* 鼠标离开单词弹窗后 1.5 秒自动收起（进入弹窗则取消） */
+  _clearPopupClose() {
+    if (this._popupCloseTimer) { clearTimeout(this._popupCloseTimer); this._popupCloseTimer = null; }
+  },
+  _armPopupClose(popup, delay) {
+    if (this._popupCloseTimer) return;
+    this._popupCloseTimer = setTimeout(() => {
+      this._popupCloseTimer = null;
+      if (!popup.hidden && !(popup.matches && popup.matches(':hover'))) this._closePopup(popup);
+    }, delay == null ? 1500 : delay);
+  },
+
   /* 渲染单词「翻译」结果：新释义可点击并入词库，已有释义显示为普通文本 */
   _renderTransResult(popup, r, isPhrase) {
     const box = IR.$('[data-trans]', popup);
@@ -2009,6 +2053,7 @@ IR.reader = {
     }).join('<br>');
     box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + body +
       (isWord ? `<div class="wp-trans-hint">${hasNew ? '点击释义可并入词库，保留原有释义' : '该释义已在词库中'}</div>` : '');
+    this._placePopup(popup, popup._anchor);
   },
 
   /* 在线翻译（内存缓存 300 条，超限整体清空）；词表里已有中文的词直接用，不消耗接口。
@@ -2053,13 +2098,15 @@ IR.reader = {
       if (popup.hidden || popup.dataset.w !== word) return;   /* 弹窗已关或已换词 */
       box.innerHTML = `<b>${IR.esc(r.engine)}</b>：` + IR.escLines(r.text);
       this._persistMeaning(popup, r.text);          /* 译文回存词表 */
+      this._placePopup(popup, popup._anchor);
     } catch (err) {
       if (popup.hidden || popup.dataset.w !== word) return;
       box.innerHTML = `<span class="wp-trans-note" style="color:var(--danger)">${IR.esc(err.message)}</span>`;
+      this._placePopup(popup, popup._anchor);
     }
   },
 
-  _closePopup(popup) { popup.hidden = true; },
+  _closePopup(popup) { this._clearPopupClose(); popup.hidden = true; },
 
   /* 取锚点位置：节点若已脱离文档（翻页重排/整段重绘）宽高会是 0，
      此时回退到屏幕中上方，避免弹窗跑到左上角。 */
@@ -2068,7 +2115,7 @@ IR.reader = {
     try { r = span && span.getBoundingClientRect ? span.getBoundingClientRect() : null; } catch (e) { r = null; }
     if (!r || (!r.width && !r.height)) {
       const cx = (typeof innerWidth === 'number' ? innerWidth : 800) / 2;
-      return { left: cx, width: 0, top: 96, bottom: 112 };
+      return { left: cx, right: cx, width: 0, top: 96, bottom: 112 };
     }
     return r;
   },

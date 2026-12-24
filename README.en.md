@@ -4,12 +4,12 @@
 
 [中文](./README.md) | **English**
 
-<img src="docs/screenshots/banner.png" alt="InkLadder — light up your next book with your own vocabulary" width="100%">
+<img src="社交/图片/B站封面_1280x720.png" alt="InkLadder — read English books at your own level" width="100%">
 
 A **local-first** intensive English reading tool for desktop and mobile. It colours every word in a
-text according to *your own* vocabulary — **unknown in red, learning in blue, known in black**
-(the three colours are customisable). Tap a word to look it up instantly, with local TTS
-pronunciation and one-click Cambridge Dictionary lookup.
+text according to *your own* vocabulary — **unknown words in red, learning words in blue, and known
+words keep the body text's normal colour** (the colours are customisable). Tap a word to look it up
+instantly, with local TTS pronunciation, paragraph translation and AI translation.
 
 Everything runs on your machine: no account, no cloud, no telemetry.
 
@@ -38,17 +38,17 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 
 ---
 
-## 🖼️ Screenshots
+## 🖼️ Reading workflow and features
 
-| Shelf · groups & vocabulary level | Reader · three-colour grading + Translate / AI |
-| --- | --- |
-| ![Shelf](docs/screenshots/shelf.png) | ![Reader](docs/screenshots/reader.png) |
+| Why a book feels too hard | Colour coding, paragraph and AI translation | Difficulty checks for video and web pages |
+| --- | --- | --- |
+| ![Why a book feels too hard](社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![Colour coding and translation](社交/图片/配图_03_三色标记_1080x1440.png) | ![Video and web difficulty](社交/图片/配图_04_看视频先测难度_1080x1440.png) |
 
-| AI writing strategies · multi-select, view & edit | AI book generation · genre, outline & your level |
-| --- | --- |
-| ![Writing strategies](docs/screenshots/ai-strategies.png) | ![AI book generation](docs/screenshots/ai-generate.png) |
+| AI book recommendations | AI-generated books | Free and download |
+| --- | --- | --- |
+| ![AI book recommendations](社交/图片/配图_05_AI找书_1080x1440.png) | ![AI-generated books](社交/图片/配图_06_AI写书_1080x1440.png) | ![Free and download](社交/图片/配图_07_免费与下载_1080x1440.png) |
 
-<p align="center"><img src="docs/screenshots/ai-strategy-edit.png" width="72%" alt="View and edit a writing strategy prompt"></p>
+<p align="center"><img src="社交/截图/阅读界面.png" width="92%" alt="InkLadder reader with colour coding, paragraph translation, AI translation and word lookup"></p>
 
 ---
 

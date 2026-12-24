@@ -4,10 +4,10 @@
 
 **中文** | [English](./README.en.md)
 
-<img src="docs/screenshots/banner.png" alt="墨阶 InkLadder —— 按你的词汇量，照亮下一本书" width="100%">
+<img src="社交/图片/B站封面_1280x720.png" alt="墨阶 InkLadder —— 按你的词汇量，把英文原版书读下去" width="100%">
 
 一款**本地优先**的电脑/手机英语精读工具：以你自己的词汇量为基准，给文章里的每个词着色——
-**生词红色、在学蓝色、已学黑色**（三色可自定义），点词即查，配合本地 TTS 发音与剑桥词典跳转。
+**生词红色、在学蓝色，已学词保持正文原来的字体颜色**（三色可自定义）；点词即查，配合本地 TTS 发音、段落翻译和 AI 翻译。
 
 [![Web](https://img.shields.io/badge/Web-PWA-F7DF1E?style=flat-square&logo=pwa&logoColor=black)](web/)
 ![Desktop](https://img.shields.io/badge/Desktop-WPF%20%2B%20WebView2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
@@ -34,17 +34,17 @@
 
 ---
 
-## 🖼️ 界面预览
+## 🖼️ 阅读流程与功能一览
 
-| 书架 · 分组与词汇等级 | 阅读器 · 三色分级 + 译 / AI |
-| --- | --- |
-| ![书架](docs/screenshots/shelf.png) | ![阅读器](docs/screenshots/reader.png) |
+| 为什么读不下去 | 三色标记、段落与 AI 翻译 | 视频和网页也能测难度 |
+| --- | --- | --- |
+| ![为什么读不下去](社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![三色标记与翻译](社交/图片/配图_03_三色标记_1080x1440.png) | ![视频和网页难度](社交/图片/配图_04_看视频先测难度_1080x1440.png) |
 
-| AI 创作策略 · 多选、查看与编辑 | AI 生成书 · 按题材大纲与词库难度 |
-| --- | --- |
-| ![创作策略](docs/screenshots/ai-strategies.png) | ![AI 生成书](docs/screenshots/ai-generate.png) |
+| AI 找书 | AI 写书 | 免费与下载 |
+| --- | --- | --- |
+| ![AI 找书](社交/图片/配图_05_AI找书_1080x1440.png) | ![AI 写书](社交/图片/配图_06_AI写书_1080x1440.png) | ![免费与下载](社交/图片/配图_07_免费与下载_1080x1440.png) |
 
-<p align="center"><img src="docs/screenshots/ai-strategy-edit.png" width="72%" alt="查看并编辑创作策略提示词"></p>
+<p align="center"><img src="社交/截图/阅读界面.png" width="92%" alt="墨阶 InkLadder 阅读界面：三色标记、段落翻译、AI 翻译与点词查词"></p>
 
 ---
 

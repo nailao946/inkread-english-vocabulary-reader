@@ -1851,7 +1851,11 @@ IR.reader = {
       const idx = this.pages.findIndex(page => page.some(el => +el.dataset.bi === anchorBi));
       if (idx >= 0) this.pageIndex = idx;
     }
+    /* 建页时只默认显示了第 1 页；设定 pageIndex（切字体/重排/恢复进度）后必须同步可见页，
+       否则会出现「页码是原页、内容却停在第 1 页」 */
+    this.pageEls.forEach((pg, i) => { pg.hidden = i !== this.pageIndex; });
     this._updatePageUI();
+    this._updateTocActive();
     /* 剩余内容后台分片渲染、增量接页，避免打开长书时一次性卡 1–2 秒 */
     this._schedulePageRest();
   },

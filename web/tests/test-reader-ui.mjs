@@ -593,6 +593,8 @@ try {
     const afterIdx = IR.reader.pageIndex;
     const afterPage = IR.reader.pageEls[IR.reader.pageIndex];
     const afterHasBi = !!afterPage && !!afterPage.querySelector('[data-bi="' + beforeBi + '"]');
+    const afterVisible = document.querySelector('#article .reader-page:not([hidden])');
+    const afterVisibleOk = afterVisible === afterPage && document.querySelectorAll('#article .reader-page:not([hidden])').length === 1;
     const afterFirst = afterPage && afterPage.querySelector('[data-bi]') ? +afterPage.querySelector('[data-bi]').dataset.bi : -1;
     const fsBtn = document.querySelector('#fontPanel [data-fs="+1"]');
     const beforeFsBi = afterPage ? +afterPage.querySelector('[data-bi]').dataset.bi : -1;
@@ -600,15 +602,17 @@ try {
     await new Promise(r => setTimeout(r, 180));
     const afterFsPage = IR.reader.pageEls[IR.reader.pageIndex];
     const afterFsHasBi = !!afterFsPage && !!afterFsPage.querySelector('[data-bi="' + beforeFsBi + '"]');
+    const afterFsVisible = document.querySelector('#article .reader-page:not([hidden])');
+    const afterFsVisibleOk = afterFsPage === afterFsVisible;
     const ff2 = document.querySelector('[data-ff]');
     ff2.value = 'serif'; ff2.dispatchEvent(new Event('change', { bubbles: true }));
     const fs2 = document.querySelector('#fontPanel [data-fs="-1"]'); fs2.click();
     await new Promise(r => setTimeout(r, 220));
-    return JSON.stringify({ beforeIdx, beforeBi, afterIdx, afterHasBi, afterFirst, afterFsHasBi, pages: IR.reader.pageEls.length });
+    return JSON.stringify({ beforeIdx, beforeBi, afterIdx, afterHasBi, afterVisibleOk, afterFsHasBi, afterFsVisibleOk, afterFirst, pages: IR.reader.pageEls.length });
   })()`);
   let ffx = {}; try { ffx = JSON.parse(fontFixInfo); } catch (e) {}
-  check('翻页模式切换字体/字号保持当前页位置（不跳回第一页）',
-    ffx.beforeIdx > 0 && ffx.afterIdx > 0 && ffx.afterHasBi === true && ffx.afterFsHasBi === true, fontFixInfo);
+  check('翻页模式切换字体/字号保持当前页位置（页码与可见页同步）',
+    ffx.beforeIdx > 0 && ffx.afterIdx > 0 && ffx.afterHasBi === true && ffx.afterFsHasBi === true && ffx.afterVisibleOk === true && ffx.afterFsVisibleOk === true, fontFixInfo);
 
   /* 12. 底部页码点击可输入数字并跳转到指定页 */
   const pageJumpInfo = await evl(`(async () => {
@@ -710,6 +714,43 @@ try {
     /^p\.\d+$/.test(bmx.itemPage || '') && bmx.marksHiddenBefore === true && bmx.backOnAnchor === true && bmx.activeBm === true, bmInfo);
   check('书签：可删除书签并从存档移除',
     bmx.afterDelN === 0 && bmx.savedAfterDel === 0 && bmx.btnAfterDel === '🔖 书签' && bmx.emptyText === true, bmInfo);
+
+  /* 14.5 翻页模式重新打开书：恢复上次页且可见页 / 页码 / 前后翻页一致（图片加载重排后也不漂回第 1 页） */
+  const reopenInfo = await evl(`(async () => {
+    document.querySelector('#btnTocClose').click();
+    await new Promise(r => setTimeout(r, 340));
+    const savedIdx = IR.reader.pageIndex;
+    const savedBi = +IR.reader.pageEls[savedIdx].querySelector('[data-bi]').dataset.bi;
+    const savedInd = document.querySelector('#pageIndicator').textContent;
+    IR.reader.showShelf();
+    await new Promise(r => setTimeout(r, 120));
+    await IR.reader.openBook('perfbig');
+    await new Promise(r => setTimeout(r, 360));
+    const visible1 = document.querySelector('#article .reader-page:not([hidden])');
+    const reopenOk = IR.reader.pageIndex === savedIdx && visible1 === IR.reader.pageEls[savedIdx] &&
+      !!visible1.querySelector('[data-bi="' + savedBi + '"]') &&
+      document.querySelectorAll('#article .reader-page:not([hidden])').length === 1 &&
+      document.querySelector('#pageIndicator').textContent.startsWith((savedIdx + 1) + ' /');
+    IR.reader._repaginate();
+    await new Promise(r => setTimeout(r, 140));
+    const visible2 = document.querySelector('#article .reader-page:not([hidden])');
+    const afterRepagOk = IR.reader.pageIndex === savedIdx && visible2 === IR.reader.pageEls[savedIdx] &&
+      !!visible2.querySelector('[data-bi="' + savedBi + '"]');
+    const indBefore = document.querySelector('#pageIndicator').textContent;
+    IR.reader.nextPage();
+    await new Promise(r => setTimeout(r, 60));
+    const nextIdx = IR.reader.pageIndex;
+    const nextVisible = document.querySelector('#article .reader-page:not([hidden])') === IR.reader.pageEls[nextIdx];
+    const nextInd = document.querySelector('#pageIndicator').textContent;
+    IR.reader.prevPage();
+    await new Promise(r => setTimeout(r, 60));
+    const backOk = IR.reader.pageIndex === savedIdx && document.querySelector('#article .reader-page:not([hidden])') === IR.reader.pageEls[savedIdx];
+    return JSON.stringify({ savedIdx, savedBi, savedInd, reopenOk, afterRepagOk, nextIdx, nextVisible, nextInd, indBefore, backOk });
+  })()`);
+  let rpx = {}; try { rpx = JSON.parse(reopenInfo); } catch (e) {}
+  check('翻页模式重开书恢复上次页：可见内容与页码一致，重排后不回第 1 页，左右翻页从原页继续',
+    rpx.reopenOk === true && rpx.afterRepagOk === true && rpx.nextIdx === rpx.savedIdx + 1 && rpx.nextVisible === true &&
+    rpx.nextInd.startsWith((rpx.savedIdx + 2) + ' /') && rpx.backOk === true, reopenInfo);
 
   /* 15. 滚动模式：目录同样显示页数、跳转后高亮，书签在当前位置可用 */
   const scrollTocInfo = await evl(`(async () => {

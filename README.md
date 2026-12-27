@@ -295,7 +295,7 @@ node tests/test-shelf.mjs       # 94/94：状态推断、分组增删改与图�
 node tests/test-ai.mjs          # 46/46：大模型导入、多协议/自动拉模型、创作策略多选与编辑、AI 段落翻译、AI 找书、AI 生成书
 node tests/test-web.mjs         # 79/79：web 端完整性（资源可达与 MIME、关键脚本、转发/存档可用、页面结构、云同步与备份单一分区/两个按钮/存档折叠）
 node tests/test-native-shell.mjs # 33/33：原生壳适配层（Android/macOS 桥约定、原生 TTS 垫片、保存回执、返回键逐级收起、静态接线）
-node tests/test-reader-ui.mjs   # 51/51：无头 Edge E2E（翻页箭头归属、改键 A/D 翻页、EPUB 插图不翻译、完整单词义项/覆盖/AI 单词翻译/例句、GitHub 反馈按钮与 QQ 群、页码输入跳页、左侧滑出目录页数/高亮、书签、切字体保持当前页、滚动模式目录与书签、词汇悬浮组件）
+node tests/test-reader-ui.mjs   # 52/52：无头 Edge E2E（翻页箭头归属、改键 A/D 翻页、EPUB 插图不翻译、完整单词义项/覆盖/AI 单词翻译/例句、GitHub 反馈按钮与 QQ 群、页码输入跳页、左侧滑出目录页数/高亮、书签、切字体保持当前页、重开书恢复上次页且可见页一致、滚动模式目录与书签、词汇悬浮组件）
 node tests/test-ai-ui.mjs       # 23/23：无头 Edge E2E（大模型导入与策略弹窗、AI 段落翻译、AI 找书、AI 生成书）
 node tests/test-cloud.mjs       # 113/113：云同步（三端模拟：设置/词库墓碑/书本图片/进度/删书/冲突合并/失败重试/manifest 对齐 +
                                 #          本地代理 MKCOL/PUT/GET/DELETE/401 + Google Drive / OneDrive OAuth mock 全流程 + /__oauth 暂存）

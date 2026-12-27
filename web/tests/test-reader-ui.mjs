@@ -211,7 +211,7 @@ try {
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
     gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
-    gh.ver === gh.appVer && gh.ver === 'v0.6.0' && gh.btnDisabled === false, ghInfo);
+    gh.ver === gh.appVer && gh.ver === 'v0.6.1' && gh.btnDisabled === false, ghInfo);
   check('GitHub 区有提交 Bug / 提交建议按钮与 QQ 交流群号',
     gh.bugHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml' && gh.bugTarget === '_blank' &&
     gh.featureHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml' && gh.featureTarget === '_blank' &&

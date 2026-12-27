@@ -490,6 +490,11 @@ The "InkLadder" desktop/web app is an optional local companion. Everything works
 
 ## 11. 版本更新说明模板（What's new）
 
+**1.8.3**
+
+· 新增：设置 → 关于 增加「提交 Bug / 提交建议」按钮，点击直接打开 GitHub 中文 Issue 模板；新增 QQ 交流群 `1125450213` 与复制群号按钮
+· 优化：反馈链接直达对应模板，填写项带中文提示，反馈更省事
+
 **1.8.2**
 
 · 修复：读取不到 PC 端全部翻译 Key 与大模型配置 —— 支持自定义 `storageDir`；桌面端后来补的 Key / 大模型会自动刷新进插件；同步一次带走全部已存引擎配置并显示在「翻译接口」和「手动填写 Key」中

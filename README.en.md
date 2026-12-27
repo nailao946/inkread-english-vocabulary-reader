@@ -192,7 +192,7 @@ READ/
 
 ## 📱 Running the Android app
 
-- **Install directly**: grab the `InkLadder-Android-debug.apk` CI artifact (GitHub Actions “Build Android & macOS apps” builds it on every push; locally run `cd android && ./gradlew assembleDebug`), copy it to the phone and install (allow “install unknown apps”).
+- **Install directly**: download the latest `InkLadder-Android-v*.apk` from [Releases](https://github.com/nailao946/inkread-english-vocabulary-reader/releases) (or grab the `InkLadder-Android-debug.apk` CI artifact — GitHub Actions “Build Android & macOS apps” builds it on every push; locally run `cd android && ./gradlew assembleDebug`), copy it to the phone and install (Android 7.0+, allow “install unknown apps”).
 - **Same features as the desktop app**: the shell starts the same local server on `127.0.0.1:17890` and serves the bundled `web/` (including the 51 MB dictionary shards) to the WebView — `/__proxy` forwarding for official translation / AI APIs and `/__store` on-disk archive (default `Android/data/com.inkladder.app/files/Documents/InkLadder`, configurable in Settings) all work.
 - **Native glue**: system TTS (`TextToSpeech` shimmed as `speechSynthesis`), JSON/Excel export saved to `Download/InkLadder`, file picker, JS dialogs, external links / `window.open` handed to the system browser, hardware Back button unwinds popups → word card → dictionary → shelf.
 - **Build**: JDK 17 + Android SDK (platform 34, build-tools 34.0.0); `cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`. A `syncWebAssets` Gradle task copies `../web` (excluding `tests/`, `tools/`) at build time.
@@ -201,7 +201,7 @@ READ/
 
 ## 🍎 Running the macOS app
 
-- **Use it**: download the `InkLadder-macOS.zip` CI artifact, unzip `InkLadder.app` and move it to Applications. It is ad-hoc signed (not notarised); on first launch right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/InkLadder.app`.
+- **Use it**: download the latest `InkLadder-macOS-v*.zip` from [Releases](https://github.com/nailao946/inkread-english-vocabulary-reader/releases) (or the `InkLadder-macOS.zip` CI artifact), unzip `InkLadder.app` and move it to Applications (universal binary, macOS 12+). It is ad-hoc signed (not notarised); on first launch right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/InkLadder.app`.
 - **Same features as the desktop app**: embedded `127.0.0.1:17890` server (static assets + `/__proxy` + `/__store`), default archive `~/Documents/InkLadder` (auto-migrates the legacy `Documents/InkRead`); system TTS via `AVSpeechSynthesizer` (shimmed as `speechSynthesis`), exports saved to `~/Downloads`, native file panel / `confirm` / `alert` / external links / new windows / `<a download>`, plus an Edit menu for ⌘C/⌘V/⌘A, ⌘R reload and ⌘+/⌘-/⌘0 zoom.
 - **Build** (macOS 12+, Xcode Command Line Tools): `bash macos/build.sh` (host architecture) or `UNIVERSAL=1 bash macos/build.sh` (arm64 + x86_64 universal binary); outputs `macos/dist/InkLadder.app` and `macos/dist/InkLadder-macOS.zip`. No Xcode project is needed — SwiftPM builds it, the script assembles the .app, copies `web/`, ad-hoc signs and zips it; the CI `macos-latest` job runs exactly this script.
 

@@ -178,7 +178,7 @@ READ/
 
 ## 📱 如何运行（Android 版）
 
-- **直接安装**：下载 CI 产物 `InkLadder-Android-debug.apk`（GitHub Actions「Build Android & macOS apps」每次推送自动构建；本地 `cd android && ./gradlew assembleDebug` 也可），传到手机安装即可（需允许「安装未知来源应用」）。
+- **直接安装**：到 [Releases](https://github.com/nailao946/inkread-english-vocabulary-reader/releases) 下载最新的 `InkLadder-Android-v*.apk`（也可用 CI 产物 `InkLadder-Android-debug.apk`，GitHub Actions「Build Android & macOS apps」每次推送自动构建；本地 `cd android && ./gradlew assembleDebug`），传到手机安装即可（要求 Android 7.0+，需允许「安装未知来源应用」）。
 - **和桌面版功能一致**：壳内同样启动 `127.0.0.1:17890` 的本机服务，把内嵌的 `web/`（含 51MB 词典分片）原样提供给 WebView；`/__proxy` 官方翻译 / AI 接口转发、`/__store` 磁盘存档（默认 `Android/data/com.inkladder.app/files/Documents/InkLadder`，可在设置里改路径或点「打开文件夹」）全部可用。
 - **原生补齐**：系统 TTS（`TextToSpeech`，垫成 `speechSynthesis`）、导出 JSON/Excel 保存到系统「下载/InkLadder」、文件选择、JS 弹窗、外链/`window.open` 交给系统浏览器、硬件返回键逐级收起（弹窗 → 词卡 → 词典 → 返回书架）。
 - **要编译**：需 JDK 17 + Android SDK（platform 34、build-tools 34.0.0）；`cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`。构建时 `syncWebAssets` 自动同步 `../web`（排除 `tests/`、`tools/`）。
@@ -187,7 +187,7 @@ READ/
 
 ## 🍎 如何运行（macOS 版）
 
-- **直接使用**：下载 CI 产物 `InkLadder-macOS.zip` 解压得到 `InkLadder.app`，拖进「应用程序」。未做公证的 ad-hoc 签名首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/InkLadder.app`。
+- **直接使用**：到 [Releases](https://github.com/nailao946/inkread-english-vocabulary-reader/releases) 下载最新的 `InkLadder-macOS-v*.zip`（也可用 CI 产物 `InkLadder-macOS.zip`），解压得到 `InkLadder.app`，拖进「应用程序」（通用二进制，要求 macOS 12+）。未做公证的 ad-hoc 签名首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/InkLadder.app`。
 - **和桌面版功能一致**：内置 `127.0.0.1:17890` 本地服务（静态资源 + `/__proxy` + `/__store`），默认存档目录 `~/Documents/InkLadder`（自动迁移旧 `Documents/InkRead`）；系统 TTS 走 `AVSpeechSynthesizer`（垫成 `speechSynthesis`），导出文件存到 `~/Downloads`，文件选择 / `confirm` / `alert` / 外链 / 新窗口 / `<a download>` 均有原生实现，编辑菜单支持 ⌘C/⌘V/⌘A、⌘R 重载、⌘+/⌘-/⌘0 缩放。
 - **要编译**（macOS 12+，Xcode Command Line Tools）：`bash macos/build.sh`（本机架构）或 `UNIVERSAL=1 bash macos/build.sh`（arm64 + x86_64 通用二进制），产物在 `macos/dist/InkLadder.app` 与 `macos/dist/InkLadder-macOS.zip`。无需 Xcode 工程文件，SwiftPM 编译后自动组装 .app、拷贝 `web/`、ad-hoc 签名并打包 zip；CI 的 `macos-latest` 任务即跑此脚本。
 

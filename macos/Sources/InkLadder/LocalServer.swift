@@ -38,8 +38,8 @@ final class LocalServer {
     private static let preferredPort: UInt16 = 17890
     private static let corsHeaders =
         "Access-Control-Allow-Origin: *\r\n" +
-        "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
-        "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy\r\n" +
+        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, MKCOL\r\n" +
+        "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy, depth, destination\r\n" +
         "Access-Control-Max-Age: 600"
     private static let defaultUA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"

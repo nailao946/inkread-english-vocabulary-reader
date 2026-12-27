@@ -206,6 +206,7 @@ IR.filestore = {
     const tombMap = new Map(tombstones.map(t => [t.word, t.at]));
 
     const res = this._mergeLists(IR.vocab.cache || [], disk, tombMap);
+    const changedLocal = (res.picked.size || res.removedLocal.length);
     if (res.picked.size) {
       await IR.vocabStore.bulkPut(Array.from(res.picked.values()));
       await IR.vocab.reload();
@@ -215,6 +216,9 @@ IR.filestore = {
         try { await IR.vocabStore.remove(w); } catch (e) { /* 忽略单个删除失败 */ }
       }
       await IR.vocab.reload();
+    }
+    if (changedLocal && !this._restoring && IR.cloud && typeof IR.cloud.noteChange === 'function') {
+      try { IR.cloud.noteChange('vocab'); } catch (e) { /* 云同步钩子异常不影响本地词库 */ }
     }
     const entries = IR.vocab.cache || [];
 
@@ -273,6 +277,22 @@ IR.filestore = {
   async saveSettings() {
     if (this._restoring) return false;
     return this.writeJson('settings.json', this.configFile());
+  },
+  /* 网页 / 桌面端主动删词时补写删除墓碑：
+     否则云同步合并时会把远端旧词库里的同一个词当成「本地缺少」又加回来。
+     时间晚于墓碑的重新标记会在合并时自动让墓碑失效。 */
+  async _appendVocabTombstones(words) {
+    const list = (Array.isArray(words) ? words : [words])
+      .map(w => String(w == null ? '' : w).trim().toLowerCase()).filter(Boolean);
+    if (!list.length) return [];
+    const now = Date.now();
+    let cur = [];
+    try { cur = this._parseTombstones(await this.read('vocab-tombstones.json')); } catch (e) { cur = []; }
+    const map = new Map(cur.map(t => [t.word, t.at]));
+    for (const w of list) { if (!map.has(w) || now > map.get(w)) map.set(w, now); }
+    const out = Array.from(map, ([word, at]) => ({ word, at })).sort((a, b) => a.word.localeCompare(b.word));
+    try { await this.write('vocab-tombstones.json', JSON.stringify(out, null, 1)); } catch (e) { /* 忽略写入失败 */ }
+    return out;
   },
   async saveVocab() {
     if (this._restoring) return false;
@@ -401,6 +421,7 @@ IR.filestore = {
     IR.settings.save = function () {
       origSave();
       IR.filestore.soon('cfg');
+      if (IR.cloud && typeof IR.cloud.noteChange === 'function') IR.cloud.noteChange('settings');
     };
 
     /* 生词/已学等状态变化 → vocab.csv + vocab.json */
@@ -409,7 +430,13 @@ IR.filestore = {
       const orig = IR.vocab[fn].bind(IR.vocab);
       IR.vocab[fn] = async function (...args) {
         const r = await orig(...args);
+        if (fn === 'removeWord') {
+          try { await IR.filestore._appendVocabTombstones([args[0]]); } catch (e) { /* 忽略墓碑写入失败 */ }
+        } else if (fn === 'bulkRemove') {
+          try { await IR.filestore._appendVocabTombstones(args[0] || []); } catch (e) { /* 忽略墓碑写入失败 */ }
+        }
         IR.filestore.soon('vocab');
+        if (IR.cloud && typeof IR.cloud.noteChange === 'function') IR.cloud.noteChange('vocab');
         return r;
       };
     });
@@ -419,13 +446,18 @@ IR.filestore = {
     IR.bookStore.put = async function (book) {
       const r = await origBookPut(book);
       await IR.filestore.saveBook(book);
+      if (!IR.filestore._restoring && IR.cloud && typeof IR.cloud.noteChange === 'function') {
+        IR.cloud.noteChange('book', book && book.id);
+      }
       return r;
     };
     const origBookRemove = IR.bookStore.remove.bind(IR.bookStore);
     IR.bookStore.remove = async function (id) {
       const ok = await IR.filestore.removeBook(id);
       if (!ok) throw new Error('存档文件删除失败（请检查存档目录权限）');
-      return origBookRemove(id);
+      const r = await origBookRemove(id);
+      if (IR.cloud && typeof IR.cloud.noteChange === 'function') IR.cloud.noteChange('book-del', id);
+      return r;
     };
 
     /* 关闭页面前把未落盘的写入补上（best-effort） */

@@ -43,8 +43,8 @@ DEFAULT_PORT = 8642
 # 转发不再限制目标域名（支持用户自定义中转站 / 自建模型服务），仅校验 http/https 协议。
 CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, content-type, x-ink-proxy',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, MKCOL',
+    'Access-Control-Allow-Headers': 'authorization, content-type, x-ink-proxy, depth, destination, if-match, if-none-match',
     'Access-Control-Max-Age': '600',
 }
 
@@ -275,6 +275,36 @@ class Handler(SimpleHTTPRequestHandler):
             return self._store()
         self.send_error(405)
 
+    def do_PUT(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/__proxy':
+            return self._proxy()
+        self.send_error(405)
+
+    def do_DELETE(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/__proxy':
+            return self._proxy()
+        self.send_error(405)
+
+    def do_PATCH(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/__proxy':
+            return self._proxy()
+        self.send_error(405)
+
+    def do_MKCOL(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/__proxy':
+            return self._proxy()
+        self.send_error(405)
+
+    def do_HEAD(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == '/__proxy':
+            return self._proxy()
+        SimpleHTTPRequestHandler.do_HEAD(self)
+
     # ---------- 文件存档（/__store/*） ----------
     def _store(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -378,7 +408,12 @@ class Handler(SimpleHTTPRequestHandler):
         if length > 0:
             body = self.rfile.read(length)
 
-        req = urllib.request.Request(target, data=body, method=self.command)
+        req_data = None
+        if body is not None:
+            req_data = body
+        elif self.command in ('POST', 'PUT', 'PATCH', 'MKCOL'):
+            req_data = b''   # 让 urllib 显式带上 Content-Length: 0（部分 WebDAV 服务要求）
+        req = urllib.request.Request(target, data=req_data, method=self.command)
         # 除跳过列表外一律透传（自定义鉴权头如 x-api-key / Ocp-Apim-Subscription-Key 都在其中）
         for name, val in self.headers.items():
             low = name.lower()
@@ -433,7 +468,7 @@ class Handler(SimpleHTTPRequestHandler):
         for k, v in CORS_HEADERS.items():
             self.send_header(k, v)
         self.end_headers()
-        if data:
+        if data and self.command != 'HEAD':
             self.wfile.write(data)
 
     def _json(self, status, obj):

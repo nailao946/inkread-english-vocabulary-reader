@@ -33,6 +33,8 @@ import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import javax.net.ssl.SSLSocketFactory;
+
 /**
  * 内置本地服务（Android 版）—— 与 wpf/LocalServer.cs 同一套端点与语义：
  *   静态前端：assets/web/**（由 Gradle 任务 syncWebAssets 从仓库 web/ 同步）
@@ -51,8 +53,8 @@ public final class LocalServer implements Closeable {
     private static final int MAX_BODY = 128 * 1024 * 1024;
     private static final String CORS_HEADERS =
             "Access-Control-Allow-Origin: *\r\n" +
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
-            "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, MKCOL\r\n" +
+            "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy, depth, destination\r\n" +
             "Access-Control-Max-Age: 600";
     private static final String DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -206,7 +208,7 @@ public final class LocalServer implements Closeable {
                         if (n <= 0) break;
                         read += n;
                     }
-                    req.body = body;
+                    req.body = read < len ? java.util.Arrays.copyOf(body, read) : body;
                 }
             } catch (NumberFormatException ignored) { /* 非法长度按空体处理 */ }
         }
@@ -499,6 +501,18 @@ public final class LocalServer implements Closeable {
             byte[] body = (req.body != null && req.body.length > 0 && !"GET".equals(method) && !"HEAD".equals(method)) ? req.body : null;
             String contentType = req.headers.get("content-type");
 
+            /* HttpURLConnection 只支持标准方法，WebDAV 的 MKCOL 等走手写 HTTP 小通道 */
+            if (!isHttpUrlConnectionMethod(method)) {
+                if (proxy != null) {
+                    /* 走代理时不方便开 CONNECT 隧道：回 501，让前端跳过建目录、直接 PUT（目录存在即可用） */
+                    writeResponse(out, 501, "Not Implemented", "application/json; charset=utf-8",
+                            "{\"error\":\"当前网络代理下无法自动创建远程目录，请先在网盘里新建文件夹\"}".getBytes(StandardCharsets.UTF_8), CORS_HEADERS);
+                    return;
+                }
+                rawProxyRequest(out, url, method, body, contentType, req.headers);
+                return;
+            }
+
             HttpURLConnection conn = null;
             for (int hop = 0; hop < 6; hop++) {
                 conn = (proxy != null) ? (HttpURLConnection) url.openConnection(proxy) : (HttpURLConnection) url.openConnection();
@@ -564,6 +578,90 @@ public final class LocalServer implements Closeable {
             log("转发失败: " + url + " → " + e);
             /* 不写响应直接关闭连接（与前端的错误提示约定一致） */
         }
+    }
+
+    private static boolean isHttpUrlConnectionMethod(String m) {
+        return "GET".equals(m) || "POST".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m)
+                || "PUT".equals(m) || "DELETE".equals(m) || "TRACE".equals(m);
+    }
+
+    /* 原生不支持的方法（如 WebDAV MKCOL）：用普通 / TLS Socket 直接发 HTTP/1.1，读完即以 Connection: close 关闭 */
+    private void rawProxyRequest(OutputStream out, URL url, String method, byte[] body,
+                                 String contentType, Map<String, String> headers) throws IOException {
+        String scheme = url.getProtocol().toLowerCase(Locale.ROOT);
+        String host = url.getHost();
+        int port = url.getPort() > 0 ? url.getPort() : ("https".equals(scheme) ? 443 : 80);
+        String path = url.getFile();
+        if (path == null || path.isEmpty()) path = "/";
+        boolean defaultPort = ("https".equals(scheme) && port == 443) || ("http".equals(scheme) && port == 80);
+        StringBuilder sb = new StringBuilder();
+        sb.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
+        sb.append("Host: ").append(host).append(defaultPort ? "" : (":" + port)).append("\r\n");
+        sb.append("Connection: close\r\n");
+        boolean hasUa = false;
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                String k = e.getKey();
+                String lk = k.toLowerCase(Locale.ROOT);
+                if (skipHeader(k) || "content-type".equals(lk)) continue;
+                if ("user-agent".equals(lk)) hasUa = true;
+                sb.append(k).append(": ").append(e.getValue()).append("\r\n");
+            }
+        }
+        if (!hasUa) sb.append("User-Agent: ").append(DEFAULT_UA).append("\r\n");
+        sb.append("Accept: */*\r\n");
+        if (body != null && body.length > 0) {
+            if (contentType != null && !contentType.isEmpty()) sb.append("Content-Type: ").append(contentType).append("\r\n");
+            sb.append("Content-Length: ").append(body.length).append("\r\n");
+        } else if ("PUT".equals(method) || "POST".equals(method) || "MKCOL".equals(method)) {
+            sb.append("Content-Length: 0\r\n");
+        }
+        sb.append("\r\n");
+
+        Socket sock = new Socket();
+        int status = 502;
+        String respCt = "application/json; charset=utf-8";
+        byte[] respBody = new byte[0];
+        try {
+            sock.connect(new InetSocketAddress(host, port), 15000);
+            sock.setSoTimeout(25000);
+            Socket io = "https".equals(scheme)
+                    ? ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(sock, host, port, true)
+                    : sock;
+            OutputStream os = io.getOutputStream();
+            os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            if (body != null && body.length > 0) os.write(body);
+            os.flush();
+            byte[] raw = readAll(io.getInputStream());
+            if (raw == null) raw = new byte[0];
+            int sep = -1;
+            for (int i = 0; i + 3 < raw.length; i++) {
+                if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n') { sep = i; break; }
+            }
+            String headTxt = new String(raw, 0, sep >= 0 ? sep : raw.length, StandardCharsets.ISO_8859_1);
+            String[] lines = headTxt.split("\r\n");
+            if (lines.length > 0) {
+                String[] ps = lines[0].split(" ");
+                if (ps.length >= 2) {
+                    try { status = Integer.parseInt(ps[1].trim()); } catch (Exception ignored) { }
+                }
+            }
+            for (int i = 1; i < lines.length; i++) {
+                int c = lines[i].indexOf(':');
+                if (c <= 0) continue;
+                if ("content-type".equals(lines[i].substring(0, c).trim().toLowerCase(Locale.ROOT))) {
+                    respCt = lines[i].substring(c + 1).trim();
+                }
+            }
+            if (sep >= 0 && raw.length > sep + 4 && status != 204 && status != 205) {
+                byte[] b = new byte[raw.length - sep - 4];
+                System.arraycopy(raw, sep + 4, b, 0, b.length);
+                respBody = b;
+            }
+        } finally {
+            try { sock.close(); } catch (Exception ignored) { }
+        }
+        writeResponse(out, status, "OK", respCt, respBody, CORS_HEADERS);
     }
 
     /* ---------- 内嵌第三方页面预处理（剑桥词典小窗；与 wpf/LocalServer.cs / web/tools/serve.py 等价） ---------- */

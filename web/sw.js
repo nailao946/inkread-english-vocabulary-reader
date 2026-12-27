@@ -2,7 +2,7 @@
  * 策略：network-first（改动即时生效），离线时回退缓存——兼顾开发与离线阅读
  * 改动前端资源后，请递增 CACHE_VERSION 以触发缓存刷新。
  */
-const CACHE_VERSION = 'inkladder-v8';
+const CACHE_VERSION = 'inkladder-v9';
 const CACHE_NAME = 'inkladder-shell-' + CACHE_VERSION;
 
 // 预缓存清单：全部为相对于 sw.js 的路径（sw.js 位于站点根目录）
@@ -11,6 +11,7 @@ const PRECACHE_URLS = [
   './index.html',
   './manifest.json',
   './css/app.css',
+  './css/cloud.css',
   './js/desktop-bridge.js',
   './js/native-shell.js',
   './js/util.js',
@@ -24,6 +25,7 @@ const PRECACHE_URLS = [
   './js/phrases.js',
   './js/reader.js',
   './js/settings.js',
+  './js/cloud.js',
   './js/app.js',
   './lib/jszip.min.js',
   './lib/pdf.min.js',

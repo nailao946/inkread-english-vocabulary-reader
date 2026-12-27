@@ -1,0 +1,618 @@
+/* 云同步（WebDAV）核心集成测试 —— 纯 Node：
+   · 本机启一个最小 WebDAV 假服务（只依赖 GET/PUT/DELETE/MKCOL/HEAD，模拟坚果云：父目录不存在时 PUT 409）
+   · 每个「设备」跑在独立 vm 上下文里，加载真实 filestore.js + cloud.js，使用各自 localStorage / IndexedDB / 存档目录
+   · 覆盖：首次上传、多端拉取、进度小文件同步、设置冲突与 readLog 合并、API Key 开关、词库/书本删除墓碑、远端删除后复活、
+     中途失败恢复（manifest 提交前失败不丢改动）、坏清单保护、测试连接、本地 serve.py 的 WebDAV 代理
+   用法：node web/tests/test-cloud.mjs */
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(__dirname, '..', '..');
+const WEB = path.join(ROOT, 'web');
+const CLOUD_SRC = fs.readFileSync(path.join(WEB, 'js', 'cloud.js'), 'utf8');
+const FILESTORE_SRC = fs.readFileSync(path.join(WEB, 'js', 'filestore.js'), 'utf8');
+const PY = process.env.PY || 'python';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clone = obj => JSON.parse(JSON.stringify(obj));
+
+const results = [];
+const check = (name, cond, extra) => {
+  results.push((cond ? 'PASS' : 'FAIL') + ' ' + name + (extra !== undefined ? ' | ' + String(extra).replace(/\r?\n/g, ' ').slice(0, 180) : ''));
+  return !!cond;
+};
+const rejectOf = async (promise) => {
+  try { await promise; return null; } catch (e) { return e; }
+};
+
+/* ================= 最小 WebDAV 假服务 ================= */
+function createDavServer(opts = {}) {
+  const user = opts.user || 'alice';
+  const pass = opts.pass || 'secret';
+  const files = new Map();
+  const dirs = new Set(['/dav']);
+  const log = [];
+  const failures = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks);
+      let p;
+      try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/+/g, '/'); } catch (e) { p = req.url; }
+      const auth = req.headers.authorization || '';
+      const expected = 'Basic ' + Buffer.from(user + ':' + pass).toString('base64');
+      const authOk = auth === expected;
+      log.push({ method: req.method, path: p, authOk, len: raw.length, ct: req.headers['content-type'] || '' });
+      const fi = failures.findIndex(f => f.method === req.method && (typeof f.path === 'function' ? f.path(p) : f.path === p));
+      if (fi >= 0) {
+        const f = failures.splice(fi, 1)[0];
+        res.writeHead(f.status || 500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'injected failure' }));
+        return;
+      }
+      if (opts.requireAuth !== false && !authOk) {
+        res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="dav"', 'Content-Type': 'text/plain' });
+        res.end('unauthorized');
+        return;
+      }
+      const method = req.method;
+      if (method === 'MKCOL') {
+        if (dirs.has(p)) { res.writeHead(405); res.end(); return; }
+        const parent = p.replace(/\/[^/]+\/?$/, '') || '/';
+        if (!dirs.has(parent)) { res.writeHead(409); res.end('Conflict'); return; }
+        dirs.add(p); res.writeHead(201); res.end(); return;
+      }
+      if (method === 'PUT') {
+        const parent = p.replace(/\/[^/]+\/?$/, '') || '/';
+        if (!dirs.has(parent)) { res.writeHead(409); res.end('Conflict'); return; }
+        const existed = files.has(p);
+        files.set(p, Buffer.from(raw));
+        res.writeHead(existed ? 204 : 201); res.end(); return;
+      }
+      if (method === 'GET' || method === 'HEAD') {
+        if (!files.has(p)) { res.writeHead(404); res.end(); return; }
+        const b = files.get(p);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': b.length });
+        res.end(method === 'HEAD' ? undefined : b); return;
+      }
+      if (method === 'DELETE') {
+        if (!files.has(p)) { res.writeHead(404); res.end(); return; }
+        files.delete(p); res.writeHead(204); res.end(); return;
+      }
+      res.writeHead(405, { 'Content-Type': 'text/plain' }); res.end('method not allowed');
+    });
+  });
+  return {
+    server, files, dirs, log, failures, user, pass,
+    failNext(method, pathMatcher, status = 500) { failures.push({ method, path: pathMatcher, status }); },
+    json(p) { const b = files.get(p); return b ? JSON.parse(b.toString('utf8')) : null; },
+    putRaw(p, text) { files.set(p, Buffer.from(String(text), 'utf8')); },
+    count(method, matcher) {
+      return log.filter(e => e.method === method && (!matcher || (typeof matcher === 'function' ? matcher(e.path) : (matcher instanceof RegExp ? matcher.test(e.path) : e.path === matcher)))).length;
+    },
+    markLog() { return log.length; },
+    since(mark) { return log.slice(mark); },
+    async start() {
+      await new Promise(r => server.listen(0, '127.0.0.1', r));
+      this.port = server.address().port;
+      this.base = `http://127.0.0.1:${this.port}/dav`;
+      return this;
+    },
+    close() { try { server.close(); } catch (e) {} }
+  };
+}
+
+/* ================= 设备模拟（vm 上下文） ================= */
+function defaultSettings(name, extra = {}) {
+  return Object.assign({
+    storageDir: 'C:\\local\\' + name,
+    theme: 'sepia',
+    api: { engine: 'youdao', youdao: { key: 'appid-' + name, apiKeys: 'keys-' + name, secret: 'sec-' + name } },
+    ai: { activeId: '', models: [] },
+    reader: { keys: { prev: 'a', next: 'd' } },
+    tts: { rate: 0.9 }
+  }, clone(extra || {}));
+}
+
+function createDevice(name, settings) {
+  const lsStore = new Map();
+  const disk = new Map();
+  const vocabMap = new Map();
+  const books = new Map();
+  const timers = new Set();
+  const toasts = [];
+  let shelfCalls = 0;
+
+  const ls = {
+    getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+    setItem: (k, v) => { lsStore.set(String(k), String(v)); },
+    removeItem: k => { lsStore.delete(k); },
+    clear: () => lsStore.clear()
+  };
+  const sandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout: (fn, ms, ...args) => {
+      const t = setTimeout(() => { timers.delete(t); fn(...args); }, ms);
+      timers.add(t); return t;
+    },
+    clearTimeout: t => { timers.delete(t); clearTimeout(t); },
+    setInterval: (fn, ms) => { const t = setInterval(fn, ms); timers.add(t); return t; },
+    clearInterval: t => { timers.delete(t); clearInterval(t); },
+    Date, Math, JSON, Promise, Map, Set, WeakMap, RegExp, Error, TypeError, Object, Array, Number, String, Boolean,
+    encodeURIComponent, decodeURIComponent, TextEncoder, AbortController,
+    btoa: s => Buffer.from(String(s), 'binary').toString('base64'),
+    atob: s => Buffer.from(String(s), 'base64').toString('binary'),
+    fetch: (url, init) => globalThis.fetch(url, init),
+    localStorage: ls,
+    document: undefined,
+    addEventListener: () => {},
+    __IR_CLOUD_DIRECT__: true
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(FILESTORE_SRC, sandbox, { filename: 'filestore.js' });
+  vm.runInContext(CLOUD_SRC, sandbox, { filename: 'cloud.js' });
+  const IR = sandbox.IR;
+
+  /* 内存版 /__store 存档目录 */
+  IR.filestore.ready = true;
+  IR.filestore._noWatch = true;
+  IR.filestore.probe = async () => true;
+  IR.filestore.read = async p => (disk.has(p) ? disk.get(p) : null);
+  IR.filestore.write = async (p, text) => { disk.set(String(p), String(text)); return true; };
+  IR.filestore.writeJson = async (p, obj) => IR.filestore.write(p, JSON.stringify(obj, null, 1));
+  IR.filestore.removeFile = async p => { disk.delete(String(p)); return true; };
+  IR.filestore.list = async dir => Array.from(disk.keys()).filter(k => k.startsWith(dir + '/')).map(k => k.slice(dir.length + 1));
+
+  /* IndexedDB / 词库 / 书架桩 */
+  IR.vocabStore = {
+    async put(e) { vocabMap.set(e.word, clone(e)); },
+    async bulkPut(arr) { for (const e of arr || []) vocabMap.set(e.word, clone(e)); },
+    async get(w) { return vocabMap.has(w) ? clone(vocabMap.get(w)) : null; },
+    async getAll() { return Array.from(vocabMap.values()).map(clone); },
+    async remove(w) { vocabMap.delete(w); },
+    async clear() { vocabMap.clear(); }
+  };
+  IR.vocab = {
+    cache: [],
+    statusText: { known: '已学', learning: '在学', new: '生词' },
+    async reload() { this.cache = Array.from(vocabMap.values()).map(clone); },
+    async mark(word, display, status, meaning) {
+      const old = vocabMap.get(word);
+      const now = Date.now();
+      const entry = {
+        word, display: display || (old && old.display) || word,
+        meaning: meaning != null && meaning !== '' ? meaning : ((old && old.meaning) || ''),
+        status, source: (old && old.source) || 'reader', updatedAt: now, addedAt: (old && old.addedAt) || now
+      };
+      vocabMap.set(word, entry);
+      await this.reload();
+    },
+    async removeWord(word) { vocabMap.delete(word); await this.reload(); },
+    async bulkMark(words, status) {
+      const now = Date.now();
+      for (const w of words || []) {
+        const old = vocabMap.get(w) || { word: w, display: w, meaning: '', source: '批量', addedAt: now };
+        vocabMap.set(w, Object.assign({}, old, { status, updatedAt: now }));
+      }
+      await this.reload();
+    },
+    async bulkRemove(words) { for (const w of words || []) vocabMap.delete(w); await this.reload(); }
+  };
+  IR.bookStore = {
+    async put(b) { books.set(b.id, clone(b)); },
+    async get(id) { return books.has(id) ? clone(books.get(id)) : null; },
+    async getAll() { return Array.from(books.values()).map(clone); },
+    async remove(id) { books.delete(id); }
+  };
+  IR.reader = { initShelf: async () => { shelfCalls++; } };
+  IR.toast = (msg, type) => { toasts.push({ msg, type: type || '' }); };
+  IR.settings = {
+    data: clone(settings || defaultSettings(name)),
+    save() { ls.setItem('ir.settings', JSON.stringify(this.data)); }
+  };
+
+  const dev = {
+    name, IR, sandbox, lsStore, disk, vocabMap, books, toasts,
+    shelfCalls: () => shelfCalls,
+    async init() {
+      await IR.filestore.init();
+      IR.cloud.saveCfg({ provider: 'custom', url: '', dir: 'InkLadder', user: '', pass: '', auto: false, syncKeys: true }, { noAuto: true, noUi: true });
+      IR.cloud.init();
+      return dev;
+    },
+    config(patch) {
+      return IR.cloud.saveCfg(Object.assign({
+        provider: 'custom', url: '', dir: 'InkLadder', user: 'alice', pass: 'secret', auto: false, syncKeys: true
+      }, patch || {}), { noAuto: true, noUi: true });
+    },
+    sync(opts) { return IR.cloud.sync(Object.assign({ trigger: 'manual' }, opts || {})); },
+    addWord(word, meaning, status = 'learning', display) { return IR.vocab.mark(word, display || word, status, meaning); },
+    removeWord(word) { return IR.vocab.removeWord(word); },
+    addBook(book) { return IR.bookStore.put(book); },
+    updateBook(id, patch) {
+      const cur = books.get(id);
+      return IR.bookStore.put(Object.assign({}, cur, clone(patch)));
+    },
+    removeBook(id) { return IR.bookStore.remove(id); },
+    saveSettings(fn) { if (fn) fn(IR.settings.data); IR.settings.save(); },
+    cloudState() { try { return JSON.parse(ls.getItem('ir.cloud.state.v1') || 'null'); } catch (e) { return null; } },
+    dispose() {
+      for (const t of timers) { clearTimeout(t); clearInterval(t); }
+      timers.clear();
+    }
+  };
+  return dev;
+}
+
+const sampleBook = (id, title, extra = {}) => Object.assign({
+  id, title, author: 'Test Author', source: 'import',
+  blocks: [
+    { type: 'p', text: 'The harbor went dark at midnight.' },
+    { type: 'image', src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+Xq0GAAAAAElFTkSuQmCC', alt: 'harbor map' },
+    { type: 'p', text: 'Mira held the letter tight.' }
+  ],
+  cover: 'data:image/png;base64,AAAA',
+  progress: { block: 1, offset: 0 },
+  grpId: 'g1', readSeconds: 120, mode: 'scroll',
+  stats: { finishedCount: 0, lastBlock: 1 }
+}, extra);
+
+/* ================= 主测试流程 ================= */
+const dav = await createDavServer();
+await dav.start();
+const BASE = `${dav.base}/`;
+const PA = '/dav/InkLadder';
+
+const devices = [];
+const newDevice = (name, settings) => { const d = createDevice(name, settings); devices.push(d); return d; };
+
+try {
+  /* ---- 0. 测试连接：错密码 401；正确密码会建目录 → 写探针 → 删探针 ---- */
+  {
+    const T = newDevice('T', defaultSettings('T'));
+    await T.init();
+    T.config({ url: BASE, dir: 'ProbeDir', pass: 'wrong-pass' });
+    let err = await rejectOf(T.IR.cloud.testConnection());
+    check('测试连接：密码错误返回 AUTH', !!(err && err.code === 'AUTH'), err && (err.code + ' ' + err.message));
+    check('假 WebDAV 收到 401 鉴权', dav.log.some(e => !e.authOk && e.path === '/dav/ProbeDir'));
+    T.config({ url: BASE, dir: 'ProbeDir', pass: 'secret' });
+    const mark = dav.markLog();
+    const r = await T.IR.cloud.testConnection();
+    const reqs = dav.since(mark).map(e => e.method + ' ' + e.path);
+    check('测试连接：成功建目录并清理探针', !!(r && r.ok), JSON.stringify(r));
+    check('测试连接请求顺序含 MKCOL / PUT / DELETE', reqs.some(x => x.startsWith('MKCOL ')) && reqs.some(x => x.startsWith('PUT ')) && reqs.some(x => x.startsWith('DELETE ')), reqs.join(' ; '));
+    check('探测文件已删除、目录保留', dav.dirs.has('/dav/ProbeDir') && Array.from(dav.files.keys()).every(k => !k.startsWith('/dav/ProbeDir/')), Array.from(dav.files.keys()).join(','));
+    T.dispose();
+  }
+
+  /* ---- 1. 设备 A：首次同步上传设置 / 词库 / 书 / 进度 ---- */
+  const settingsA = defaultSettings('A', {
+    theme: 'sepia',
+    api: { engine: 'youdao', youdao: { key: 'appid-A', apiKeys: 'keys-A', secret: 'sec-A' }, tencent: { secretId: 'sid-A', secretKey: 'skey-A' } },
+    ai: { activeId: 'm1', models: [{ id: 'm1', name: 'Mock AI', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-A', model: 'mock-1' }] },
+    reader: { keys: { prev: 'a', next: 'd', mark: 'm' }, readLog: { '2026-12-20': { sec: 600, books: ['bk1'] }, '2026-12-21': { sec: 300, books: [] } } },
+    tts: { rate: 0.95, voice: 'en-US-AriaNeural' }
+  });
+  const A = newDevice('A', settingsA);
+  await A.init();
+  A.config({ url: BASE, dir: 'InkLadder', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+  A.saveSettings();
+  await A.addWord('dumb', 'a. 哑的, 不说话的, 无声音的\n[医] 哑的', 'learning');
+  await A.addWord('clean', 'adj. 干净的\nv. 清洁', 'known');
+  await A.addBook(sampleBook('bk1', 'Homeland', { progress: { block: 3, offset: 10 }, grpId: 'group-A', readSeconds: 321, stats: { finishedCount: 1, lastBlock: 3 } }));
+  await A.addBook(sampleBook('bk2', '山巅'));
+  const firstMark = dav.markLog();
+  const rA1 = await A.sync();
+  check('A 首次同步成功', !!(rA1 && rA1.ok), JSON.stringify(rA1 && rA1.summary));
+  check('A 首次推了设置/词库/书/进度', rA1.summary.pushed.settings >= 1 && rA1.summary.pushed.vocab >= 1 && rA1.summary.pushed.books === 2 && rA1.summary.pushed.meta === 2, JSON.stringify(rA1.summary.pushed));
+
+  const manifest1 = dav.json(PA + '/manifest.json');
+  const remoteSettings1 = dav.json(PA + '/settings.json');
+  const remoteVocab1 = dav.json(PA + '/vocab.json');
+  const remoteBook1 = dav.json(PA + '/book-bk1.json');
+  const remoteMeta1 = dav.json(PA + '/meta-bk1.json');
+  check('云端生成 manifest.json 且 app 正确', !!(manifest1 && manifest1.app === 'inkladder-cloud' && manifest1.version === 1));
+  check('云端 settings.json 与 manifest 时间戳一致', !!(remoteSettings1 && manifest1.settings.updatedAt === remoteSettings1.updatedAt && remoteSettings1.updatedAt > 0), manifest1.settings.updatedAt + ' / ' + (remoteSettings1 && remoteSettings1.updatedAt));
+  check('云端设置不含本机 storageDir', !!(remoteSettings1 && remoteSettings1.settings && !('storageDir' in remoteSettings1.settings)));
+  check('云端设置含主题/密钥/模型 Key', !!(remoteSettings1.settings.theme === 'sepia' && remoteSettings1.settings.api.youdao.secret === 'sec-A' && remoteSettings1.settings.ai.models[0].apiKey === 'sk-A' && remoteSettings1.settings.tts.voice === 'en-US-AriaNeural'));
+  check('云端词库含两个词及完整释义', !!(Array.isArray(remoteVocab1) && remoteVocab1.length === 2 && remoteVocab1.find(x => x.word === 'dumb').meaning.includes('[医]') && remoteVocab1.find(x => x.word === 'clean').meaning.includes('清洁')));
+  check('云端书本内容保留图片且不含进度字段', !!(remoteBook1 && remoteBook1.kind === 'book-content' && remoteBook1.content.blocks.some(b => b.type === 'image' && b.src.startsWith('data:image/png')) && !('progress' in remoteBook1.content) && !('grpId' in remoteBook1.content) && !('readSeconds' in remoteBook1.content)));
+  check('云端进度文件独立保存进度/分组/统计', !!(remoteMeta1 && remoteMeta1.kind === 'book-meta' && remoteMeta1.meta.progress.block === 3 && remoteMeta1.meta.grpId === 'group-A' && remoteMeta1.meta.readSeconds === 321));
+  check('manifest 记录两本书的内容哈希与进度时间', !!(manifest1.books.bk1 && manifest1.books.bk1.contentHash && manifest1.books.bk1.metaUpdatedAt > 0 && manifest1.books.bk2 && manifest1.books.bk2.contentHash));
+  check('首次同步带上了 Basic 鉴权', dav.since(firstMark).filter(e => e.path.startsWith('/dav/InkLadder/')).every(e => e.authOk));
+  check('首次同步未验证不必要的不存在文件', !dav.files.has(PA + '/vocab-tombstones.json'));
+
+  /* 无变化再同步：不产生 PUT */
+  const noopMark = dav.markLog();
+  const rA2 = await A.sync();
+  const noopReqs = dav.since(noopMark).map(e => e.method + ' ' + e.path);
+  check('A 无变化再同步不上传任何文件', rA2.summary.pushedTotal === 0 && rA2.summary.pulledTotal === 0 && noopReqs.every(x => x.startsWith('GET ')), noopReqs.join(' ; '));
+  check('A 无变化时只读 manifest.json', noopReqs.length === 1 && noopReqs[0] === 'GET ' + PA + '/manifest.json', noopReqs.join(' ; '));
+
+  /* ---- 2. 设备 B：空本机首次同步，拉取设置 / 词库 / 书 / 进度 ---- */
+  const settingsB = defaultSettings('B', {
+    theme: 'light',
+    api: { engine: 'auto', youdao: { key: 'appid-B', apiKeys: '', secret: 'sec-B' } },
+    ai: { models: [] },
+    reader: { keys: { prev: 'ArrowLeft', next: 'ArrowRight' }, readLog: { '2026-12-22': { sec: 120, books: ['bkB'] } } },
+    tts: { rate: 0.8 }
+  });
+  const B = newDevice('B', settingsB);
+  await B.init();
+  B.config({ url: BASE, dir: 'InkLadder', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+  const bMark = dav.markLog();
+  const rB1 = await B.sync();
+  check('B 空本机首次同步成功且不反推覆盖云端', !!(rB1 && rB1.ok && rB1.summary.pushedTotal === 0 && rB1.summary.pulled.settings === 1 && rB1.summary.pulled.books === 2 && rB1.summary.pulled.meta === 2), JSON.stringify(rB1 && rB1.summary));
+  check('B 拉到设置：主题/发音/密钥/模型/AI', B.IR.settings.data.theme === 'sepia' && B.IR.settings.data.tts.rate === 0.95 && B.IR.settings.data.api.youdao.secret === 'sec-A' && B.IR.settings.data.ai.models[0] && B.IR.settings.data.ai.models[0].apiKey === 'sk-A', JSON.stringify({ theme: B.IR.settings.data.theme, y: B.IR.settings.data.api.youdao }));
+  check('B 保留本机 storageDir', B.IR.settings.data.storageDir === 'C:\\local\\B', B.IR.settings.data.storageDir);
+  check('B 合并按键配置（含远端新键）', B.IR.settings.data.reader.keys.prev === 'a' && B.IR.settings.data.reader.keys.next === 'd' && B.IR.settings.data.reader.keys.mark === 'm');
+  check('B 阅读日志按天合并（远端两天 + 本机一天）', !!(B.IR.settings.data.reader.readLog['2026-12-20'] && B.IR.settings.data.reader.readLog['2026-12-21'] && B.IR.settings.data.reader.readLog['2026-12-22']));
+  check('B 拉到词库 2 词并写入本机/磁盘', B.vocabMap.size === 2 && B.vocabMap.get('dumb').meaning.includes('[医]') && !!(B.disk.get('vocab.json') || '').includes('dumb'), 'size=' + B.vocabMap.size);
+  const bBk1 = B.books.get('bk1');
+  check('B 拉到书本 bk1 内容（含图片）与进度/分组', !!(bBk1 && bBk1.title === 'Homeland' && bBk1.blocks.some(x => x.type === 'image' && x.src.startsWith('data:image/png')) && bBk1.progress.block === 3 && bBk1.grpId === 'group-A' && bBk1.readSeconds === 321 && bBk1.stats.finishedCount === 1));
+  check('B 拉到第二本书并刷新书架', B.books.has('bk2') && B.shelfCalls() >= 1 && B.disk.has('books/bk1.json') && B.disk.has('books/bk2.json'), 'shelf=' + B.shelfCalls());
+  const bReqs = dav.since(bMark);
+  check('B 拉取阶段没有 PUT/DELETE', bReqs.every(e => e.method === 'GET' || e.method === 'MKCOL'), bReqs.map(e => e.method + ' ' + e.path).join(' ; '));
+  check('B 读取了 vocab.json 与书/进度文件', bReqs.some(e => e.path === PA + '/vocab.json') && bReqs.some(e => e.path === PA + '/book-bk1.json') && bReqs.some(e => e.path === PA + '/meta-bk1.json'));
+
+  /* ---- 3. B 阅读更新进度：只传 meta，不重传整本书；A 拉取进度 ---- */
+  const contentPutsBefore = dav.count('PUT', PA + '/book-bk1.json');
+  const oldManifestMetaAt = dav.json(PA + '/manifest.json').books.bk1.metaUpdatedAt;
+  await sleep(8);
+  await B.updateBook('bk1', { progress: { block: 12, offset: 4 }, readSeconds: 777, stats: { finishedCount: 1, lastBlock: 12 } });
+  const rB2 = await B.sync();
+  check('B 进度更新只上传 meta 不上传正文', rB2.summary.pushed.meta === 1 && rB2.summary.pushed.books === 0 && dav.count('PUT', PA + '/book-bk1.json') === contentPutsBefore, JSON.stringify(rB2.summary.pushed));
+  const manifest2 = dav.json(PA + '/manifest.json');
+  const meta2 = dav.json(PA + '/meta-bk1.json');
+  check('云端 meta 与 manifest 更新为新进度', meta2.meta.progress.block === 12 && meta2.meta.readSeconds === 777 && manifest2.books.bk1.metaUpdatedAt > oldManifestMetaAt);
+  const aShelfBefore = A.shelfCalls();
+  const rA3 = await A.sync();
+  const aBk1 = A.books.get('bk1');
+  check('A 拉取到新进度并保留本地正文图片', !!(aBk1 && aBk1.progress.block === 12 && aBk1.readSeconds === 777 && aBk1.blocks.some(x => x.type === 'image')), JSON.stringify(aBk1 && aBk1.progress));
+  check('A 拉进度后刷新书架且未回传', rA3.summary.pushedTotal === 0 && rA3.summary.pulled.meta === 1 && A.shelfCalls() > aShelfBefore, JSON.stringify(rA3.summary));
+
+  /* ---- 4. 设置冲突：B 先改、A 后改并上传，B 应拉取 A 的设置同时按天合并 B 自己的阅读日志并回传合并结果 ---- */
+  B.saveSettings(s => { s.theme = 'B-theme'; s.reader.readLog['2026-12-24'] = { sec: 55, books: ['bkB'] }; });
+  await sleep(20);
+  A.saveSettings(s => {
+    s.theme = 'night';
+    s.tts.rate = 1.05;
+    s.api.youdao.secret = 'sec-A2';
+    s.reader.keys.next = 'ArrowRight';
+    s.reader.readLog['2026-12-23'] = { sec: 200, books: [] };
+    s.reader.readLog['2026-12-20'].sec = 700;
+  });
+  const rA4 = await A.sync();
+  check('A 上传新设置', rA4.summary.pushed.settings === 1 && dav.json(PA + '/settings.json').settings.theme === 'night', JSON.stringify(rA4.summary.pushed));
+  const rB3 = await B.sync();
+  const bSet = B.IR.settings.data;
+  check('B 远端较新：主题与密钥跟随 A', bSet.theme === 'night' && bSet.api.youdao.secret === 'sec-A2' && bSet.tts.rate === 1.05 && bSet.reader.keys.next === 'ArrowRight', JSON.stringify({ theme: bSet.theme, next: bSet.reader.keys.next, sec: bSet.api.youdao.secret }));
+  check('B 阅读日志冲突合并：A 的 20/21/23 + B 的 22/24 都在', !!(bSet.reader.readLog['2026-12-20'] && bSet.reader.readLog['2026-12-20'].sec === 700 && bSet.reader.readLog['2026-12-23'] && bSet.reader.readLog['2026-12-22'] && bSet.reader.readLog['2026-12-24']), JSON.stringify(bSet.reader.readLog && Object.keys(bSet.reader.readLog)));
+  check('B 把合并后的设置回传云端（计数不重复）', rB3.summary.pulled.settings === 1 && rB3.summary.pushed.settings === 1 && dav.json(PA + '/settings.json').settings.reader.readLog['2026-12-24'].sec === 55, JSON.stringify(rB3.summary));
+  const rA5 = await A.sync();
+  check('A 拿到 B 的阅读日志并保持新主题', A.IR.settings.data.theme === 'night' && A.IR.settings.data.reader.readLog['2026-12-24'] && A.IR.settings.data.reader.readLog['2026-12-24'].sec === 55 && rA5.summary.pushedTotal === 0, JSON.stringify(rA5.summary));
+
+  /* ---- 5. 关闭「同步 API Key」：云端不存密钥，拉取不覆盖本机密钥 ---- */
+  const C = newDevice('C', defaultSettings('C', {
+    theme: 'c-theme',
+    api: { engine: 'youdao', youdao: { key: 'c-app', apiKeys: 'c-keys', secret: 'c-secret' }, tencent: { secretId: 'c-sid', secretKey: 'c-skey' } },
+    ai: { models: [{ id: 'cm', name: 'C model', apiKey: 'sk-C', model: 'mc' }] },
+    reader: { keys: { prev: 'j', next: 'l' } }
+  }));
+  await C.init();
+  C.config({ url: BASE, dir: 'NoKeys', user: 'alice', pass: 'secret', syncKeys: false });
+  await C.sync();
+  const nkSet = dav.json('/dav/NoKeys/settings.json');
+  check('syncKeys=false：云端设置清空翻译密钥与模型 Key', !!(nkSet && nkSet.settings.api.youdao.secret === '' && nkSet.settings.api.youdao.key === '' && nkSet.settings.api.youdao.apiKeys === '' && nkSet.settings.api.tencent.secretKey === '' && nkSet.settings.ai.models[0].apiKey === ''), JSON.stringify(nkSet && nkSet.settings.api));
+  check('syncKeys=false：非密钥设置照常同步', !!(nkSet && nkSet.settings.theme === 'c-theme' && nkSet.settings.reader.keys.prev === 'j' && !('storageDir' in nkSet.settings)));
+  const D = newDevice('D', defaultSettings('D', {
+    theme: 'd-theme',
+    api: { engine: 'tencent', youdao: { key: 'd-app', apiKeys: '', secret: 'd-secret' } },
+    ai: { models: [{ id: 'cm', name: 'D local view', apiKey: 'sk-D', model: 'mc' }] },
+    reader: { keys: { prev: 'k', next: ';' } }
+  }));
+  await D.init();
+  D.config({ url: BASE, dir: 'NoKeys', user: 'alice', pass: 'secret', syncKeys: false });
+  await D.sync();
+  check('syncKeys=false：D 拉取后保留自己的本机密钥', D.IR.settings.data.theme === 'c-theme' && D.IR.settings.data.api.youdao.secret === 'd-secret' && D.IR.settings.data.api.youdao.key === 'd-app' && D.IR.settings.data.ai.models.some(m => m.id === 'cm' && m.apiKey === 'sk-D'), JSON.stringify(D.IR.settings.data.api.youdao));
+  D.saveSettings(s => { s.theme = 'd-new-theme'; });
+  await D.sync();
+  const nkAfterD = dav.json('/dav/NoKeys/settings.json');
+  check('syncKeys=false：D 上传新设置时云端仍不含 Key', nkAfterD.settings.theme === 'd-new-theme' && nkAfterD.settings.api.youdao.secret === '' && nkAfterD.settings.ai.models.every(m => !m.apiKey), JSON.stringify(nkAfterD.settings.api.youdao));
+  await C.sync();
+  check('syncKeys=false：C 拉到 D 的新主题且本机密钥不被清空', C.IR.settings.data.theme === 'd-new-theme' && C.IR.settings.data.api.youdao.secret === 'c-secret' && C.IR.settings.data.api.tencent.secretKey === 'c-skey' && C.IR.settings.data.ai.models.some(m => m.id === 'cm' && m.apiKey === 'sk-C'), JSON.stringify(C.IR.settings.data.api.youdao));
+
+  /* ---- 6. 词库删除（带墓碑）跨端同步；删除后重新标记让墓碑失效 ---- */
+  await A.removeWord('clean');
+  const rA6 = await A.sync();
+  const vAfterDel = dav.json(PA + '/vocab.json');
+  const tAfterDel = dav.json(PA + '/vocab-tombstones.json');
+  check('A 删除词：云端词库移除、墓碑记录时间', !!(Array.isArray(vAfterDel) && !vAfterDel.some(x => x.word === 'clean') && vAfterDel.some(x => x.word === 'dumb') && Array.isArray(tAfterDel) && tAfterDel.some(t => t.word === 'clean' && t.at > 0) && rA6.summary.pushed.vocab >= 1), JSON.stringify(tAfterDel));
+  const tAtDel = tAfterDel.find(t => t.word === 'clean').at;
+  await B.sync();
+  check('B 同步删除本机 clean 并保存墓碑', !B.vocabMap.has('clean') && B.vocabMap.has('dumb') && !!(B.disk.get('vocab-tombstones.json') || '').includes('clean'), 'size=' + B.vocabMap.size);
+
+  await sleep(20);
+  await A.addWord('clean', 'adj. 干净的；清洁的（重标）', 'known');
+  const rA7 = await A.sync();
+  const vAfterReadd = dav.json(PA + '/vocab.json');
+  const tAfterReadd = dav.json(PA + '/vocab-tombstones.json');
+  check('A 重新标记：云端词库恢复且墓碑清空', !!(Array.isArray(vAfterReadd) && vAfterReadd.some(x => x.word === 'clean' && x.meaning.includes('重标')) && Array.isArray(tAfterReadd) && !tAfterReadd.some(t => t.word === 'clean') && rA7.summary.pushed.vocab >= 1), JSON.stringify(tAfterReadd));
+  await B.sync();
+  check('B 同步后重新拿到 clean 新释义', !!(B.vocabMap.has('clean') && B.vocabMap.get('clean').meaning.includes('重标')) && !(B.disk.get('vocab-tombstones.json') || '').includes('clean'), B.vocabMap.get('clean') && B.vocabMap.get('clean').meaning);
+
+  /* ---- 7. 删书：跨端删除，不复活；远端删除后本机又读了 → 以本机为准复活 ---- */
+  const delMark = dav.markLog();
+  await A.removeBook('bk2');
+  const rA8 = await A.sync();
+  const manifestDel = dav.json(PA + '/manifest.json');
+  check('A 删书：云端 manifest 写删除墓碑并删除正文/进度文件', !!(manifestDel.books.bk2 && manifestDel.books.bk2.deletedAt > 0 && !dav.files.has(PA + '/book-bk2.json') && !dav.files.has(PA + '/meta-bk2.json') && rA8.summary.pushed.deleted === 1), JSON.stringify(manifestDel.books.bk2));
+  check('A 删书使用 DELETE 方法', dav.since(delMark).some(e => e.method === 'DELETE' && e.path === PA + '/book-bk2.json') && dav.since(delMark).some(e => e.method === 'DELETE' && e.path === PA + '/meta-bk2.json'));
+  const bShelfBefore = B.shelfCalls();
+  const rB4 = await B.sync();
+  check('B 同步后删除本机 bk2 并刷新书架', !B.books.has('bk2') && !B.disk.has('books/bk2.json') && B.books.has('bk1') && rB4.summary.pulled.deleted === 1 && B.shelfCalls() > bShelfBefore, JSON.stringify(rB4.summary.pulled));
+  const rB5 = await B.sync();
+  const rA9 = await A.sync();
+  check('删书后再同步不会复活', !B.books.has('bk2') && !A.books.has('bk2') && rB5.summary.pushedTotal === 0 && rA9.summary.pushedTotal === 0 && !dav.files.has(PA + '/book-bk2.json'));
+
+  /* 远端删除后，B 在本机又读/改了 bk3 → B 复活并重新上传，A 再拉回 */
+  await A.addBook(sampleBook('bk3', 'Revive Me'));
+  await A.sync();
+  await B.sync();
+  check('准备：bk3 已同步到 B', B.books.has('bk3') && dav.files.has(PA + '/book-bk3.json'));
+  await A.removeBook('bk3');
+  await A.sync();
+  check('A 删 bk3 后云端已墓碑', !!(dav.json(PA + '/manifest.json').books.bk3.deletedAt > 0 && !dav.files.has(PA + '/book-bk3.json')));
+  await sleep(20);
+  await B.updateBook('bk3', { progress: { block: 9, offset: 0 }, readSeconds: 900 });
+  const rB6 = await B.sync();
+  const manifestRevive = dav.json(PA + '/manifest.json');
+  check('B 在删除后更新过 → 保留并重新上传复活', !!(B.books.has('bk3') && manifestRevive.books.bk3 && manifestRevive.books.bk3.deletedAt === 0 && dav.files.has(PA + '/book-bk3.json') && dav.files.has(PA + '/meta-bk3.json') && dav.json(PA + '/meta-bk3.json').meta.progress.block === 9), JSON.stringify(manifestRevive.books.bk3));
+  await A.sync();
+  check('A 再同步拿回复活的 bk3 与新进度', !!(A.books.has('bk3') && A.books.get('bk3').progress.block === 9 && A.books.get('bk3').readSeconds === 900));
+
+  /* ---- 8. 中途失败恢复：manifest 写入失败时，本机基线不提交，下次重试能补上 ---- */
+  {
+    /* 8a. 设置：settings.json PUT 成功但 manifest PUT 失败 */
+    await sleep(8);
+    A.saveSettings(s => { s.theme = 'fail-theme'; });
+    const beforeSynced = A.cloudState().settings.syncedAt;
+    dav.failNext('PUT', p => p === PA + '/manifest.json', 500);
+    const e1 = await rejectOf(A.sync());
+    check('设置推送遇 manifest 失败会报错', !!(e1 && e1.code === 'HTTP'), e1 && (e1.code + ' ' + e1.message));
+    check('失败后本机设置基线未提交', A.cloudState().settings.syncedAt === beforeSynced, 'before=' + beforeSynced + ' after=' + (A.cloudState() && A.cloudState().settings.syncedAt));
+    check('失败后远程 manifest 还是旧主题时间', dav.json(PA + '/manifest.json').settings.updatedAt < dav.json(PA + '/settings.json').updatedAt);
+    const rRetry = await A.sync();
+    const manAfter = dav.json(PA + '/manifest.json');
+    const setAfter = dav.json(PA + '/settings.json');
+    check('重试后 manifest 对齐设置文件', rRetry.summary.pushed.settings >= 1 && manAfter.settings.updatedAt === setAfter.updatedAt && setAfter.settings.theme === 'fail-theme', JSON.stringify(rRetry.summary.pushed));
+    await B.sync();
+    check('B 能拉到重试后上传的主题', B.IR.settings.data.theme === 'fail-theme', B.IR.settings.data.theme);
+  }
+  {
+    /* 8b. 书本进度：meta PUT 成功但 manifest 失败 → 重试必须重新推 meta 并提交 manifest */
+    await sleep(8);
+    await B.updateBook('bk1', { progress: { block: 21, offset: 0 } });
+    const before = B.cloudState().books.bk1;
+    dav.failNext('PUT', p => p === PA + '/manifest.json', 500);
+    const e2 = await rejectOf(B.sync());
+    check('进度推送遇 manifest 失败会报错', !!(e2 && e2.code === 'HTTP'));
+    check('进度失败后本机 syncedMetaAt 未提交', B.cloudState().books.bk1.syncedMetaAt === before.syncedMetaAt, 'before=' + before.syncedMetaAt + ' after=' + (B.cloudState().books.bk1 || {}).syncedMetaAt);
+    check('进度失败时 manifest 仍指向旧进度', dav.json(PA + '/manifest.json').books.bk1.metaUpdatedAt === before.syncedMetaAt);
+    const rRetryB = await B.sync();
+    check('重试后进度 meta 再次上传且 manifest 更新', rRetryB.summary.pushed.meta >= 1 && dav.json(PA + '/manifest.json').books.bk1.metaUpdatedAt === dav.json(PA + '/meta-bk1.json').updatedAt && dav.json(PA + '/meta-bk1.json').meta.progress.block === 21, JSON.stringify(rRetryB.summary.pushed));
+    await A.sync();
+    check('A 拉到重试后的进度 block=21', A.books.get('bk1').progress.block === 21, JSON.stringify(A.books.get('bk1').progress));
+  }
+  {
+    /* 8c. 词库：vocab.json PUT 成功但 manifest 失败 → 本地 localDirty 保留，重试后提交 */
+    await sleep(8);
+    await A.addWord('resilient', 'adj. 有韧性的', 'learning');
+    const before = A.cloudState().vocab;
+    dav.failNext('PUT', p => p === PA + '/manifest.json', 500);
+    const e3 = await rejectOf(A.sync());
+    check('词库推送遇 manifest 失败会报错', !!(e3 && e3.code === 'HTTP'));
+    check('词库失败后 localDirty 保留 / remoteSig 未更新', !!(A.cloudState().vocab.localDirty === true && A.cloudState().vocab.remoteSig === before.remoteSig), JSON.stringify(A.cloudState().vocab));
+    const rRetryA = await A.sync();
+    const manR = dav.json(PA + '/manifest.json');
+    const vocabR = dav.json(PA + '/vocab.json');
+    check('词库重试成功并写入 manifest', rRetryA.summary.pushed.vocab >= 1 && vocabR.some(x => x.word === 'resilient') && manR.vocab.updatedAt > 0 && A.cloudState().vocab.localDirty === false, JSON.stringify(rRetryA.summary.pushed));
+    await B.sync();
+    check('B 拉到重试后的新词 resilient', B.vocabMap.has('resilient') && B.vocabMap.get('resilient').meaning.includes('韧性'), B.vocabMap.get('resilient') && B.vocabMap.get('resilient').meaning);
+  }
+
+  /* ---- 9. 坏清单 / 高版本清单保护：拒绝同步且不覆盖本地 ---- */
+  {
+    const goodManifest = dav.files.get(PA + '/manifest.json').toString('utf8');
+    dav.putRaw(PA + '/manifest.json', '{not-json');
+    const eBad = await rejectOf(A.sync());
+    check('云端 manifest 损坏时停止同步并保护本地数据', !!(eBad && eBad.code === 'BADJSON') && A.IR.settings.data.theme === 'fail-theme' && A.vocabMap.has('resilient'), eBad && (eBad.code + ' ' + eBad.message));
+    dav.putRaw(PA + '/manifest.json', JSON.stringify(Object.assign(JSON.parse(goodManifest), { version: 999 })));
+    const eVer = await rejectOf(A.sync());
+    check('云端数据版本过新时提示升级并停止同步', !!(eVer && eVer.code === 'VERSION'), eVer && (eVer.code + ' ' + eVer.message));
+    dav.putRaw(PA + '/manifest.json', goodManifest);
+    const rOk = await A.sync();
+    check('恢复清单后同步恢复正常', !!(rOk && rOk.ok));
+  }
+
+  /* ---- 10. 收尾：无变化同步零上传 ---- */
+  {
+    await B.sync();
+    await A.sync();
+    const m0 = dav.markLog();
+    const r = await A.sync();
+    const reqs = dav.since(m0);
+    check('最终稳定态：零上传零拉取', r.summary.pushedTotal === 0 && r.summary.pulledTotal === 0 && reqs.every(e => e.method === 'GET' && e.path === PA + '/manifest.json'), JSON.stringify(r.summary) + ' ' + reqs.map(e => e.method + ' ' + e.path).join(' ; '));
+  }
+
+  /* ---- 11. 本地 serve.py 的 WebDAV 代理（PUT / DELETE / MKCOL / HEAD / 鉴权透传） ---- */
+  {
+    const PROXY_PORT = Number(process.env.CLOUD_PROXY_PORT || 8669);
+    const proxyBase = `http://127.0.0.1:${PROXY_PORT}`;
+    const py = spawn(PY, [path.join(WEB, 'tools', 'serve.py'), String(PROXY_PORT), '--no-open'], {
+      stdio: 'ignore',
+      env: Object.assign({}, process.env, { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' })
+    });
+    let up = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch(proxyBase + '/__proxy?ping=1');
+        const j = await r.json();
+        if (j && j.inkproxy === 1) { up = true; break; }
+      } catch (e) {}
+      await sleep(200);
+    }
+    check('serve.py 本地服务启动并响应代理探针', up);
+    if (up) {
+      try {
+        const px = target => proxyBase + '/__proxy?url=' + encodeURIComponent(target);
+        const auth = 'Basic ' + Buffer.from(dav.user + ':' + dav.pass).toString('base64');
+        const authHdr = { Authorization: auth };
+        const dirUrl = dav.base + '/ProxyDir';
+        let r = await fetch(px(dirUrl), { method: 'MKCOL', headers: authHdr });
+        check('代理 MKCOL 建目录成功', r.status === 201 && dav.dirs.has('/dav/ProxyDir'), 'status=' + r.status);
+        const fileUrl = dirUrl + '/hello.json';
+        r = await fetch(px(fileUrl), { method: 'PUT', headers: { Authorization: auth, 'Content-Type': 'application/json; charset=utf-8' }, body: '{"ok":1,"txt":"代理"}' });
+        check('代理 PUT 写 JSON 成功', r.status === 201 || r.status === 204, 'status=' + r.status);
+        check('代理 PUT 正文完整且保留 Content-Type', dav.json('/dav/ProxyDir/hello.json').txt === '代理' && dav.log.some(e => e.method === 'PUT' && e.path === '/dav/ProxyDir/hello.json' && /application\/json/.test(e.ct)), dav.log.filter(e => e.method === 'PUT' && e.path === '/dav/ProxyDir/hello.json').map(e => e.ct).join(','));
+        r = await fetch(px(fileUrl), { headers: authHdr });
+        const txt = await r.text();
+        check('代理 GET 读回文件', r.status === 200 && txt.includes('代理'), r.status + ' ' + txt);
+        r = await fetch(px(fileUrl), { method: 'HEAD', headers: authHdr });
+        const buf = await r.arrayBuffer();
+        check('代理 HEAD 返回 200 且无响应体', r.status === 200 && buf.byteLength === 0, r.status + ' len=' + buf.byteLength);
+        r = await fetch(px(dav.base + '/InkLadder/manifest.json'), { headers: authHdr });
+        check('代理透传 Authorization 鉴权头', r.status === 200, 'status=' + r.status);
+        r = await fetch(px(dav.base + '/InkLadder/manifest.json'), { headers: { Authorization: 'Basic ' + Buffer.from('alice:bad').toString('base64') } });
+        check('代理透传上游 401', r.status === 401, 'status=' + r.status);
+        r = await fetch(px(fileUrl), { method: 'DELETE', headers: authHdr });
+        check('代理 DELETE 删除成功', r.status === 204 && !dav.files.has('/dav/ProxyDir/hello.json'), 'status=' + r.status);
+        r = await fetch(proxyBase + '/__proxy', { method: 'OPTIONS' });
+        const allow = r.headers.get('access-control-allow-methods') || '';
+        check('代理 OPTIONS 声明 WebDAV 方法', r.status === 204 && /MKCOL/.test(allow) && /PUT/.test(allow) && /DELETE/.test(allow), allow);
+      } catch (e) {
+        check('代理 WebDAV 测试异常', false, e && e.stack || e);
+      } finally {
+        try { py.kill(); } catch (e) {}
+      }
+    }
+  }
+} catch (e) {
+  check('测试脚本异常', false, e && e.stack || e);
+}
+
+for (const d of devices) d.dispose();
+dav.close();
+
+for (const line of results) console.log(line);
+const failed = results.filter(l => /^FAIL /.test(l)).length;
+console.log(`CLOUD OK=${results.length - failed}/${results.length}${failed ? ' FAILS=' + failed : ''}`);
+process.exit(failed ? 1 : 0);

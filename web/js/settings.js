@@ -412,7 +412,7 @@ IR.settingsPage = {
           <button class="btn" data-act="import-bk">恢复全量备份</button>
           <input type="file" accept=".json" data-bk-file hidden>
         </div>
-        <p class="settings-note">全量备份额外含生词库；恢复后自动刷新。数据只存本机，不上传。</p>
+        <p class="settings-note">全量备份额外含生词库；恢复后自动刷新。默认只存本机，开启上方「云同步」后才会上传到你的个人网盘（WebDAV）。</p>
       </div>
       <div class="panel settings-section gh-section" data-sec="github">
         <h3>GitHub · 关于</h3>

@@ -46,6 +46,8 @@ window.IR = window.IR || {};
   IR.reader.bindM2();
   mark('6');
   IR.reader.initShelf();
+  /* 云同步：加载配置与状态，开启自动同步时会在启动后拉取另一台设备的改动 */
+  try { if (IR.cloud && IR.cloud.init) IR.cloud.init(); } catch (e) { console.warn('[cloud] init failed', e); }
   mark('7');
 
   /* ?demo=1 自动载入示例文章（快速体验）；&mode=page 直接进翻页模式 */

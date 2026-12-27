@@ -36,13 +36,14 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 ## ✨ Highlights
 
 - 🎨 **5 themes**, one-click switching (spec: [THEMES.md](./THEMES.md))
-- 📚 **Local-first** — vocabulary, shelf, settings and API keys stay on your machine; one `vocab.json` is shared by the desktop app, the web version and the browser extension
+- 📚 **Local-first** — vocabulary, shelf, settings and API keys stay on your machine by default; one `vocab.json` is shared by the desktop app, the web version and the browser extension; optional free WebDAV cloud sync keeps multiple devices aligned
 - 📖 **EPUB / MOBI / TXT / PDF** with inline images, three-colour highlighting, lemmatisation and a tap-a-word popup
 - 🔤 **Offline dictionary** — bundled ECDICT (~400k words), works even when opened via `file://`
 - 🌐 **Inline translation** — 8 official APIs + LibreTranslate + 3 free built-ins, auto mode falls back in order
 - 🏷️ **Graded reading** — counts unknown / learning / known words and coverage, rates difficulty and lists the top 12 unknown words
 - 🤖 **Bring your own LLM (BYOK)** — import your own model under Settings (13 provider presets incl. OpenAI / DeepSeek / Claude / Gemini / Ollama + custom; any relay domain is allowed) for **AI paragraph translation**, vocab-aware **AI book recommendations**, and **AI book generation** from a genre, theme and outline. **Writing strategies** can be picked one or many; 5 presets are built in and can be viewed, edited, recreated and reset to defaults
 - 📊 **Vocabulary level & reading log** — a compact floating widget at the bottom-right of the shelf shows your vocabulary size, level (Lv.1–Lv.8), words needed for the next level, and the last 7 days of reading activity
+- ☁️ **Free cloud sync (optional WebDAV)** — *Settings → Storage & Archive → Cloud Sync*: presets for **Nutstore (Jianguoyun) / InfiniCLOUD / Koofr / custom WebDAV**. Sync **settings, vocabulary (including deletions), book content with inline images, reading progress / groups / stats, and book deletions** across devices; passwords stay on this device; off by default; no third-party sync service in the middle
 
 ---
 
@@ -85,7 +86,7 @@ READ/
 
 ---
 
-## 🧩 Features (v0.5)
+## 🧩 Features (v0.7)
 
 - 🎨 **5 themes**, one-click switching (spec: [THEMES.md](./THEMES.md))
 - 📚 **Vocabulary**: import TXT / CSV / Excel (.xls/.xlsx) / clipboard; export to .xlsx; three-state
@@ -156,6 +157,7 @@ READ/
   - **✨ AI find-a-book**: the Find a Book dialog gains “Site search / ✨ AI find-a-book” tabs. A built-in prompt reads your vocabulary profile (unknown / learning / known + i+1 level) and recommends the next book that will push you forward, with a reason. Public-domain lookup (Gutendex + Open Library + Project Gutenberg) is built in — **no MCP setup needed** — and a recommendation can be imported straight to your shelf
   - **✨ AI generate a book**: left of *Import ebook* on the shelf. Fill in genre, theme, an optional outline, target word count, chapter count and difficulty (default: auto-match your vocabulary i+1); it writes the book chapter by chapter with progress and cancel support, then adds it to the shelf and opens it
   - Model settings travel with your exported settings archive; local forwarding has no domain whitelist, so relay stations and self-hosted endpoints work directly (API keys stay on this device)
+- ☁️ **Free cloud sync (WebDAV, optional)**: at the top of *Settings → Storage & Archive*. Presets for **Nutstore / InfiniCLOUD / Koofr / custom WebDAV**; fill in the server address, remote folder (default `InkLadder`), username and app password, then click **Test connection** / **Sync now**. Syncs settings, vocabulary (with deletion tombstones), books (content + images), reading progress, groups, stats and deletions; conflicts merge by timestamp and reading logs merge per day. The WebDAV password is stored only on this device (never in `settings.json`), and sync is off until you configure it
 - 🎨 **New brand — InkLadder (墨阶)**: new icon (deep paper tile + amber frame + three rising stair-pages + top light) across exe, window, shortcut and PWA; existing `%LOCALAPPDATA%\InkRead` and `Documents\InkRead` data are migrated automatically on first launch
 - 📲 **PWA**: `manifest.json` + service worker (network-first), installable on desktop/mobile home screen
 - 🎬 **Demo article**: `index.html?demo=1`
@@ -220,8 +222,28 @@ READ/
 
 ## 🔒 Data and privacy
 
-All data (vocabulary, shelf, settings, API keys) stays **on your machine**. Nothing is uploaded.
-The only outbound requests are the online translation and **LLM features (AI translation / AI find-a-book / AI generate a book)** you explicitly trigger: they send requests with your own API key directly to the provider you chose (or local Ollama / LM Studio), and book verification queries the public Gutendex / Open Library catalogs. Everything else is fully offline.
+By default all data (vocabulary, shelf, settings, API keys) stays **on your machine**. Nothing is uploaded unless you explicitly configure **Cloud Sync (WebDAV)** under *Settings → Storage & Archive* and point it at **your own** drive/folder: then settings, vocabulary, books and progress are uploaded directly to your personal WebDAV server over HTTPS (there is no InkLadder server in the middle). The WebDAV password is stored only on this device and is never written into `settings.json`.
+The only other outbound requests are the online translation and **LLM features (AI translation / AI find-a-book / AI generate a book)** you explicitly trigger: they send requests with your own API key directly to the provider you chose (or local Ollama / LM Studio), and book verification queries the public Gutendex / Open Library catalogs. Everything else is fully offline.
+
+### ☁️ Free cloud sync (WebDAV, optional)
+
+Configure it in the **Cloud Sync · Free WebDAV** card at the top of *Settings → Storage & Archive* (shared by the desktop app, web version, Android and macOS):
+
+| Provider | Free quota | Address and password |
+|---|---|---|
+| **Nutstore / Jianguoyun (recommended)** | 1 GB upload / 3 GB download per month | Address prefilled; use an **app password** created under Account info → Security → Third-party apps (not your login password) |
+| **InfiniCLOUD** | 20 GB | Enter your own WebDAV URL (`https://<your-id>.teracloud.jp/dav/`) and app password |
+| **Koofr** | 10 GB | Address prefilled; create an App password under Preferences → Password on the web |
+| **Custom WebDAV** | Depends on your server | Any standard WebDAV (NAS / Nextcloud / self-hosted) supporting `GET / PUT / DELETE / MKCOL` |
+
+Click **Test connection** to create the remote folder and upload/delete a probe file, then **Sync now** (or leave **Auto sync** checked). On a second device, enter the same WebDAV settings and sync. Uncheck **Sync API keys** to strip translation and LLM keys from the uploaded settings.
+
+What syncs and how conflicts resolve:
+- **Settings** (theme, shortcuts, translation APIs, LLM configs, reading log, …): the newer copy by timestamp wins; reading logs merge per day (max seconds and book union).
+- **Vocabulary**: additions, edits and deletions; deletions propagate via tombstones (`vocab-tombstones.json`), so an old device will not resurrect removed words; re-marking a word revives it.
+- **Books**: book content and inline images (`book-<id>.json`); progress, reading state, duration, group and stats are stored separately (`meta-<id>.json`) so progress-only updates do not re-upload whole books; book deletions propagate.
+- **Remote layout** is flat: `manifest.json`, `settings.json`, `vocab.json`, `vocab-tombstones.json`, `book-<id>.json`, `meta-<id>.json`.
+- Use `start-server.bat` (or the desktop / Android / macOS app) rather than opening `index.html` via `file://`, because browser CORS may block WebDAV. The browser extension does not include cloud sync yet.
 
 ### 💾 Automatic on-disk archive
 
@@ -261,6 +283,8 @@ node tests/test-shelf.mjs       # 46/46 reading state, groups + icons, reading t
 node tests/test-web.mjs         # 77/77 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
 node tests/test-native-shell.mjs # 33/33 native shell adapter (Android/macOS bridge contract, native TTS shim, save callbacks, back-button unwinding, static wiring)
 node tests/test-reader-ui.mjs   # 40/40 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences, GitHub feedback buttons & QQ group)
+node tests/test-cloud.mjs       # 83/83 WebDAV cloud sync (multi-device simulation: settings / vocabulary tombstones / books with images / progress / deletions / conflict merge / failure retry / manifest alignment + serve.py proxy MKCOL/PUT/GET/DELETE/401)
+node tests/test-cloud-ui.mjs    # 22/22 headless Edge UI (compact cloud-sync card in Settings, provider presets, test connection + sync now over the local proxy, desktop/mobile layout, theme CSS variables)
 ```
 
 See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data model and handover notes.

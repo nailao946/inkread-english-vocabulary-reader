@@ -58,8 +58,8 @@ namespace InkLadder
 
         private const string CorsHeaders =
             "Access-Control-Allow-Origin: *\r\n" +
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
-            "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, MKCOL\r\n" +
+            "Access-Control-Allow-Headers: authorization, content-type, x-ink-proxy, depth, destination\r\n" +
             "Access-Control-Max-Age: 600";
 
         private readonly string _root;              /* 可选：磁盘开发目录（环境变量 INKLADDER_WEB_DIR） */

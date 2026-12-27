@@ -27,6 +27,7 @@ READ/
 │  ├─ index.html              唯一页面：顶栏/书架/阅读/词库/生词本/设置 的静态骨架 + 脚本加载顺序
 │  ├─ manifest.json,sw.js     PWA（network-first；桌面版同样会注册）
 │  ├─ css/app.css             全部样式（走 CSS 变量，主题见 THEMES.md）
+│  ├─ css/cloud.css           云同步设置卡片样式（紧凑网格，跟随 5 套主题变量）
 │  ├─ js/
 │  │  ├─ util.js              DOM/转义/分词/词形还原/防抖；**IR.escLines()**：把字面量 \n 与真换行统一成 <br>
 │  │  ├─ storage.js           IndexedDB(openDB/vocabStore/bookStore) + localStorage 设置(IR.settings)
@@ -36,7 +37,8 @@ READ/
 │  │  ├─ translate.js         翻译：8 家官方接口 + 3 家免费内置；签名、apiFetch(本地转发)、多行文本
 │  │  ├─ ai.js               大模型统一层（IR.ai）：13 服务商预设 / 3 协议 / 上下文与策略预设 / listModels / chat / AI 段落翻译 / 词库画像 / AI 找书（Gutendex+OpenLibrary 核验与 Gutenberg 导入）/ AI 生成书
 │  │  ├─ vocab.js             词库页面 + 备份/配置导入导出（IR.exportBackup/exportConfig/importBackup/importConfig）
-│  │  ├─ filestore.js         磁盘存档（/__store）：settings.json / vocab.csv+json / books/*.json + 自动挂钩
+│  │  ├─ filestore.js         磁盘存档（/__store）：settings.json / vocab.csv+json / books/*.json + 自动挂钩 + 词库删除墓碑
+│  │  ├─ cloud.js             WebDAV 云同步（IR.cloud）：坚果云/InfiniCLOUD/Koofr/自定义；设置/词库/书本/进度/删书多端同步 + 设置页紧凑卡片注入
 │  │  ├─ reader.js            书架（分组/进度/状态/详情）、阅读器、TTS(IR.tts)、朗读队列、词表弹窗
 │  │  ├─ settings.js          设置页（主题/三色/TTS/翻译接口/存储与存档/数据与配置）
 │  │  ├─ desktop-bridge.js    仅桌面版生效的兜底通道：把翻译请求转成 WebMessage 交宿主 HttpClient
@@ -197,10 +199,11 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
 
 ## 4. 关键机制与不变量（改代码前必读）
 
-1. **本地转发 `GET/POST /__proxy?url=<encoded>`**
+1. **本地转发 `/__proxy?url=<encoded>`（GET/POST/PUT/DELETE/HEAD/OPTIONS/MKCOL）**
    - **不限制域名**（2026-12 用户要求，常用中转站）：`LocalServer.cs`、`serve.py`、`desktop-bridge.js`
      均不再维护域名白名单，也不再读取 `proxy-allow.txt`；只校验 `http/https` 绝对地址（`file:` 等拒绝）。
-     桌面版桥接改为拦截**任意跨域 http/https** `fetch`（同源请求仍走原始 fetch）。
+     桌面版桥接改为拦截**任意跨域 http/https** `fetch`（同源请求仍走原始 fetch）；`/__proxy` 同时给云同步（WebDAV）使用，
+     WPF/macOS 的 CORS 允许 `GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS/MKCOL`，Android 无系统代理时用 `rawProxyRequest` 原生 Socket 支持 `MKCOL`（系统代理下回 501，前端跳过建目录直接尝试 PUT）。
    - 前端出口统一在 `translate.js → apiFetch()`：探测 `/__proxy?ping=1` 成功就走转发，否则直连。
    - 新增翻译引擎时三件事一起改：`settings.js` 卡片与 `filled`、`translate.js` 实现、`_engines`/auto 链（无需改转发白名单）。
 2. **翻译引擎选型约定**：优先「只要一个 API Key」的服务（阿里百炼、火山方舟、DeepL、微软、LibreTranslate）；
@@ -285,7 +288,17 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
       计时只在「阅读页可见 + 阅读标签激活 + 页面在前台」时累计，切到词库/设置、切后台、回书架都会结算并停表，回来再恢复；
       `_flushRead()` 用毫秒余数累计避免每分钟取整误差；监听 `ir:vocabchange` 刷新。悬浮组件行用三列对齐（日期/周几・进度条・紧凑时长）。
 
-18. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；`.gitignore` 排除构建产物与真实电子书。
+18. **免费云同步（WebDAV，`web/js/cloud.js`，2026-12 用户要求）**：
+    - 配置 localStorage `ir.cloud.cfg`：`{provider,url,dir,user,pass,auto,syncKeys}`；状态 `ir.cloud.state.v1`；网盘密码只存本机，不进 `settings.json`，也不随设置上传。
+    - 服务商预设：`nutstore`（坚果云，默认 `https://dav.jianguoyun.com/dav/`）、`infinicloud`（地址留空占位 `https://你的ID.teracloud.jp/dav/`）、`koofr`（`https://app.koofr.net/dav/Koofr`）、`custom`；默认 `dir=InkLadder`、`auto=true`、`syncKeys=true`。
+    - 云端扁平文件：`manifest.json`（版本索引 `{app:'inkladder-cloud',version:1,settings,vocab,tombstones,books:{id:{deletedAt,metaUpdatedAt,contentUpdatedAt,contentHash}}}`）、`settings.json`、`vocab.json`、`vocab-tombstones.json`、`book-<id>.json`（`{app,kind:'book-content',version,id,updatedAt,content}`，content 不含 meta 字段）、`meta-<id>.json`（`{app,kind:'book-meta',version,id,updatedAt,meta}`）。只用 `GET/PUT/DELETE/MKCOL`（HEAD 仅测试连接用）。
+    - **持久化顺序**：每成功上传设置/词库/书/进度后立即 `_flushManifest(manifest, ctx)`（先写 `manifest.json` 再提交本机同步基线 `state.settings.syncedAt` / `state.vocab.syncedAt` / `state.books[id]` 等）；manifest 失败则基线不提交，下次重试会重新上传。
+    - **设置同步**：按时间戳比较，较新一方胜出；`readLog` 始终按天合并（取较大时长 + 书并集）；若远端设置胜出但本机阅读日志更多，会把合并后的设置回传云端并提交基线。`syncKeys=false` 时上传前剔除翻译密钥与 `ai.models[].apiKey`，拉取时保留本机对应密钥；`storageDir` 永不同步。
+    - **词库同步**：复用 `filestore._mergeLists` 与墓碑；网页端 `filestore.init()` 包装 `IR.vocab.removeWord/bulkRemove` 追加 `vocab-tombstones.json`（`_appendVocabTombstones`）；`_syncVocab` 开始前先 flush 并等待 `filestore._timers.vocab` 防抖写盘；若本地 `localDirty` 但内容/墓碑已与 manifest 对齐，强制刷新 manifest 版本以修正上次 manifest 失败。
+    - **书本同步**：本地删书墓碑 → flush manifest → `DELETE book-<id>.json` 与 `meta-<id>.json`；`_putLocalBook`/`_removeLocalBook` 期间置 `_applying=true` 防止 `bookStore` 挂钩误标脏；正文按 `contentHash` 判断是否上传，进度/状态/分组/统计等 `META_FIELDS=['progress','bi','readState','finishedAt','lastOpenedAt','readSeconds','grpId','mode','stats']` 只写 `meta-<id>.json`；拉取后调用 `IR.reader.initShelf()` 刷新书架。
+    - 自动同步：`IR.cloud.init()` 在 `app.js` 挂载后调用；节流最快 45s，阅读进度 `noteChange` 延迟 18s，每 5 分钟轮询，`visibilitychange`（距上次 ≥60s）与 `online` 触发。请求优先走 `/__proxy?url=`（探测 `?ping=1` 返回 `{inkproxy:1}`），Node 测试或 `file://` 直连。
+    - 设置页 UI：`cloud.js` 加载时包装 `IR.settingsPage.mount`，重绘后把 `[data-cloud-card]` 追加进 `.settings-section[data-sec=\"storage\"]`；服务商、地址、远程目录、账号、应用密码、自动同步 / 同步 API Key 开关、测试连接 / 立即同步、状态行。样式在 `cloud.css`（980px/560px 断点，CSS 变量）。
+19. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；开启云同步且勾选「同步 API Key」时，它们会随 `settings.json` 上传到用户自己的 WebDAV（关闭该开关后上传前剔除）；仓库与公开 Release 永不包含任何真实密钥，`.gitignore` 排除构建产物与真实电子书。
 
 ---
 
@@ -359,6 +372,8 @@ node tools/gen-app-icons.mjs
 | `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、策略多选与编辑/自定义、三协议 listModels&chat、403/401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
 | `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、策略多选/编辑/新建、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
 | `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP）**：词库→阅读不浮翻页箭头/目录按钮、设置改键 A/D 并实际翻页、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转（自起 serve.py 8670 + CDP 9248，临时目录） |
+| `node web/tests/test-cloud.mjs` | **云同步集成（83/83）**：Node vm 模拟多设备跑真实 `filestore.js` + `cloud.js` + 本地 mock WebDAV（409 建目录规则）：设置/阅读日志合并/词库墓碑/书本图片/进度/删书与复活/manifest 对齐/失败重试/坏 manifest 与高版本保护；`serve.py` 代理 MKCOL/PUT/GET/HEAD/DELETE/Authorization/OPTIONS |
+| `node web/tests/test-cloud-ui.mjs` | **云同步浏览器 E2E（22/22）**：无头 Edge + CDP，设置页紧凑云同步卡片注入、服务商切换、自动保存、测试连接与立即同步经 `__proxy` 真走 WebDAV、桌面/390px 手机布局不溢出、无 JS 异常（动态端口 + 临时 profile/存档目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、任意域名放行（取消白名单）、非法协议拒绝、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文/无白名单跨域中转站） |

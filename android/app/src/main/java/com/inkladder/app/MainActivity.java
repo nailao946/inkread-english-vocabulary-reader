@@ -78,6 +78,10 @@ public class MainActivity extends Activity {
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
+        /* 让页面自带的 viewport meta（width=device-width）生效：布局宽度 = WebView 宽度（CSS px），
+           窄屏/横屏下媒体查询与自适应布局才和桌面端浏览器一致 */
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
         ws.setDatabaseEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
         ws.setAllowFileAccess(false);

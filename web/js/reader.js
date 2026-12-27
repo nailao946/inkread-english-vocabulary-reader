@@ -1424,7 +1424,10 @@ IR.reader = {
   },
   _applyTocLayout() {
     const hasToc = !!(this.currentBook && this.currentBook.toc && this.currentBook.toc.length);
-    const pinned = !!IR.settings.data.tocPinned;
+    /* 手机窄屏（≤760px，与 CSS 移动端断点一致）：左侧固定目录会把正文挤没，
+       即使之前固定过也改用悬浮目录按钮；桌面宽度下照旧 */
+    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    const pinned = !!IR.settings.data.tocPinned && !narrow;
     const reading = !IR.$('#readingView').hidden;      /* 停在书架上时不要把目录按钮/侧栏浮到书架 */
     IR.$('#tocSide').hidden = !(reading && pinned && hasToc);
     IR.$('#tocFab').hidden = !(reading && hasToc && !pinned);
@@ -2492,8 +2495,8 @@ IR.reader = {
     /* 关闭 / 切后台时把阅读时长与进度落库 */
     window.addEventListener('pagehide', () => { this._flushRead(); this._stopReadTimer(); });
     /* 翻页模式：窗口尺寸变化 → 按新页高重新分页（窗口大每页内容多，始终填满整页） */
-    window.addEventListener('resize', IR.debounce(() => this._repaginate(), 180));
-    window.addEventListener('orientationchange', () => setTimeout(() => this._repaginate(), 260));
+    window.addEventListener('resize', IR.debounce(() => { this._applyTocLayout(); this._repaginate(); }, 180));
+    window.addEventListener('orientationchange', () => setTimeout(() => { this._applyTocLayout(); this._repaginate(); }, 260));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { this._flushRead(); this._stopReadTimer(); }
       else if (this._isReadingActive() && !this._readTimer) { this._startReadTimer(this.currentBook); }

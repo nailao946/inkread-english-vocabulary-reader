@@ -1,7 +1,7 @@
 /* 真机无头 Edge E2E：阅读页翻页箭头归属 / 自定义快捷键 / EPUB 图片显示
    用法：node web/tests/test-reader-ui.mjs
    依赖：Python（serve.py）、Edge；全程临时 profile 与临时存档目录，不碰真实数据。 */
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { writeFileSync, rmSync, mkdtempSync } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -15,10 +15,22 @@ const TMP = mkdtempSync(path.join(os.tmpdir(), 'inkladder-reader-e2e-'));
 const PROFILE = path.join(TMP, 'profile');
 const SANDBOX = path.join(TMP, 'store');
 
+/* Windows 上 msedge 启动器会另起真正的浏览器进程，edge.kill() 杀不到；按调试端口命令行精确清理，
+   否则残留的无头 Edge 会一直占着调试端口，下次运行连到旧页面导致误报/超时 */
+const killEdgeOnPort = () => {
+  if (process.platform !== 'win32') return;
+  try {
+    spawnSync('powershell', ['-NoProfile', '-Command',
+      `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedge.exe' -and $_.CommandLine -match '--remote-debugging-port=${PORT}' -and $_.CommandLine -match '--headless=new' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+      { stdio: 'ignore' });
+  } catch (e) {}
+};
+killEdgeOnPort();
 const server = spawn(process.env.PY || 'python', [path.join(ROOT, 'web/tools/serve.py'), String(SRV), '--no-open'], { stdio: 'ignore' });
 const edge = spawn(EDGE, ['--headless=new', '--disable-gpu', '--no-first-run',
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${PROFILE}`, '--window-size=1280,920', 'about:blank'], { stdio: 'ignore' });
 const killAll = () => {
+  try { killEdgeOnPort(); } catch (e) {}
   try { edge.kill(); } catch (e) {}
   try { server.kill(); } catch (e) {}
   try { rmSync(TMP, { recursive: true, force: true }); } catch (e) {}

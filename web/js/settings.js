@@ -160,8 +160,8 @@ IR.settingsPage = {
       </div>
       <div class="panel settings-section" data-sec="tts">
         <h3>发音（本地 TTS）</h3>
-        <div class="settings-row"><label>音色</label><select class="input" data-tts-voice style="min-width:260px"></select></div>
-        <div class="settings-row"><label>语速</label><input type="range" min="0.5" max="1.5" step="0.05" value="${(s.tts && s.tts.rate) || 0.9}" data-tts-rate style="width:180px"><span data-tts-rate-val>${(s.tts && s.tts.rate) || 0.9}x</span></div>
+        <div class="settings-row"><label>音色</label><select class="input tts-voice-select" data-tts-voice></select></div>
+        <div class="settings-row"><label>语速</label><input type="range" class="tts-rate-range" min="0.5" max="1.5" step="0.05" value="${(s.tts && s.tts.rate) || 0.9}" data-tts-rate><span data-tts-rate-val>${(s.tts && s.tts.rate) || 0.9}x</span></div>
         <div class="settings-row"><label>点词自动发音</label><label class="switch"><input type="checkbox" data-tts-auto ${(s.tts && s.tts.autoSpeak !== false) ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="settings-row"><button class="btn" data-tts-test>试听：trepidation</button></div>
         <p class="settings-note">${IR.esc((IR.shell && IR.shell.ttsNote) || '调用 Windows 本地语音（微软 David / Zira 等）。列表为空时，先在系统「设置 → 时间和语言 → 语音」添加英语语音包。')}</p>
@@ -191,7 +191,7 @@ IR.settingsPage = {
         <div class="api-toolbar">
           <div class="api-tool-row">
             <label>默认引擎</label>
-            <select class="input" data-engine style="width:250px">
+            <select class="input api-engine-select" data-engine>
               <option value="auto" ${!s.api.engine || s.api.engine === 'auto' ? 'selected' : ''}>自动（已配置的优先 → 免费兜底）</option>
               <optgroup label="官方接口（需 Key）">
                 <option value="youdao" ${s.api.engine === 'youdao' ? 'selected' : ''}>有道智云</option>
@@ -253,13 +253,13 @@ IR.settingsPage = {
               ['AccessKeySecret', 'accessKeySecret', '与 AccessKeyId 成对使用', true]
             ], '通用版全领域；专业版垂类更准（需分别开通）', ['机器翻译控制台', 'https://mt.console.aliyun.com/'], `
               <div class="settings-row"><label>版本</label>
-                <select class="input" data-api-in="alimt.edition" style="width:200px">
+                <select class="input api-mini-select" data-api-in="alimt.edition">
                   <option value="general" ${((s.api.alimt || {}).edition || 'general') === 'general' ? 'selected' : ''}>通用版（全领域）</option>
                   <option value="pro" ${(s.api.alimt || {}).edition === 'pro' ? 'selected' : ''}>专业版（垂类）</option>
                 </select>
                 <span class="settings-note" style="margin:0">专业版需另开通</span></div>
               <div class="settings-row"><label>场景（专业版）</label>
-                <select class="input" data-api-in="alimt.scene" style="width:200px">
+                <select class="input api-mini-select" data-api-in="alimt.scene">
                   <option value="social" ${((s.api.alimt || {}).scene || 'social') === 'social' ? 'selected' : ''}>社交（口语化，默认）</option>
                   <option value="description" ${(s.api.alimt || {}).scene === 'description' ? 'selected' : ''}>商品描述</option>
                   <option value="title" ${(s.api.alimt || {}).scene === 'title' ? 'selected' : ''}>商品标题</option>
@@ -372,7 +372,7 @@ IR.settingsPage = {
         <div class="llm-toolbar">
           <div class="settings-row">
             <label>当前使用模型</label>
-            <select class="input" data-ai-active style="flex:1;min-width:220px">${aiSelectHtml()}</select>
+            <select class="input ai-active-select" data-ai-active>${aiSelectHtml()}</select>
             <button class="btn btn-primary" data-ai-add>＋ 导入大模型</button>
           </div>
         </div>
@@ -385,7 +385,7 @@ IR.settingsPage = {
         <h3>存储与存档</h3>
         <div class="settings-row">
           <label>存档目录</label>
-          <input class="input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}" style="flex:1;min-width:280px">
+          <input class="input store-dir-input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}">
           <button class="btn btn-sm btn-primary" data-store-save>保存路径</button>
           <button class="btn btn-sm" data-store-open>打开文件夹</button>
         </div>
@@ -1285,6 +1285,14 @@ IR.settingsPage = {
       if (atBottom) cur = secs.length - 1;
       else secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top <= 120) cur = i; });
       tabs.forEach((b, i) => b.classList.toggle('active', i === cur));
+      /* 手机窄屏 tab 条是横向滚动的：让当前高亮的 tab 自动滚进可视范围（只滚 tab 条自身，不带动页面） */
+      const strip = tabs[0].parentElement;
+      if (strip && strip.scrollWidth > strip.clientWidth + 2) {
+        const ab = tabs[cur].getBoundingClientRect(), sr = strip.getBoundingClientRect();
+        if (ab.left < sr.left + 4 || ab.right > sr.right - 4) {
+          strip.scrollLeft += (ab.left + ab.width / 2) - (sr.left + sr.width / 2);
+        }
+      }
     };
     if (this._tabOff && typeof window.removeEventListener === 'function') window.removeEventListener('scroll', this._tabOff);
     this._tabOff = IR.debounce(sync, 120);

@@ -81,7 +81,7 @@ READ/
 
 ---
 
-## 🧩 当前版本 v0.7（云同步 + AI 阅读工作台）
+## 🧩 当前版本 v0.8（多网盘云同步 + 全量备份 + AI 阅读工作台）
 
 - 🎨 **5 套主题**，一键切换（规范见 [THEMES.md](./THEMES.md)）
 - 📚 **词库**：TXT / CSV / Excel(.xls/.xlsx) / 剪贴板导入；导出词表(.xlsx)；三态标记；批量操作；搜索筛选；备份
@@ -108,7 +108,7 @@ READ/
   **双击 index.html（file://）也能用**——分片用 `<script>` 标签加载，不依赖 fetch/HTTP
 - 📄 **阅读模式**：滚动 / 翻页（微信读书式竖向分页 + 点击/键盘/滑动翻页）；**目录**（悬浮三条杠 + 可固定左侧栏）；长书翻页模式首屏增量渲染（打开不卡，后台分片排版完剩余章节）
 - 🗂️ **书架体验**：分组内按阅读顺序自动排列（刚打开/读过的书自动排第一）；右下角小型悬浮词汇组件，点开显示当前词汇量、等级（CEFR）、距下一等级还差多少词与最近 7 天阅读记录；书架及切换「词库 → 阅读」时不会浮出目录/翻页按钮
-- ☁️ **免费云同步（WebDAV，可选）**：设置 → 存储与存档顶部「云同步 · 免费 WebDAV」，内置**坚果云 / InfiniCLOUD / Koofr / 自定义 WebDAV** 预设；填账号与应用密码后「测试连接」「立即同步」。多端同步**设置、词库（含删除）、书籍正文与图片、阅读进度/分组/统计、删书**，冲突按时间戳合并、阅读日志按天合并；网盘密码只存本机，默认关闭，不经过任何第三方同步服务
+- ☁️ **云同步与备份（可选，全部免费直连）**：设置 → **云同步与备份**（分区最顶部）。支持 **Google Drive / OneDrive**（OAuth 网页登录绑定到客户端，登录一次后自动同步）、**坚果云 / 123云盘 / 天翼云盘 / InfiniCLOUD / Koofr / 自定义 WebDAV**；卡片标题前是状态徽标（未配置 / 已配置）、标题如「云同步 · 免费 WebDAV」可直接点击跳到对应服务商网页；存档目录默认折叠、自动本地保存。**全部存档与配置只保留「导出备份 / 导入备份」两个按钮**：导出的一个 JSON 文件包含全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置，直接导入即可完整复原。多端同步**设置、词库（含删除）、书籍正文与图片、阅读进度/分组/统计、删书**，冲突按时间戳合并、阅读日志按天合并；密码 / token 只存本机，默认关闭，不经过任何第三方同步服务器（数据直达你自己的网盘）
 - ⌨️ **自定义快捷键**：设置 → 快捷键，点击按键框后直接按下新按键即可自动录入（支持改键、冲突自动互换、一键恢复默认）；翻页默认 `←` / `→`，可改成 `A` / `D` 等；只在阅读界面生效，输入框内不误触
 - 🔠 **字体排版**：字号 / 行距 / 字体（衬线·无衬线·楷体）实时调整；**阅读进度条**（底部百分比，双模式记忆）
 - 🔊 **全文朗读**：句级队列 + 当前段高亮；**点词自动发音**（可设置开关）
@@ -207,36 +207,46 @@ READ/
 
 ## 🔒 数据与隐私
 
-默认所有数据（词库 / 书架 / 设置 / API key）只保存在**本机**，不上传。只有你主动在「设置 → 存储与存档 → 云同步」里填好**自己的网盘 WebDAV**并开启同步后，上述数据才会通过 HTTPS 直接上传到你自己的网盘目录（不经过墨阶服务器，墨阶也没有服务器）；网盘密码只存本机，不进 `settings.json`，也不随设置同步。
+默认所有数据（词库 / 书架 / 设置 / API key）只保存在**本机**，不上传。只有你主动在「设置 → 云同步与备份 → 云同步」里配置**自己的网盘**（Google Drive / OneDrive / WebDAV，或 123云盘 / 天翼云盘 / 坚果云等）并开启同步后，上述数据才会通过 HTTPS 直接上传到你自己的网盘目录（不经过墨阶服务器，墨阶也没有服务器）；网盘密码 / OAuth token 只存本机，不进 `settings.json`，也不随设置同步。**导出的全量备份文件包含 API Key 与云同步凭据，请自行妥善保管。**
 除此之外，唯一的外发请求是你主动使用的在线翻译与 **大模型（AI 翻译 / AI 找书 / AI 生成书）**——这些请求会带着你填写的 API Key 直接发往你选择的模型服务商（或本地 Ollama / LM Studio），用于找书核验时会查询 Gutendex / Open Library 公版书目；其余功能完全离线。
 
-### ☁️ 免费云同步（WebDAV，可选）
+### ☁️ 云同步与备份（可选）
 
-在「设置 → 存储与存档」顶部的**云同步 · 免费 WebDAV** 卡片里设置（桌面版、网页版、Android、macOS 共用同一套前端）：
+设置 → **云同步与备份**：云同步卡片自动置顶，状态徽标（未配置 / 已配置）在最左，标题（如「云同步 · 免费 WebDAV」「云同步 · Google Drive」）可点击直接打开对应服务商网页；下面的**存档目录**默认折叠（`▸ 存档目录（高级 · 自动本地存档）`），输入新路径后失焦自动保存。
 
-| 服务商 | 免费额度 | 地址与密码 |
+| 服务商 | 接入方式 | 说明 |
 |---|---|---|
-| **坚果云（首选）** | 每月上传 1GB / 下载 3GB | 地址已预填；密码填网页端「账户信息 → 安全选项 → 第三方应用管理」里生成的**应用密码**（不是登录密码） |
-| **InfiniCLOUD** | 20GB | 填自己的 WebDAV 地址（`https://你的ID.teracloud.jp/dav/`）和账号/应用密码 |
-| **Koofr** | 10GB | 地址已预填；密码在网页版 Preferences → Password 生成 App password |
-| **自定义 WebDAV** | 取决于你的服务 | 任何标准 WebDAV（NAS / Nextcloud / 自建），需支持 `GET / PUT / DELETE / MKCOL` |
+| **Google Drive** | OAuth 网页登录（PKCE） | 存在网盘的隐藏应用专属目录 `appDataFolder`（不占可见空间、不污染你的网盘）。首次使用需在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 的「API 和服务 → 库」启用 **Google Drive API**，再创建 **OAuth 客户端 ID → 桌面应用**，把 **Client ID 与 Client Secret** 一起粘到卡片里的「Client ID / Secret 设置」；再点「网页登录并绑定」，在浏览器授权后自动绑定到客户端 |
+| **OneDrive** | OAuth 网页登录（PKCE） | 存在 Microsoft Graph 应用专属目录 `special/approot`。首次使用需在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用 → 平台选 **单页应用（SPA）** → 添加卡片里显示的回调地址（`http://127.0.0.1:17890/oauth-callback.html`），把「应用程序(客户端) ID」粘到「Client ID 设置」后点「网页登录并绑定」 |
+| **坚果云** | WebDAV | 地址已预填；密码填网页端「账户信息 → 安全选项 → 第三方应用管理」生成的**应用密码** |
+| **123云盘** | WebDAV | 先在 123云盘开通 WebDAV 服务，按卡片占位符填 `https://webdav-你的UID.pd1.123pan.cn/webdav` 与账号 / 应用密码 |
+| **天翼云盘** | WebDAV | 需先在云盘开通 WebDAV 服务，地址已带出 `https://dav.cloud.189.cn/`，填账号 / 应用密码 |
+| **InfiniCLOUD** | WebDAV | 20GB 免费；填自己的地址（`https://你的ID.teracloud.jp/dav/`）和账号 / 应用密码 |
+| **Koofr** | WebDAV | 10GB 免费；地址已预填；在网页版 Preferences → Password 生成 App password |
+| **自定义 WebDAV** | WebDAV | 任何标准 WebDAV（NAS / Nextcloud / 自建），需支持 `GET / PUT / DELETE / MKCOL` |
 
-1. 选择服务商，填写服务器地址（大多已自动带出）、远程目录（默认 `InkLadder`）、账号、应用密码；
-2. 点 **测试连接**：会在网盘里建目录并上传/删除一个探针文件，验证权限是否可用；
-3. 点 **立即同步**（或保持勾选「自动同步」）：首次同步把本机数据推到云端，另一台设备填同一套配置后同步即可拉齐；
-4. 「同步 API Key」默认勾选：取消后云端设置里会去掉翻译接口与大模型 Key（换设备需重新填，网盘里不存明文 Key）。
+> Google Drive / OneDrive 的 OAuth 使用各服务商公开的授权端点与你自己的 Client ID，墨阶不内置、也不经手任何公共密钥；授权码换 token 直接发生在你的设备与 Google / Microsoft 之间，回调页 `oauth-callback.html` 把结果交给本机服务的 `/__oauth` 暂存（WPF / Web / Android / macOS 四端均已内置），客户端轮询取回后完成绑定。绑定后可随时「断开绑定」。
+
+WebDAV 配置步骤：选服务商 → 填地址（大多已带出）→ 远程目录（默认 `InkLadder`）→ 账号 / 应用密码 → **测试连接**（写入并删除一个探针文件）→ **立即同步**（或保持「自动同步」）。首次同步把本机数据推到云端，另一台设备填同一套配置（或登录同一个 Google / OneDrive 账号）即可拉齐。取消「同步 API Key」后，云端设置里会剔除翻译接口与大模型 Key。
 
 同步内容与规则：
 - **设置**：主题、快捷键、翻译接口、大模型、阅读日志等全部设置；按修改时间取较新一份，阅读日志按天合并两边时长/书目。
 - **词库**：新增/修改/删除都同步；删除通过墓碑机制传播，旧设备不会把已删词重新加回来；重新标记的词会复活。
 - **书本**：导入或 AI 生成的书籍正文与书内图片（`book-<id>.json`）；阅读进度、状态、累计时长、分组、统计单独存 `meta-<id>.json`，只改进度时不会重传整本书；删书会同步删除且不会复活。
-- **网盘目录是扁平文件**：`manifest.json`、`settings.json`、`vocab.json`、`vocab-tombstones.json`、`book-<id>.json`、`meta-<id>.json`，换目录/重装不会丢数据。
-- 浏览器直接双击 `index.html`（无本地服务）时浏览器 CORS 可能拦住 WebDAV，请用 `start-server.bat` / 桌面版 / Android / macOS 版；Android 代理不支持 `MKCOL` 时请先在网盘里手动建好目录。浏览器插件版暂未接入云同步。
+- **网盘目录是扁平文件**：`manifest.json`、`settings.json`、`vocab.json`、`vocab-tombstones.json`、`book-<id>.json`、`meta-<id>.json`；Google Drive 存在 `appDataFolder`，OneDrive 存在 `approot`，内容完全一致。
+- 浏览器直接双击 `index.html`（无本地服务）时浏览器 CORS 可能拦住同步请求，请用 `start-server.bat` / 桌面版 / Android / macOS 版。浏览器插件版暂未接入云同步。
+
+### 🗃️ 全量备份（导出备份 / 导入备份）
+
+「云同步与备份」里只保留两个按钮：
+
+- **导出备份**：生成 `inkladder-backup-YYYY-MM-DD.json`，一个文件包含整个软件的全部数据——**全部书籍**（正文、书内图片、阅读进度、分组、统计）、**词库**（含墓碑）、**全部设置**、**API Key**、**AI 大模型配置**和**云同步配置 / OAuth token**。文件是明文的，请妥善保管。
+- **导入备份**：选择任意一个导出过的备份文件即可**完整复原**：整库覆盖书籍与词库、清理磁盘上旧的书籍文件（避免重启后旧书复活）、恢复设置 / AI 配置 / 云同步绑定（含 Client ID 与 OAuth token，导入后无需重新登录），并保留本机的存档目录路径不被覆盖。旧版 v2 全量备份与配置备份也能导入。
 
 ### 💾 磁盘存档（自动，重开即还原）
 
 桌面版、Android / macOS 版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（WPF 默认 `我的文档\InkLadder`，
-macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `InkLadder`，可在「设置 → 存储与存档」改成任意目录）：
+macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `InkLadder`，可在「设置 → 云同步与备份 → 存档目录」改成任意目录）：
 
 | 文件 | 内容 |
 |---|---|
@@ -249,7 +259,7 @@ macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `I
 **启动时不再只是「本机为空才还原」，而是与磁盘做一次双向合并**（见下），所以另端的改动重开本端就能拿到。
 直接双击 `index.html` 时无本地服务，自动退回浏览器存储。
 
-换设备也可用「设置 → 导出配置 / 导入配置」（仅配置）或「导出全量备份 / 恢复全量备份」（含词库）。
+换设备 / 重装请用「云同步与备份」里的 **导出备份 / 导入备份**（一个文件含全部书籍、词库、设置、AI 与云同步配置）。
 
 ### 🔗 一个 `vocab.json`，三端共用（桌面版 / 网页版 / 浏览器扩展）
 
@@ -259,7 +269,7 @@ macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `I
 - **合并规则**（`web/js/filestore.js#mergeVocab`，也是扩展侧写回的口径）：
   逐词比 `updatedAt`，谁改得晚听谁的；磁盘有、本机没有的词并入本机；本机较新的词写回磁盘。
   **永远不会用另一端的旧数据覆盖较新的编辑**，也不会丢掉任一端独有的词。
-- **桌面版 / 网页版**：启动时自动合并；网页版/桌面版**每 2 秒检查并实时拉取**磁盘上的词库改动（保存前也会先合并磁盘，避免本机旧缓存把插件刚写的词覆盖掉），也可在「设置 → 存储与存档 → **并入磁盘词库**」手动触发。
+- **桌面版 / 网页版**：启动时自动合并；网页版/桌面版**每 2 秒检查并实时拉取**磁盘上的词库改动（保存前也会先合并磁盘，避免本机旧缓存把插件刚写的词覆盖掉），全程自动，无需手动按钮。
 - **浏览器扩展**：在「设置 → 词库联动 → 存档目录直连」里绑定同一个目录后，**不启动桌面版也能读词库**；
   扩展里标记的词会立刻写回 `vocab.json`（可用开关关掉），**并带上卡片里查到的释义**（新词直接写入 `meaning`、旧词为空时补全，下次不再耗 API 翻译）；
   取消标记通过墓碑文件 `vocab-tombstones.json` 生效，不会被别的端旧缓存加回来；扩展每分钟还会静默对齐一次（打开弹窗 / 进文章时也会即时拉取）。
@@ -277,15 +287,18 @@ macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `I
 node tests/test-importers.mjs   # 19/19：TXT 编码、EPUB、MOBI（PalmDOC 回溯+尾随裁剪+多字节重叠）、词表、词形还原、翻译签名
 node tests/test-bridge.mjs      # 15/15：桌面版 API 转发桥（拦截/请求体/请求头/状态码/错误路径/并发配对/中文安全）
 node tests/test-engines.mjs     # 72/72：各家引擎注册与分派、auto 链顺序、自定义顺序、HMAC 与 Node crypto 对拍
-node tests/test-store.mjs       # 38/38：磁盘存档（真实写文件）——CSV/转义/BOM、settings/书籍读写、路径穿越防护、
+node tests/test-store.mjs       # 41/41：磁盘存档（真实写文件）——CSV/转义/BOM、settings/书籍读写、路径穿越防护、
                                 #        启动还原、自动挂钩、★ 三端词库双向合并（按 updatedAt / 幂等 / 缺文件降级 / 保存前吸收磁盘 / 墓碑）
 node tests/test-dict.mjs        # 8/8：词典分片、lookup、词形还原、file:// 降级
-node tests/test-shelf.mjs       # 88/88：状态推断、分组增删改与图标、阅读时长、进度节流、分组框渲染、词频难度与阶梯档位、词组
-node tests/test-web.mjs         # 77/77：web 端完整性（资源可达与 MIME、关键脚本、转发/存档可用、页面结构、三端同步入口就位）
+node tests/test-shelf.mjs       # 94/94：状态推断、分组增删改与图标、阅读时长、进度节流、分组框渲染、词频难度与阶梯档位、词组
+node tests/test-ai.mjs          # 46/46：大模型导入、多协议/自动拉模型、创作策略多选与编辑、AI 段落翻译、AI 找书、AI 生成书
+node tests/test-web.mjs         # 79/79：web 端完整性（资源可达与 MIME、关键脚本、转发/存档可用、页面结构、云同步与备份单一分区/两个按钮/存档折叠）
 node tests/test-native-shell.mjs # 33/33：原生壳适配层（Android/macOS 桥约定、原生 TTS 垫片、保存回执、返回键逐级收起、静态接线）
 node tests/test-reader-ui.mjs   # 40/40：无头 Edge E2E（翻页箭头归属、设置改键 A/D 实际翻页、EPUB 插图渲染且不翻译、完整单词义项/覆盖/AI 单词翻译/例句展开、GitHub 反馈按钮与 QQ 群）
-node tests/test-cloud.mjs       # 83/83：WebDAV 云同步（三端模拟：设置/词库墓碑/书本图片/进度/删书/冲突合并/失败重试/manifest 对齐 + serve.py 代理 MKCOL/PUT/GET/DELETE/401）
-node tests/test-cloud-ui.mjs    # 22/22：无头 Edge UI 验收（设置页紧凑云同步面板、服务商切换、测试连接与立即同步经代理真实走 WebDAV、桌面/手机无溢出、5 套主题变量）
+node tests/test-ai-ui.mjs       # 23/23：无头 Edge E2E（大模型导入与策略弹窗、AI 段落翻译、AI 找书、AI 生成书）
+node tests/test-cloud.mjs       # 113/113：云同步（三端模拟：设置/词库墓碑/书本图片/进度/删书/冲突合并/失败重试/manifest 对齐 +
+                                #          本地代理 MKCOL/PUT/GET/DELETE/401 + Google Drive / OneDrive OAuth mock 全流程 + /__oauth 暂存）
+node tests/test-cloud-ui.mjs    # 33/33：无头 Edge UI 验收（设置页「云同步与备份」、8 个服务商、OAuth 面板/模拟绑定/断开、折叠存档、全量备份导出+覆盖导入、桌面/手机无溢出）
 ```
 
 > 项目整体架构、模块职责、数据模型与接手须知见 [HANDOVER.md](./HANDOVER.md)（供后续开发者 / AI 快速接续）。

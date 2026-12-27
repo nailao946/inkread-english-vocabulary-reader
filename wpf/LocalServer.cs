@@ -77,6 +77,10 @@ namespace InkLadder
         private static readonly ConcurrentDictionary<string, HttpClient> Clients =
             new ConcurrentDictionary<string, HttpClient>(StringComparer.OrdinalIgnoreCase);
 
+        /* OAuth 网页登录回调暂存：外部浏览器 oauth-callback.html POST code，客户端轮询 GET 取回 */
+        private static readonly ConcurrentDictionary<string, string> OAuthResults =
+            new ConcurrentDictionary<string, string>();
+
         public int Port { get; }
 
         /// <summary>仅从内嵌资源提供前端（自包含，推荐）。</summary>
@@ -181,6 +185,8 @@ namespace InkLadder
                             await HandleProxy(stream, req);
                         else if (req.Path.StartsWith("/__store", StringComparison.OrdinalIgnoreCase))
                             await HandleStore(stream, req);
+                        else if (req.Path.StartsWith("/__oauth", StringComparison.OrdinalIgnoreCase))
+                            await HandleOAuth(stream, req);
                         else
                             await ServeStatic(stream, req);
                     }
@@ -316,6 +322,50 @@ namespace InkLadder
                     await Json(s, 404, "{\"ok\":false,\"error\":\"未知的存档操作\"}");
                     return;
             }
+        }
+
+        /* ---------- OAuth 网页登录回调暂存（/__oauth） ---------- */
+        private async Task HandleOAuth(Stream s, Req req)
+        {
+            if (req.Method == "OPTIONS")
+            {
+                await WriteResponse(s, 204, "No Content", "text/plain; charset=utf-8", new byte[0], CorsHeaders);
+                return;
+            }
+            if (req.Method == "POST")
+            {
+                string raw = Encoding.UTF8.GetString(req.Body ?? new byte[0]);
+                Match m = Regex.Match(raw, "\"state\"\\s*:\\s*\"([^\"]+)\"");
+                string state = m.Success ? m.Groups[1].Value : "";
+                if (state.Length == 0)
+                {
+                    await WriteResponse(s, 400, "Bad Request", "application/json; charset=utf-8",
+                        Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"缺少 state\"}"), CorsHeaders);
+                    return;
+                }
+                if (OAuthResults.Count > 32)
+                {
+                    int n = 0;
+                    foreach (string k in OAuthResults.Keys)
+                    {
+                        if (n++ >= 16) break;
+                        OAuthResults.TryRemove(k, out _);
+                    }
+                }
+                OAuthResults[state] = raw;
+                await WriteResponse(s, 200, "OK", "application/json; charset=utf-8",
+                    Encoding.UTF8.GetBytes("{\"ok\":true}"), CorsHeaders);
+                return;
+            }
+            string qstate = GetQuery(req.Query, "state") ?? "";
+            if (qstate.Length > 0 && OAuthResults.TryGetValue(qstate, out string stored))
+            {
+                await WriteResponse(s, 200, "OK", "application/json; charset=utf-8",
+                    Encoding.UTF8.GetBytes(stored), CorsHeaders);
+                return;
+            }
+            await WriteResponse(s, 200, "OK", "application/json; charset=utf-8",
+                Encoding.UTF8.GetBytes("{\"pending\":true}"), CorsHeaders);
         }
 
         private static string JsonEscape(string s)

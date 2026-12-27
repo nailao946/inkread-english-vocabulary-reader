@@ -107,6 +107,150 @@ function createDavServer(opts = {}) {
   };
 }
 
+/* ================= OAuth 云盘假服务（Google Drive / OneDrive Graph） ================= */
+function createOAuthServer() {
+  const gFiles = new Map();   /* id -> { id, name, body } */
+  const odFiles = new Map();  /* name -> body */
+  const log = [];
+  const tokens = { codeCalls: [], refreshCalls: [], refreshCount: 0, msRefreshCount: 0, rejectToken: '' };
+  let nextId = 100;
+  const send = (res, status, obj, ct) => {
+    const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
+    res.writeHead(status, { 'Content-Type': ct || 'application/json; charset=utf-8' });
+    res.end(body);
+  };
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks);
+      const u = new URL(req.url, 'http://x');
+      const p = u.pathname;
+      const method = req.method;
+      log.push({ method, path: p, len: raw.length, auth: req.headers.authorization || '' });
+      const auth = req.headers.authorization || '';
+      const requireAuth = (expected) => {
+        if (tokens.rejectToken && auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return false; }
+        if (auth !== 'Bearer ' + expected) { send(res, 401, { error: 'invalid_token' }); return false; }
+        return true;
+      };
+      /* -------- token 端点 -------- */
+      if (p === '/g-token' || p === '/ms-token') {
+        const form = new URLSearchParams(raw.toString('utf8'));
+        const isG = p === '/g-token';
+        if (form.get('grant_type') === 'refresh_token') {
+          if (isG) { tokens.refreshCount++; tokens.refreshCalls.push(form); send(res, 200, { access_token: 'g-tok-' + (tokens.refreshCount + 1), refresh_token: 'g-ref-' + (tokens.refreshCount + 1), expires_in: 3600, token_type: 'Bearer' }); }
+          else { tokens.msRefreshCount++; tokens.refreshCalls.push(form); send(res, 200, { access_token: 'm-tok-' + (tokens.msRefreshCount + 1), refresh_token: 'm-ref-' + (tokens.msRefreshCount + 1), expires_in: 3600, token_type: 'Bearer' }); }
+          return;
+        }
+        if (form.get('grant_type') === 'authorization_code') {
+          tokens.codeCalls.push(form);
+          if (form.get('code') === 'bad-code') { send(res, 400, { error: 'invalid_grant', error_description: '授权码无效' }); return; }
+          if (isG) send(res, 200, { access_token: 'g-tok-1', refresh_token: 'g-ref-1', expires_in: 3600, token_type: 'Bearer', scope: form.get('scope') || '' });
+          else send(res, 200, { access_token: 'm-tok-1', refresh_token: 'm-ref-1', expires_in: 3600, token_type: 'Bearer', scope: form.get('scope') || '' });
+          return;
+        }
+        send(res, 400, { error: 'unsupported_grant_type' }); return;
+      }
+      if (p === '/g-userinfo') { if (!requireAuth('g-tok-1') && !/^Bearer g-tok-/.test(auth)) return; send(res, 200, { email: 'guser@example.com', sub: 'g-1' }); return; }
+      /* -------- Google Drive -------- */
+      if (p === '/g-drive/files' && method === 'GET') {
+        if (!/^Bearer g-tok-/.test(auth)) { send(res, 401, { error: 'invalid_token' }); return; }
+        if (tokens.rejectToken && auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        send(res, 200, { files: [...gFiles.values()].map(f => ({ id: f.id, name: f.name })) }); return;
+      }
+      if (p === '/g-upload/files' && method === 'POST') {
+        if (!/^Bearer g-tok-/.test(auth) || auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        const ct = req.headers['content-type'] || '';
+        const bm = /boundary=([^;]+)/.exec(ct);
+        const boundary = bm ? bm[1] : '';
+        const rawStr = raw.toString('utf8');
+        const parts = rawStr.split('--' + boundary).slice(1, -1);
+        let name = '', body = '';
+        parts.forEach((part, idx) => {
+          const cleaned = part.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+          const sep = cleaned.indexOf('\r\n\r\n');
+          if (sep < 0) return;
+          const content = cleaned.slice(sep + 4);
+          if (idx === 0) { try { name = JSON.parse(content).name; } catch (e) {} }
+          else body = content;
+        });
+        const id = 'gid-' + (++nextId);
+        gFiles.set(name, { id, name, body });
+        send(res, 200, { id, name }); return;
+      }
+      const gPatch = /^\/g-upload\/files\/([^/]+)$/.exec(p);
+      if (gPatch && method === 'PATCH') {
+        if (!/^Bearer g-tok-/.test(auth) || auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        const id = decodeURIComponent(gPatch[1]);
+        const f = [...gFiles.values()].find(x => x.id === id);
+        if (!f) { send(res, 404, { error: 'not_found' }); return; }
+        f.body = raw.toString('utf8');
+        send(res, 200, { id, name: f.name }); return;
+      }
+      const gFile = /^\/g-drive\/files\/([^/]+)$/.exec(p);
+      if (gFile) {
+        if (!/^Bearer g-tok-/.test(auth) || auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        const id = decodeURIComponent(gFile[1]);
+        const f = [...gFiles.values()].find(x => x.id === id);
+        if (method === 'GET') {
+          if (!f) { send(res, 404, { error: 'not_found' }); return; }
+          send(res, 200, f.body); return;
+        }
+        if (method === 'DELETE') {
+          if (!f) { send(res, 404, { error: 'not_found' }); return; }
+          gFiles.delete(f.name); res.writeHead(204); res.end(); return;
+        }
+      }
+      /* -------- OneDrive Graph -------- */
+      if (p === '/ms-token') { send(res, 404, {}); return; }
+      if (p === '/graph/v1.0/me' && method === 'GET') {
+        if (!/^Bearer m-tok-/.test(auth) || auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        send(res, 200, { id: 'ms-1', userPrincipalName: 'ms@example.com', displayName: 'MS User' }); return;
+      }
+      const od = /^\/graph\/v1\.0\/me\/drive\/special\/approot:\/(.+?)(?::\/content)?$/.exec(p);
+      if (od) {
+        if (!/^Bearer m-tok-/.test(auth) || auth === 'Bearer ' + tokens.rejectToken) { send(res, 401, { error: 'invalid_token' }); return; }
+        const name = decodeURIComponent(od[1]);
+        const isContent = p.endsWith(':/content');
+        if (isContent && method === 'PUT') {
+          odFiles.set(name, raw.toString('utf8'));
+          send(res, 201, { id: 'od-' + name, name }); return;
+        }
+        if (isContent && method === 'GET') {
+          if (!odFiles.has(name)) { send(res, 404, { error: 'itemNotFound' }); return; }
+          send(res, 200, odFiles.get(name)); return;
+        }
+        if (!isContent && method === 'DELETE') {
+          if (!odFiles.has(name)) { send(res, 404, { error: 'itemNotFound' }); return; }
+          odFiles.delete(name); res.writeHead(204); res.end(); return;
+        }
+      }
+      send(res, 404, { error: 'not_found', path: p });
+    });
+  });
+  return {
+    server, gFiles, odFiles, log, tokens,
+    async start() { await new Promise(r => server.listen(0, '127.0.0.1', r)); this.base = `http://127.0.0.1:${server.address().port}`; return this; },
+    rewrite(u) {
+      const s = String(u);
+      const rules = [
+        ['https://oauth2.googleapis.com/token', '/g-token'],
+        ['https://www.googleapis.com/oauth2/v3/userinfo', '/g-userinfo'],
+        ['https://www.googleapis.com/drive/v3/files', '/g-drive/files'],
+        ['https://www.googleapis.com/upload/drive/v3/files', '/g-upload/files'],
+        ['https://login.microsoftonline.com/common/oauth2/v2.0/token', '/ms-token'],
+        ['https://graph.microsoft.com/v1.0/', '/graph/v1.0/']
+      ];
+      for (const [from, to] of rules) {
+        if (s === from || s.startsWith(from + '?') || s.startsWith(from + '/') || (from.endsWith('/') && s.startsWith(from))) return this.base + to + s.slice(from.length);
+      }
+      return s;
+    },
+    close() { try { server.close(); } catch (e) {} }
+  };
+}
+
 /* ================= 设备模拟（vm 上下文） ================= */
 function defaultSettings(name, extra = {}) {
   return Object.assign({
@@ -119,7 +263,7 @@ function defaultSettings(name, extra = {}) {
   }, clone(extra || {}));
 }
 
-function createDevice(name, settings) {
+function createDevice(name, settings, extra) {
   const lsStore = new Map();
   const disk = new Map();
   const vocabMap = new Map();
@@ -144,7 +288,8 @@ function createDevice(name, settings) {
     setInterval: (fn, ms) => { const t = setInterval(fn, ms); timers.add(t); return t; },
     clearInterval: t => { timers.delete(t); clearInterval(t); },
     Date, Math, JSON, Promise, Map, Set, WeakMap, RegExp, Error, TypeError, Object, Array, Number, String, Boolean,
-    encodeURIComponent, decodeURIComponent, TextEncoder, AbortController,
+    encodeURIComponent, decodeURIComponent, TextEncoder, TextDecoder, URL, URLSearchParams, AbortController,
+    crypto: globalThis.crypto, queueMicrotask,
     btoa: s => Buffer.from(String(s), 'binary').toString('base64'),
     atob: s => Buffer.from(String(s), 'base64').toString('binary'),
     fetch: (url, init) => globalThis.fetch(url, init),
@@ -153,6 +298,7 @@ function createDevice(name, settings) {
     addEventListener: () => {},
     __IR_CLOUD_DIRECT__: true
   };
+  Object.assign(sandbox, extra || {});
   sandbox.window = sandbox;
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
@@ -272,7 +418,7 @@ const BASE = `${dav.base}/`;
 const PA = '/dav/InkLadder';
 
 const devices = [];
-const newDevice = (name, settings) => { const d = createDevice(name, settings); devices.push(d); return d; };
+const newDevice = (name, settings, extra) => { const d = createDevice(name, settings, extra); devices.push(d); return d; };
 
 try {
   /* ---- 0. 测试连接：错密码 401；正确密码会建目录 → 写探针 → 删探针 ---- */
@@ -598,12 +744,144 @@ try {
         r = await fetch(proxyBase + '/__proxy', { method: 'OPTIONS' });
         const allow = r.headers.get('access-control-allow-methods') || '';
         check('代理 OPTIONS 声明 WebDAV 方法', r.status === 204 && /MKCOL/.test(allow) && /PUT/.test(allow) && /DELETE/.test(allow), allow);
+
+        /* /__oauth：OAuth 网页登录回调暂存（POST 存 → GET 取；无结果时 pending） */
+        let ro = await fetch(proxyBase + '/__oauth?state=st-unknown');
+        let jo = await ro.json();
+        check('本地服务 /__oauth 未收到回调时返回 pending', ro.status === 200 && jo.pending === true && jo.state === 'st-unknown', JSON.stringify(jo));
+        ro = await fetch(proxyBase + '/__oauth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: 'st-test', code: 'code-123', error: '' }) });
+        check('/__oauth POST 暂存授权回调成功', ro.status === 200 && (await ro.json()).ok === true, 'status=' + ro.status);
+        ro = await fetch(proxyBase + '/__oauth?state=st-test');
+        jo = await ro.json();
+        check('/__oauth GET 按 state 取回授权码', ro.status === 200 && jo.state === 'st-test' && jo.code === 'code-123' && !jo.pending, JSON.stringify(jo));
+        ro = await fetch(proxyBase + '/__oauth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'no-state' }) });
+        jo = await ro.json();
+        check('/__oauth POST 缺少 state 时返回 400', ro.status === 400 && jo.ok === false, JSON.stringify(jo));
+        ro = await fetch(proxyBase + '/__oauth', { method: 'OPTIONS' });
+        check('/__oauth OPTIONS 预检返回 204', ro.status === 204, 'status=' + ro.status);
+        const cb = await fetch(proxyBase + '/oauth-callback.html');
+        const cbTxt = await cb.text();
+        check('oauth-callback.html 静态回调页可访问且引用 __oauth', cb.status === 200 && cbTxt.includes('__oauth'), 'status=' + cb.status);
       } catch (e) {
         check('代理 WebDAV 测试异常', false, e && e.stack || e);
       } finally {
         try { py.kill(); } catch (e) {}
       }
     }
+  }
+
+  /* ---- 9. OAuth 云盘：Google Drive（appDataFolder）与 OneDrive（Graph approot） ---- */
+  const oauth = createOAuthServer();
+  await oauth.start();
+  const ofetch = (u, init) => globalThis.fetch(oauth.rewrite(u), init);
+  const oauthEnv = () => ({
+    location: { protocol: 'http:', origin: 'http://127.0.0.1:17890', pathname: '/index.html' },
+    fetch: ofetch
+  });
+  try {
+    const G = newDevice('G', defaultSettings('G'), oauthEnv());
+    await G.init();
+
+    /* 9a. 未填 Client ID → 明确提示；填了才生成授权链接 */
+    G.IR.cloud.saveCfg({ provider: 'gdrive' }, { noAuto: true, noUi: true });
+    let oe = await rejectOf(G.IR.cloud.startOAuth('gdrive'));
+    check('Google Drive 未填 Client ID：拒绝发起授权并提示 CFG', !!(oe && oe.code === 'CFG'), oe && (oe.code + ' ' + oe.message));
+    G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
+    const gStart = await G.IR.cloud.startOAuth('gdrive');
+    const gAuth = new URL(gStart.url);
+    check('Google 授权 URL：accounts.google.com + PKCE S256 + drive.appdata + 本地回调', gStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gAuth.searchParams.get('client_id') === 'gid-test.apps.googleusercontent.com' && gAuth.searchParams.get('response_type') === 'code' && gAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gAuth.searchParams.get('scope') || '').includes('drive.appdata') && gAuth.searchParams.get('code_challenge_method') === 'S256' && (gAuth.searchParams.get('code_challenge') || '').length > 20 && gAuth.searchParams.get('state') === gStart.state && gAuth.searchParams.get('access_type') === 'offline', gStart.url.slice(0, 180));
+    check('发起授权时把 state / verifier 暂存本机（pending）', (() => { try { const p = JSON.parse(G.lsStore.get('ir.cloud.oauth.pending') || '{}'); return p.state === gStart.state && !!p.verifier && p.provider === 'gdrive'; } catch (e) { return false; } })() === true);
+
+    /* 9b. 授权码换 token + 读取账号信息 + 绑定 */
+    const gTok = await G.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { code: 'code-g-ok', state: gStart.state } });
+    const gCodeCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
+    check('Google 授权码换 token：携带 code_verifier / client_id / client_secret / redirect_uri', !!(gCodeCall && gCodeCall.get('grant_type') === 'authorization_code' && gCodeCall.get('code') === 'code-g-ok' && (gCodeCall.get('code_verifier') || '').length > 20 && gCodeCall.get('client_id') === 'gid-test.apps.googleusercontent.com' && gCodeCall.get('client_secret') === 'gsec-test' && gCodeCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html'), gCodeCall ? gCodeCall.toString().slice(0, 160) : 'no call');
+    check('Google 绑定成功：token 落地、账号邮箱识别、provider=gdrive、已配置', gTok.accessToken === 'g-tok-1' && gTok.refreshToken === 'g-ref-1' && gTok.email === 'guser@example.com' && G.IR.cloud._loadCfg().provider === 'gdrive' && G.IR.cloud._configured() === true, JSON.stringify({ email: gTok.email, ex: gTok.expiresAt > Date.now() }));
+    check('绑定后清掉 pending、不再回退 WebDAV 字段校验', !G.lsStore.get('ir.cloud.oauth.pending') && (() => { try { G.IR.cloud._validateCfg(); return true; } catch (e) { return false; } })() === true);
+
+    /* 9c. 测试连接：Google Drive appDataFolder 写探针 → 删探针 */
+    const gTest = await G.IR.cloud.testConnection();
+    check('Google Drive 测试连接：列表 + 上传探针 + 删除探针', !!(gTest && gTest.ok) && oauth.log.some(e => e.method === 'GET' && e.path === '/g-drive/files') && oauth.log.some(e => e.method === 'POST' && e.path === '/g-upload/files') && oauth.log.some(e => e.method === 'DELETE' && e.path.startsWith('/g-drive/files/')) && oauth.gFiles.size === 0, JSON.stringify(gTest));
+    check('Google Drive 列表请求使用 spaces=appDataFolder', oauth.log.some(e => e.path === '/g-drive/files') && G.IR.cloud._gdFiles && G.IR.cloud._gdFiles.size === 0);
+
+    /* 9d. Google Drive 首次同步：设置/词库/书/进度全上传（multipart 创建到 appDataFolder） */
+    await G.addWord('harbor', 'n. 港口', 'learning');
+    await G.addBook(sampleBook('g-bk1', 'Google Homeland', { progress: { block: 2, offset: 1 }, readSeconds: 240 }));
+    const gSync1 = await G.sync();
+    const gNames = [...oauth.gFiles.keys()].sort();
+    check('Google Drive 首次同步成功：上传设置/词库/书/进度', !!(gSync1 && gSync1.ok) && gSync1.summary.pushed.books === 1 && gSync1.summary.pushed.meta === 1 && gSync1.summary.pushed.settings >= 1 && gSync1.summary.pushed.vocab >= 1, JSON.stringify(gSync1 && gSync1.summary));
+    check('Google Drive 云端文件齐全（7 个扁平文件）', gNames.includes('manifest.json') && gNames.includes('settings.json') && gNames.includes('vocab.json') && gNames.includes('book-g-bk1.json') && gNames.includes('meta-g-bk1.json') && gNames.every(n => !n.includes('/')), gNames.join(','));
+    const gManifest = JSON.parse(oauth.gFiles.get('manifest.json').body);
+    const gBookRemote = JSON.parse(oauth.gFiles.get('book-g-bk1.json').body);
+    check('Google Drive 书正文含图片、进度独立 meta、manifest 记录哈希', gManifest.app === 'inkladder-cloud' && !!(gManifest.books && gManifest.books['g-bk1']) && gBookRemote.kind === 'book-content' && gBookRemote.content.blocks.some(b => b.type === 'image' && String(b.src).startsWith('data:image/png')) && JSON.parse(oauth.gFiles.get('meta-g-bk1.json').body).meta.progress.block === 2, JSON.stringify(gManifest.books));
+
+    /* 9e. Google Drive 第二台设备：只带同一 token / client ID，拉取全部数据 */
+    const G2 = newDevice('G2', defaultSettings('G2'), oauthEnv());
+    await G2.init();
+    G2.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
+    const g2o = G2.IR.cloud._loadOAuth(); g2o.gdrive = { accessToken: 'g-tok-1', refreshToken: 'g-ref-1', expiresAt: Date.now() + 3600e3, email: 'guser@example.com', account: 'g-1', clientId: 'gid-test.apps.googleusercontent.com', clientSecret: 'gsec-test' }; G2.IR.cloud._saveOAuth(g2o);
+    G2.IR.cloud.state = null; G2.IR.cloud._gdFiles = null;
+    const gSync2 = await G2.sync();
+    const g2Book = await G2.IR.bookStore.get('g-bk1');
+    check('Google Drive 第二台设备拉取：书（含图片）/进度/词库/设置', !!(gSync2 && gSync2.ok) && gSync2.summary.pulled.books === 1 && gSync2.summary.pulled.meta === 1 && gSync2.summary.pulled.vocab >= 1 && !!(g2Book && g2Book.blocks.some(b => b.type === 'image') && g2Book.progress.block === 2) && G2.vocabMap.has('harbor') && G2.IR.settings.data.theme === defaultSettings('G2').theme, JSON.stringify(gSync2 && gSync2.summary));
+
+    /* 9f. Google Drive 进度更新只传 meta；401 自动刷新 token 重试 */
+    await G.updateBook('g-bk1', { progress: { block: 7, offset: 0 } });
+    const gSync3 = await G.sync();
+    check('Google Drive 进度更新只上传 meta 小文件，不重传整本书', !!(gSync3 && gSync3.ok) && gSync3.summary.pushed.meta === 1 && gSync3.summary.pushed.books === 0, JSON.stringify(gSync3 && gSync3.summary));
+    oauth.tokens.rejectToken = 'g-tok-1';
+    const gAfter401 = await G.IR.cloud._dav('GET', 'manifest.json');
+    check('Google Drive 遇 401 自动用 refresh_token 换新 token 并重试成功', gAfter401.status === 200 && oauth.tokens.refreshCount >= 1 && G.IR.cloud._loadOAuth().gdrive.accessToken === 'g-tok-2' && oauth.tokens.refreshCalls.some(f => f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'g-ref-1' && f.get('client_id') === 'gid-test.apps.googleusercontent.com' && f.get('client_secret') === 'gsec-test'), 'status=' + gAfter401.status + ' refresh=' + oauth.tokens.refreshCount + ' tok=' + G.IR.cloud._loadOAuth().gdrive.accessToken);
+    oauth.tokens.rejectToken = '';
+    G.IR.cloud._saveOAuth((() => { const o = G.IR.cloud._loadOAuth(); o.gdrive.accessToken = 'g-tok-1'; return o; })());
+
+    /* 9g. 导出/导入云同步配置 + 断开绑定 */
+    const gExported = G.IR.cloud.exportData();
+    check('云同步配置可导出（含 cfg 与 OAuth token，供全量备份使用）', gExported && gExported.cfg && gExported.cfg.provider === 'gdrive' && gExported.oauth && gExported.oauth.gdrive && !!gExported.oauth.gdrive.accessToken && !!gExported.oauth.gdrive.refreshToken, JSON.stringify({ provider: gExported && gExported.cfg && gExported.cfg.provider, hasTok: !!(gExported && gExported.oauth && gExported.oauth.gdrive && gExported.oauth.gdrive.accessToken) }));
+    /* 断开绑定 → 未配置；再用导出数据导入 → 完整复原（全量备份恢复路径） */
+    G.IR.cloud.disconnectOAuth('gdrive');
+    check('断开 Google Drive 绑定：token 删除、变为未配置', G.IR.cloud._configured() === false && !G.IR.cloud._loadOAuth().gdrive && G.lsStore.get('ir.cloud.oauth.v1').indexOf('g-tok') < 0);
+    G.IR.cloud.importData(gExported);
+    check('导入云同步配置完整复原（断开后再导入即可恢复已配置，无需重新登录）', G.IR.cloud._configured() === true && !!G.IR.cloud._loadOAuth().gdrive && !!G.IR.cloud._loadOAuth().gdrive.refreshToken && G.IR.cloud._loadCfg().provider === 'gdrive', JSON.stringify({ now: G.IR.cloud._configured() }));
+    G.dispose(); G2.dispose();
+
+    /* 9h. OneDrive：授权 URL / token / Graph approot 写入 / 读取 / 刷新 */
+    const O = newDevice('O', defaultSettings('O'), oauthEnv());
+    await O.init();
+    O.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: 'mid-test-azure-app' } }, { noAuto: true, noUi: true });
+    const oStart = await O.IR.cloud.startOAuth('onedrive');
+    const oAuth = new URL(oStart.url);
+    check('OneDrive 授权 URL：Microsoft 登录 + PKCE S256 + Files.ReadWrite.AppFolder + offline_access', oStart.url.startsWith('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?') && oAuth.searchParams.get('client_id') === 'mid-test-azure-app' && oAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (oAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oAuth.searchParams.get('scope') || '').includes('offline_access') && oAuth.searchParams.get('code_challenge_method') === 'S256' && oAuth.searchParams.get('response_type') === 'code', oStart.url.slice(0, 180));
+    const oTok = await O.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-ok', state: oStart.state } });
+    check('OneDrive 绑定成功：token 落地、账号显示、provider=onedrive', oTok.accessToken === 'm-tok-1' && oTok.refreshToken === 'm-ref-1' && oTok.email === 'ms@example.com' && O.IR.cloud._loadCfg().provider === 'onedrive' && O.IR.cloud._configured() === true, JSON.stringify({ email: oTok.email }));
+    const oTest = await O.IR.cloud.testConnection();
+    check('OneDrive 测试连接：Graph approot 上传探针并删除', !!(oTest && oTest.ok) && oauth.log.some(e => e.method === 'PUT' && /^\/graph\/v1\.0\/me\/drive\/special\/approot:\//.test(e.path) && /:\/content$/.test(e.path)) && oauth.log.some(e => e.method === 'DELETE' && /^\/graph\/v1\.0\/me\/drive\/special\/approot:\//.test(e.path)) && oauth.odFiles.size === 0, JSON.stringify(oTest));
+    await O.addWord('voyage', 'n. 航行', 'learning');
+    await O.addBook(sampleBook('od-bk1', 'OneDrive Homeland'));
+    const oSync1 = await O.sync();
+    const oNames = [...oauth.odFiles.keys()].sort();
+    check('OneDrive 首次同步成功：应用专属目录内文件齐全', !!(oSync1 && oSync1.ok) && oSync1.summary.pushed.books === 1 && oSync1.summary.pushed.meta === 1 && oNames.includes('manifest.json') && oNames.includes('settings.json') && oNames.includes('vocab.json') && oNames.includes('book-od-bk1.json') && oNames.includes('meta-od-bk1.json'), oNames.join(','));
+    /* 过期自动刷新 token */
+    const oo = O.IR.cloud._loadOAuth(); oo.onedrive.expiresAt = Date.now() - 1000; O.IR.cloud._saveOAuth(oo);
+    const oAfterRefresh = await O.IR.cloud._dav('GET', 'manifest.json');
+    check('OneDrive access_token 过期自动刷新并继续请求', oAfterRefresh.status === 200 && oauth.tokens.msRefreshCount >= 1 && O.IR.cloud._loadOAuth().onedrive.accessToken === 'm-tok-2', 'status=' + oAfterRefresh.status + ' count=' + oauth.tokens.msRefreshCount + ' tok=' + O.IR.cloud._loadOAuth().onedrive.accessToken);
+    O.dispose();
+
+    /* 9i. OAuth 错误路径：授权回调 error / token 端点拒绝 */
+    const E = newDevice('E', defaultSettings('E'), oauthEnv());
+    await E.init();
+    E.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
+    const eStart = await E.IR.cloud.startOAuth('gdrive');
+    let eErr = await rejectOf(E.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { error: 'access_denied', error_description: '用户取消', state: eStart.state } }));
+    check('OAuth 回调返回 error：给出明确失败原因，不写入 token', !!(eErr && eErr.code === 'OAUTH' && eErr.message.includes('用户取消')) && !E.IR.cloud._loadOAuth().gdrive, eErr && (eErr.code + ' ' + eErr.message));
+    const eStart2 = await E.IR.cloud.startOAuth('gdrive');
+    let eErr2 = await rejectOf(E.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { code: 'bad-code', state: eStart2.state } }));
+    check('OAuth token 端点拒绝（invalid_grant）：返回授权失败且不写入 token', !!(eErr2 && eErr2.code === 'OAUTH') && !E.IR.cloud._loadOAuth().gdrive, eErr2 && (eErr2.code + ' ' + eErr2.message));
+    E.dispose();
+  } catch (e) {
+    check('OAuth 云盘测试异常', false, e && e.stack || e);
+  } finally {
+    oauth.close();
   }
 } catch (e) {
   check('测试脚本异常', false, e && e.stack || e);

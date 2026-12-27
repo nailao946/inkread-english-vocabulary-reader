@@ -2,7 +2,7 @@
 window.IR = window.IR || {};
 
 /* ---------- 应用信息 ---------- */
-IR.APP_VERSION = '0.7.0';
+IR.APP_VERSION = '0.8.0';
 IR.GITHUB_REPO = 'https://github.com/nailao946/inkread-english-vocabulary-reader';
 
 /* ---------- DOM 快捷方式 ---------- */

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云盘登录回调 · 墨阶 InkLadder</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: #f4efe5; color: #2b2620; }
+    @media (prefers-color-scheme: dark) { body { background: #1c1a17; color: #ece4d6; } .box { background: #26231f; border-color: #3a352e; } }
+    .box { max-width: 440px; margin: 24px; padding: 26px 28px; border-radius: 14px; background: #fffdf8;
+      border: 1px solid #e5dccd; box-shadow: 0 10px 30px rgba(0,0,0,.08); line-height: 1.7; }
+    .mark { display: inline-flex; width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 10px;
+      background: #c8892b; color: #fff; font-weight: 700; font-size: 1.1rem; margin-bottom: 8px; }
+    h1 { font-size: 1.08rem; margin: 0 0 6px; }
+    p { font-size: .88rem; margin: .35rem 0; opacity: .82; }
+    .state { margin-top: 12px; font-size: .84rem; font-weight: 600; }
+    .ok { color: #2e8b57; } .err { color: #c0392b; }
+    code { font-size: .82rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="mark">墨</div>
+    <h1>云盘登录回调</h1>
+    <p>正在把授权结果交回墨阶客户端…</p>
+    <div class="state" id="state">处理中…</div>
+    <p id="detail"></p>
+  </div>
+  <script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var payload = {
+      state: q.get('state') || '',
+      code: q.get('code') || '',
+      error: q.get('error') || '',
+      error_description: q.get('error_description') || ''
+    };
+    var st = document.getElementById('state');
+    var detail = document.getElementById('detail');
+    function show(ok, title, sub) {
+      st.textContent = title;
+      st.className = 'state ' + (ok ? 'ok' : 'err');
+      detail.textContent = sub || '';
+    }
+    if (payload.error) {
+      show(false, '授权未完成：' + (payload.error_description || payload.error), '可以关闭本页，回到墨阶客户端重试。');
+    } else if (!payload.code || !payload.state) {
+      show(false, '回调缺少必要参数', '请回到墨阶客户端重新点击「网页登录并绑定」。');
+    } else {
+      fetch('__oauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store'
+      }).then(function (r) {
+        if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : '?'));
+        return r.json();
+      }).then(function () {
+        show(true, '授权成功，已交回墨阶客户端 ✓', '可以关闭本页（窗口会在几秒后自动关闭），回到客户端即可看到「已绑定」。');
+        setTimeout(function () { try { window.close(); } catch (e) {} }, 1800);
+      }).catch(function (e) {
+        show(false, '无法把授权结果交回客户端', (e && e.message ? e.message : String(e)) + '。请确认墨阶客户端正在运行，再重新点击「网页登录并绑定」。');
+      });
+    }
+  })();
+  </script>
+</body>
+</html>

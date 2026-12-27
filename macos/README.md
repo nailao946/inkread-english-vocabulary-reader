@@ -8,7 +8,8 @@
 |---|---|
 | 前端资源 | `build.sh` 用 `rsync` 把仓库 `web/` 同步到 `InkLadder.app/Contents/Resources/web`（排除 `tests/`、`tools/`、`start-server.bat`），运行时由内置 `LocalServer` 从 `127.0.0.1:17890`（占用顺延）提供 |
 | 翻译 / AI 转发 | `/__proxy?url=`（仅 http/https、不限制域名、`x-ink-proxy` 映射为 `URLSessionConfiguration.connectionProxyDictionary`，支持 HTTP/HTTPS/SOCKS 代理、自动跟随重定向、跟随系统代理；剑桥词典小窗改写与去广告，语义与 `wpf/LocalServer.cs` 一致） |
-| 磁盘存档 | `/__store/{ping,read,write,delete,list,open}`，默认 `~/Documents/InkLadder`（首次启动自动迁移旧 `~/Documents/InkRead`；可在设置里改路径，「打开文件夹」→ Finder） |
+| 磁盘存档 | `/__store/{ping,read,write,delete,list,open}`，默认 `~/Documents/InkLadder`（首次启动自动迁移旧 `~/Documents/InkRead`；可在「设置 → 云同步与备份 → 存档目录」改路径，「打开文件夹」→ Finder） |
+| 云同步 OAuth 回调 | `/__oauth`（POST 暂存 `{state,code,error}`，GET `?state=` 取回或返回 pending），供 Google Drive / OneDrive 网页登录后 `oauth-callback.html` 回传并自动绑定客户端 |
 | 系统朗读 / 点词发音 | `NativeBridge` 用 `AVSpeechSynthesizer` + `AVSpeechSynthesisVoice.speechVoices()`；文档开始注入 `window.__inkNativeVoices`，`web/js/native-shell.js` 把 `window.speechSynthesis` 垫到原生 TTS（含原生 pause/resume） |
 | 导出 JSON / Excel | `IR.shell.saveBytes → {op:'saveFile'}` → 写 `~/Downloads`（重名自动加 ` (1)`），回执 `window.__inkNativeSaveDone`，Toast 显示实际路径；`<a download>` / blob 兜底走 `WKDownloadDelegate` 也存 `~/Downloads` |
 | 导入文件 | `WKUIDelegate.runOpenPanelWith` → `NSOpenPanel`（支持多选） |

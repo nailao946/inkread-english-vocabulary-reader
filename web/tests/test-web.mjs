@@ -275,11 +275,12 @@ try {
   check('排序行含上移/下移按钮', (orderHtml.match(/data-order-up/g) || []).length === 10 && (orderHtml.match(/data-order-down/g) || []).length === 10);
   check('分组标题显示已配置计数', src.indexOf('api-group-count') >= 0);
 
-  /* 三端共享词库：一个位置（<存档目录>/vocab.json），桌面版 / 网页版 / 浏览器扩展共用 */
-  check('存档区有「并入磁盘词库」入口（三端同步）', src.indexOf('data-store-merge') >= 0);
+  /* 云同步与备份（v0.8.0）：只有一个大类、只留导入/导出两个备份按钮、存档目录折叠默认收起并自动保存 */
+  check('设置页合并为「云同步与备份」单一分区（无旧 data 分区）', src.indexOf('data-sec="storage"') >= 0 && src.indexOf('class="panel settings-section" data-sec="data"') < 0 && /云同步与备份/.test(src));
   const setSrc = readFileSync(path.join(ROOT, 'js', 'settings.js'), 'utf8');
-  check('存档说明写明三端共用一个 vocab.json', /三端共用一个 vocab\.json/.test(setSrc));
-  check('「并入磁盘词库」绑定了 mergeVocab 与结果提示', /data-store-merge.*mergeVocab/s.test(setSrc) || /mergeVocab\(\)[\s\S]{0,400}storeStatus/.test(setSrc));
+  check('全量备份只保留「导出备份 / 导入备份」两个按钮', /data-act="export"/.test(setSrc) && /data-act="import-bk"/.test(setSrc) && !/data-store-(save|open|now|merge|restore)|data-act="export-config"/.test(setSrc));
+  check('存档目录折叠默认收起（details 无 open），包含目录输入与状态说明', /<details class="store-details" data-store-details>\s*<summary>/.test(setSrc) && /data-store-dir/.test(setSrc) && /data-store-status/.test(setSrc));
+  check('存档目录输入 change/失焦自动保存（不再单独设保存按钮）', /storeDirEl\.addEventListener\('change'[\s\S]{0,160}s\.storageDir\s*=/.test(setSrc));
   const fsSrc = readFileSync(path.join(ROOT, 'js', 'filestore.js'), 'utf8');
   check('filestore 暴露 mergeVocab（按 updatedAt 双向合并）', /async mergeVocab\s*\(\)/.test(fsSrc) && /updatedAt/.test(fsSrc));
   check('filestore.restore 改为「每次都双向合并」而非「本地为空才还原」',

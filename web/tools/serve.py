@@ -237,6 +237,10 @@ def system_proxy():
 
 
 class Handler(SimpleHTTPRequestHandler):
+    # OAuth 网页登录回调暂存：外部浏览器 oauth-callback.html POST code，客户端轮询 GET 取回
+    oauth_results = {}
+    oauth_lock = threading.Lock()
+
     def __init__(self, *args, **kwargs):
         kwargs['directory'] = ROOT
         SimpleHTTPRequestHandler.__init__(self, *args, **kwargs)
@@ -251,7 +255,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_OPTIONS(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == '/__proxy' or parsed.path.startswith('/__store'):
+        if parsed.path == '/__proxy' or parsed.path.startswith('/__store') or parsed.path == '/__oauth':
             self.send_response(204)
             for k, v in CORS_HEADERS.items():
                 self.send_header(k, v)
@@ -265,6 +269,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._proxy()
         if path.startswith('/__store'):
             return self._store()
+        if path == '/__oauth':
+            return self._oauth()
         SimpleHTTPRequestHandler.do_GET(self)
 
     def do_POST(self):
@@ -273,6 +279,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._proxy()
         if path.startswith('/__store'):
             return self._store()
+        if path == '/__oauth':
+            return self._oauth()
         self.send_error(405)
 
     def do_PUT(self):
@@ -304,6 +312,39 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/__proxy':
             return self._proxy()
         SimpleHTTPRequestHandler.do_HEAD(self)
+
+    # ---------- OAuth 网页登录回调暂存（/__oauth） ----------
+    def _oauth(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if self.command == 'POST':
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                length = 0
+            raw = self.rfile.read(length) if length > 0 else b'{}'
+            try:
+                obj = json.loads(raw.decode('utf-8', 'replace'))
+            except Exception:
+                return self._json(400, {'ok': False, 'error': '回调数据格式错误'})
+            if not isinstance(obj, dict):
+                return self._json(400, {'ok': False, 'error': '回调数据格式错误'})
+            state = str(obj.get('state') or '').strip()
+            if not state:
+                return self._json(400, {'ok': False, 'error': '缺少 state'})
+            obj['state'] = state
+            with Handler.oauth_lock:
+                Handler.oauth_results[state] = obj
+                if len(Handler.oauth_results) > 32:
+                    for k in list(Handler.oauth_results.keys())[:16]:
+                        Handler.oauth_results.pop(k, None)
+            return self._json(200, {'ok': True})
+        qs = urllib.parse.parse_qs(parsed.query)
+        state = (qs.get('state') or [''])[0].strip()
+        with Handler.oauth_lock:
+            result = Handler.oauth_results.get(state) if state else None
+        if result:
+            return self._json(200, result)
+        return self._json(200, {'pending': True, 'state': state})
 
     # ---------- 文件存档（/__store/*） ----------
     def _store(self):

@@ -392,40 +392,56 @@ IR.vocab = {
   }
 };
 
-/* ---------- 全量备份（词库 + 设置 + 翻译接口配置） ---------- */
-IR.exportBackup = () => {
+/* ---------- 全量备份（整个软件：书籍含图片/进度/分组/统计 + 词库 + 设置 + API Key + AI + 云同步配置） ---------- */
+IR.exportBackup = async () => {
+  let books = [];
+  try { books = await IR.bookStore.getAll(); } catch (e) { books = []; }
+  let tombs = [];
+  try {
+    if (IR.filestore && typeof IR.filestore.read === 'function') {
+      const txt = await IR.filestore.read('vocab-tombstones.json');
+      if (txt) tombs = JSON.parse(txt) || [];
+    }
+  } catch (e) { tombs = []; }
+  let cloud = null;
+  try { if (IR.cloud && typeof IR.cloud.exportData === 'function') cloud = IR.cloud.exportData(); } catch (e) { cloud = null; }
+  const vocab = Array.isArray(IR.vocab.cache) ? IR.vocab.cache : [];
+  /* 深拷贝快照：否则导出对象与运行中的 settings / 词库共用引用，之后任何修改都会污染已导出的备份 */
+  const snap = x => { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } };
   const data = {
-    app: 'inkread', version: 2, kind: 'full', exportedAt: new Date().toISOString(),
-    settings: IR.settings.data, vocab: IR.vocab.cache
+    app: 'inkread', version: 3, kind: 'full', exportedAt: new Date().toISOString(),
+    settings: snap(IR.settings.data), vocab: snap(vocab), vocabTombstones: snap(tombs), books: snap(books || []), cloud: cloud
   };
-  IR.downloadJson(data, 'inkladder-backup-' + IR.fmtDate(Date.now()) + '.json');
-  IR.toast('备份已导出（含设置与接口配置）', 'ok');
+  IR.downloadJson(data, 'inkladder-backup-' + IR.fmtDate(Date.now()) + '.json', { compact: true });
+  IR.toast(`全量备份已导出：${(books || []).length} 本书 · ${vocab.length} 个词 · 全部设置与配置`, 'ok');
+  return data;
 };
 
 /* ---------- 仅配置（设置 + 翻译接口 Key）：换端只需替换这个文件 ---------- */
 IR.exportConfig = () => {
   const data = {
     app: 'inkread', version: 2, kind: 'config', exportedAt: new Date().toISOString(),
-    settings: IR.settings.data
+    settings: JSON.parse(JSON.stringify(IR.settings.data))
   };
   IR.downloadJson(data, 'inkladder-config-' + IR.fmtDate(Date.now()) + '.json');
   IR.toast('配置已导出（含 API Key 与所有设置）', 'ok');
 };
 
-IR.downloadJson = (obj, filename) => {
-  const text = JSON.stringify(obj, null, 1);
+IR.downloadJson = (obj, filename, opts) => {
+  const text = opts && opts.compact ? JSON.stringify(obj) : JSON.stringify(obj, null, 1);
   /* 原生壳（Android / macOS）：交给宿主写到系统下载目录，不走 <a download> */
   if (IR.shell && IR.shell.canSave) {
-    IR.shell.saveText(filename, 'application/json', text).then(r => {
+    return IR.shell.saveText(filename, 'application/json', text).then(r => {
       if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); }
       else IR.toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
+      return r;
     });
-    return;
   }
   const blob = new Blob([text], { type: 'application/json' });
   const a = IR.el('a', { href: URL.createObjectURL(blob), download: filename });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return true;
 };
 
 /* 把恢复出来的 settings 合并进当前设置（逐家深合并 API 配置） */
@@ -494,27 +510,119 @@ IR.exportVocabExcel = () => {
   IR.toast('已导出 ' + IR.vocab.cache.length + ' 个单词', 'ok');
 };
 
+/* 导入备份：
+   · v3 全量备份：书籍（含图片/进度/分组/统计）、词库、设置、云同步配置全部覆盖恢复，并重建本机磁盘存档
+   · v2 / 旧版备份（只有词库+设置）：继续兼容，只恢复词库与设置
+   · kind:'config'：只恢复设置 */
 IR.importBackup = file => new Promise((resolve, reject) => {
   const fr = new FileReader();
   fr.onload = async () => {
+    let restoring = false;
     try {
       const data = JSON.parse(fr.result);
-      if (data.app !== 'inkread') throw new Error('不是墨阶的备份文件');
-      if (Array.isArray(data.vocab)) {
+      if (!data || data.app !== 'inkread') throw new Error('不是墨阶的备份文件');
+      const hasBooks = Array.isArray(data.books);
+      const hasVocab = Array.isArray(data.vocab);
+      const hasSettings = !!data.settings;
+      if (!hasBooks && !hasVocab && !hasSettings) throw new Error('备份文件里没有可恢复的数据');
+
+      if (hasBooks) {
+        const nBooks = data.books.length, nVocab = hasVocab ? data.vocab.length : 0;
+        if (typeof confirm === 'function' && !confirm(`导入全量备份会覆盖本机当前的书籍、词库、设置与云同步配置，并完整恢复为备份时的状态（${nBooks} 本书 · ${nVocab} 个词）。继续？`)) { resolve(false); return; }
+      }
+
+      restoring = true;
+      if (IR.filestore) IR.filestore._restoring = true;
+      if (IR.cloud) IR.cloud._applying = true;
+
+      /* 1) 书籍：整库覆盖（先清磁盘旧书文件，避免重启后旧书又冒出来） */
+      if (hasBooks) {
+        try {
+          if (IR.filestore && typeof IR.filestore.list === 'function') {
+            const files = await IR.filestore.list('books');
+            for (const f of files) {
+              if (!/\.json$/i.test(f)) continue;
+              try { await IR.filestore.removeFile('books/' + f); } catch (e) { /* 忽略单个旧文件 */ }
+            }
+          }
+        } catch (e) { /* 忽略存档目录清理失败 */ }
+        await IR.bookStore.clear();
+        for (const bk of data.books) {
+          if (bk && bk.id) await IR.bookStore.put(bk);
+        }
+      }
+
+      /* 2) 词库：整库覆盖 */
+      if (hasVocab) {
         await IR.vocabStore.clear();
-        await IR.vocabStore.bulkPut(data.vocab);
-        await IR.vocab.reload();
+        if (data.vocab.length) await IR.vocabStore.bulkPut(data.vocab);
+        if (IR.vocab && typeof IR.vocab.reload === 'function') await IR.vocab.reload();
       }
-      const n = Array.isArray(data.vocab) ? data.vocab.length : 0;
-      if (data.settings) {
-        IR.mergeSettings(data.settings);           /* 设置 + 翻译接口配置一并恢复 */
-        IR.reloadAfterRestore(`恢复完成：${n} 个单词 + 全部设置`);
-        resolve();
-        return;
+
+      /* 3) 设置（含主题、快捷键、翻译接口 Key、AI 模型、书架分组、阅读日志等）；存档目录保留本机路径 */
+      if (hasSettings) {
+        const curDir = (IR.settings.data && IR.settings.data.storageDir) || '';
+        const saved = Object.assign({}, data.settings, { storageDir: curDir || data.settings.storageDir || '' });
+        IR.mergeSettings(saved);
       }
-      IR.toast(`恢复完成：${n} 个单词`, 'ok');
-      resolve();
-    } catch (e) { IR.toast('恢复失败：' + e.message, 'err'); reject(e); }
+
+      /* 4) 云同步配置与 OAuth 凭据 */
+      if (data.cloud && IR.cloud && typeof IR.cloud.importData === 'function') {
+        try { IR.cloud.importData(data.cloud); } catch (e) { /* 忽略云配置恢复失败 */ }
+      }
+
+      /* 5) 重建本机磁盘存档：设置 / 词库 / 删除墓碑 / 每本书 */
+      try {
+        const fsx = IR.filestore;
+        if (fsx && typeof fsx.write === 'function' && fsx.ready) {
+          if (hasVocab) {
+            const vTxt = JSON.stringify(data.vocab, null, 1);
+            await fsx.write('vocab.json', vTxt);
+            if (typeof fsx.csvVocab === 'function') await fsx.write('vocab.csv', fsx.csvVocab(data.vocab));
+            fsx._lastDiskText = vTxt;
+          }
+          if (Array.isArray(data.vocabTombstones)) {
+            await fsx.write('vocab-tombstones.json', JSON.stringify(data.vocabTombstones));
+          } else if (hasBooks) {
+            await fsx.write('vocab-tombstones.json', '[]');
+          }
+          if (hasSettings && typeof fsx.configFile === 'function') {
+            await fsx.writeJson('settings.json', fsx.configFile());
+          }
+        }
+      } catch (e) { /* 存档目录不可用时只恢复本机 IndexedDB / localStorage */ }
+
+      if (IR.filestore) IR.filestore._restoring = false;
+      if (IR.cloud) IR.cloud._applying = false;
+      restoring = false;
+
+      if (hasBooks) {
+        try {
+          if (IR.filestore && IR.filestore.ready && typeof IR.filestore.saveBook === 'function') {
+            for (const bk of data.books) { if (bk && bk.id) await IR.filestore.saveBook(bk); }
+          }
+        } catch (e) { /* 忽略单本写盘失败 */ }
+      }
+      try { if (IR.reader && typeof IR.reader.initShelf === 'function') await IR.reader.initShelf(); } catch (e) { /* 忽略 */ }
+
+      const nBooks = hasBooks ? data.books.length : 0;
+      const nVocab = hasVocab ? data.vocab.length : 0;
+      if (hasBooks) {
+        IR.reloadAfterRestore(`恢复完成：${nBooks} 本书 + ${nVocab} 个词 + 全部设置与配置`);
+      } else if (hasSettings) {
+        IR.reloadAfterRestore(`恢复完成：${nVocab} 个单词 + 全部设置`);
+      } else {
+        IR.toast(`恢复完成：${nVocab} 个单词`, 'ok');
+      }
+      resolve(true);
+    } catch (e) {
+      if (restoring) {
+        if (IR.filestore) IR.filestore._restoring = false;
+        if (IR.cloud) IR.cloud._applying = false;
+      }
+      IR.toast('恢复失败：' + ((e && e.message) || e), 'err');
+      reject(e);
+    }
   };
   fr.onerror = () => reject(fr.error);
   fr.readAsText(file);

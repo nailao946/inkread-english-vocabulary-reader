@@ -38,16 +38,17 @@ READ/
 │  │  ├─ ai.js               大模型统一层（IR.ai）：13 服务商预设 / 3 协议 / 上下文与策略预设 / listModels / chat / AI 段落翻译 / 词库画像 / AI 找书（Gutendex+OpenLibrary 核验与 Gutenberg 导入）/ AI 生成书
 │  │  ├─ vocab.js             词库页面 + 备份/配置导入导出（IR.exportBackup/exportConfig/importBackup/importConfig）
 │  │  ├─ filestore.js         磁盘存档（/__store）：settings.json / vocab.csv+json / books/*.json + 自动挂钩 + 词库删除墓碑
-│  │  ├─ cloud.js             WebDAV 云同步（IR.cloud）：坚果云/InfiniCLOUD/Koofr/自定义；设置/词库/书本/进度/删书多端同步 + 设置页紧凑卡片注入
+│  │  ├─ cloud.js             云同步与备份（IR.cloud）：WebDAV（坚果云/123云盘/天翼云盘/InfiniCLOUD/Koofr/自定义）+ Google Drive / OneDrive（OAuth 2.0 PKCE）；设置/词库/书本/进度/删书多端同步 + 设置页置顶卡片注入
+│  │  ├─ settings.js          设置页（主题/三色/TTS/翻译接口/大模型/云同步与备份/GitHub 关于）
 │  │  ├─ reader.js            书架（分组/进度/状态/详情）、阅读器、TTS(IR.tts)、朗读队列、词表弹窗
-│  │  ├─ settings.js          设置页（主题/三色/TTS/翻译接口/存储与存档/数据与配置）
 │  │  ├─ desktop-bridge.js    仅桌面版生效的兜底通道：把翻译请求转成 WebMessage 交宿主 HttpClient
 │  │  ├─ native-shell.js      Android/macOS 原生壳适配层（IR.shell）：平台识别、原生 TTS 垫片(speechSynthesis)、
 │  │  │                       导出保存桥、外链/打开存档目录、Android 返回键逐级收起；浏览器/WPF 下自动空操作
 │  │  └─ app.js               启动编排（IR.settings.load → openDB → vocab.reload → filestore.init+restore → 挂载 UI）
 │  ├─ dict/*.js|json          ECDICT 分片（27 字母分片，共 ~51MB；**必须随仓库分发**）
 │  ├─ lib/                    jszip / pdf.js / xlsx（前端依赖，全部本地）
-│  ├─ tools/serve.py          网页版本地服务：静态 + /__proxy 翻译转发 + /__store 存档（零依赖，Python 3.6+）
+│  ├─ oauth-callback.html      OAuth 网页登录回调页：解析 state/code/error 后 POST 给本机服务 /__oauth
+│  ├─ tools/serve.py          网页版本地服务：静态 + /__proxy 翻译转发 + /__store 存档 + /__oauth OAuth 回调暂存（零依赖，Python 3.6+）
 │  ├─ start-server.bat        一键启动 serve.py（纯 ASCII 提示，避免 cmd 编码乱码）
 │  └─ tests/                  自动化测试（见 §7）+ 小样本 samples/
 ├─ wpf/                       桌面壳（.NET 8 / WPF / WebView2）
@@ -56,7 +57,7 @@ READ/
 │  ├─ Assets/InkLadder.ico      应用图标（BMP 16/24/32/48/64 + PNG 128/256）；gen-ico.mjs 生成 + 预览 PNG
 │  ├─ MainWindow.xaml         自绘标题栏（深纸色+金徽标，与 web 同色系）+ WebView2 内容区 + Icon
 │  ├─ MainWindow.xaml.cs      显式初始化 WebView2、导航、诊断日志、备用 WebMessage 桥、窗口按钮
-│  ├─ LocalServer.cs          内置本地服务：静态(内嵌资源) + /__proxy 转发 + /__store 存档 + 固定端口
+│  ├─ LocalServer.cs          内置本地服务：静态(内嵌资源) + /__proxy 转发 + /__store 存档 + /__oauth 回调暂存 + 固定端口
 │  └─ 构建说明.md             构建/发布/排障说明（含白屏排查顺序）
 ├─ android/                   Android 壳（Java 17 + Android SDK 34 + WebView，无第三方 UI 依赖，仅 androidx.core 供 FileProvider）
 │  ├─ build.gradle / settings.gradle / gradle.properties / gradlew(.bat) + gradle/wrapper
@@ -66,7 +67,7 @@ READ/
 │     ├─ AndroidManifest.xml  仅 INTERNET；明文仅放行 127.0.0.1/localhost（network_security_config）
 │     ├─ java/com/inkladder/app/
 │     │  ├─ MainActivity.java WebView 设置（DOM storage、桌面 UA、多窗口、文件选择、JS 弹窗、外链、下载、返回键）
-│     │  ├─ LocalServer.java  127.0.0.1:17890 起：静态(assets/web) + /__proxy + /__store（与 WPF LocalServer.cs 等价）
+│     │  ├─ LocalServer.java  127.0.0.1:17890 起：静态(assets/web) + /__proxy + /__store + /__oauth（与 WPF LocalServer.cs 等价）
 │     │  └─ NativeBridge.java window.InkLadderNative：系统 TTS(TextToSpeech)/保存到 下载/InkLadder/外链/存档目录/Toast
 │     └─ res/                 mipmap 图标（tools/gen-app-icons.mjs 生成）、主题（#2C2C2A）
 ├─ macos/                     macOS 壳（SwiftPM 可执行目标 + build.sh 手工组装 .app；无 .xcodeproj）
@@ -75,7 +76,7 @@ READ/
 │  └─ Sources/InkLadder/
 │     ├─ main.swift           NSApplication + SIGPIPE 忽略
 │     ├─ AppDelegate.swift    WKWebView、窗口、菜单（编辑/显示/窗口）、外链/弹窗/文件选择/下载代理
-│     ├─ LocalServer.swift    POSIX socket 最小 HTTP 服务：静态(Resources/web) + /__proxy(URLSession) + /__store
+│     ├─ LocalServer.swift    POSIX socket 最小 HTTP 服务：静态(Resources/web) + /__proxy(URLSession) + /__store + /__oauth
 │     └─ NativeBridge.swift   WKScriptMessageHandler inkNative：AVSpeechSynthesizer TTS、保存到 ~/Downloads、WKDownloadDelegate
 ├─ tools/
 │  ├─ server-smoke/           LocalServer 的无 GUI 冒烟测试宿主（复用同一份 LocalServer.cs）
@@ -288,17 +289,21 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
       计时只在「阅读页可见 + 阅读标签激活 + 页面在前台」时累计，切到词库/设置、切后台、回书架都会结算并停表，回来再恢复；
       `_flushRead()` 用毫秒余数累计避免每分钟取整误差；监听 `ir:vocabchange` 刷新。悬浮组件行用三列对齐（日期/周几・进度条・紧凑时长）。
 
-18. **免费云同步（WebDAV，`web/js/cloud.js`，2026-12 用户要求）**：
-    - 配置 localStorage `ir.cloud.cfg`：`{provider,url,dir,user,pass,auto,syncKeys}`；状态 `ir.cloud.state.v1`；网盘密码只存本机，不进 `settings.json`，也不随设置上传。
-    - 服务商预设：`nutstore`（坚果云，默认 `https://dav.jianguoyun.com/dav/`）、`infinicloud`（地址留空占位 `https://你的ID.teracloud.jp/dav/`）、`koofr`（`https://app.koofr.net/dav/Koofr`）、`custom`；默认 `dir=InkLadder`、`auto=true`、`syncKeys=true`。
-    - 云端扁平文件：`manifest.json`（版本索引 `{app:'inkladder-cloud',version:1,settings,vocab,tombstones,books:{id:{deletedAt,metaUpdatedAt,contentUpdatedAt,contentHash}}}`）、`settings.json`、`vocab.json`、`vocab-tombstones.json`、`book-<id>.json`（`{app,kind:'book-content',version,id,updatedAt,content}`，content 不含 meta 字段）、`meta-<id>.json`（`{app,kind:'book-meta',version,id,updatedAt,meta}`）。只用 `GET/PUT/DELETE/MKCOL`（HEAD 仅测试连接用）。
+18. **云同步与备份（`web/js/cloud.js`，v0.8.0，2026-12 扩展）**：
+    - 配置 localStorage `ir.cloud.cfg`：`{provider,url,dir,user,pass,auto,syncKeys,oauthClientIds:{gdrive,onedrive}}`；状态 `ir.cloud.state.v1`；OAuth token `ir.cloud.oauth.v1`（按 provider 分键 `{accessToken,refreshToken,expiresAt,email,account,clientId}`）；网页授权 pending `ir.cloud.oauth.pending`。网盘密码 / OAuth token 只存本机，不进 `settings.json`，也不随设置同步。
+    - 服务商 `PROVIDERS` 共 8 个：`gdrive`（Google Drive，OAuth，Drive API `spaces=appDataFolder`）、`onedrive`（Microsoft Graph `special/approot`）、`nutstore`（坚果云，默认 `https://dav.jianguoyun.com/dav/`）、`pan123`（123云盘，地址占位 `https://webdav-你的UID.pd1.123pan.cn/webdav`）、`tianyi`（天翼云盘，`https://dav.cloud.189.cn/`）、`infinicloud`、`koofr`、`custom`；默认 `dir=InkLadder`、`auto=true`、`syncKeys=true`。
+    - 云端扁平文件（OAuth 与 WebDAV 共用同一套同步算法）：`manifest.json`（版本索引 `{app:'inkladder-cloud',version:1,settings,vocab,tombstones,books:{id:{deletedAt,metaUpdatedAt,contentUpdatedAt,contentHash}}}`）、`settings.json`、`vocab.json`、`vocab-tombstones.json`、`book-<id>.json`（`{app,kind:'book-content',version,id,updatedAt,content}`，content 不含 meta 字段）、`meta-<id>.json`（`{app,kind:'book-meta',version,id,updatedAt,meta}`）。WebDAV 只用 `GET/PUT/DELETE/MKCOL`（HEAD 仅测试连接用）；Google Drive 用 files list / media GET / multipart upload / PATCH / DELETE；OneDrive 用 `.../approot:/<name>:/content` PUT/GET 与 DELETE。
+    - **Google Drive / OneDrive OAuth 2.0 + PKCE（S256）**：`startOAuth(id)` 生成 verifier/challenge/state 并存 pending + `window.open`/`IR.shell.openExternal` 打开系统浏览器；授权后浏览器跳到 `oauth-callback.html`（`location.origin + 目录`），该页解析 `state/code/error` 后 POST 到同源 `/__oauth`；客户端轮询 `GET /__oauth?state=` 取回结果，`_exchangeOAuthCode()` 用 `application/x-www-form-urlencoded` 直接到 Google / Microsoft token 端点换 token（带 `code_verifier`），再拉 userinfo 得到 email/账号 id 去重。`bindOAuth()` / `disconnectOAuth()` 管理绑定；`_oauthToken()` 过期前或遇到 401 时用 refresh_token 自动刷新并重试一次。Google scope `openid email https://www.googleapis.com/auth/drive.appdata`；OneDrive scope `Files.ReadWrite.AppFolder offline_access openid profile`。因不能内置公共 OAuth 密钥，卡片内提供每个 OAuth 服务商一个「Client ID / Secret 设置」折叠输入（`oauthClientIds` / `oauthClientSecrets`，也支持 `window.IR_CLOUD_CLIENT_IDS` / `IR_CLOUD_CLIENT_SECRETS` 注入），并给出控制台创建步骤与回调地址 `oauthRedirectUri()`。Google 桌面应用类型 token / refresh 请求都带 `client_secret`（从 cfg 或 token 读取），且需在 Cloud Console 启用 Google Drive API；OneDrive 单页应用 (SPA) 走 PKCE 公共客户端，Client Secret 可留空。Google Drive 上传不使用 PATCH（Android HttpURLConnection 不支持、部分代理也不放行）：始终 multipart POST 新建文件，成功后 DELETE 旧文件；`_gdList` 请求 `createdTime` 并在同名文件里取最新，即使旧文件删除失败也不会读到旧版本。
+    - **四端 `/__oauth` 暂存端点**：`web/tools/serve.py`（`oauth_results`+锁，`do_OPTIONS/GET/POST` 路由）、`wpf/LocalServer.cs`（`OAuthResults` ConcurrentDictionary）、`android/.../LocalServer.java`（`OAUTH_RESULTS` ConcurrentHashMap）、`macos/.../LocalServer.swift`（`oauthResults` + NSLock）；POST JSON `{state,code?,error?}` 存原文（缺 state 400，最多保留 32 条），GET `?state=` 返回原文或 `{"pending":true,"state":...}`，均带 CORS 头。
     - **持久化顺序**：每成功上传设置/词库/书/进度后立即 `_flushManifest(manifest, ctx)`（先写 `manifest.json` 再提交本机同步基线 `state.settings.syncedAt` / `state.vocab.syncedAt` / `state.books[id]` 等）；manifest 失败则基线不提交，下次重试会重新上传。
     - **设置同步**：按时间戳比较，较新一方胜出；`readLog` 始终按天合并（取较大时长 + 书并集）；若远端设置胜出但本机阅读日志更多，会把合并后的设置回传云端并提交基线。`syncKeys=false` 时上传前剔除翻译密钥与 `ai.models[].apiKey`，拉取时保留本机对应密钥；`storageDir` 永不同步。
     - **词库同步**：复用 `filestore._mergeLists` 与墓碑；网页端 `filestore.init()` 包装 `IR.vocab.removeWord/bulkRemove` 追加 `vocab-tombstones.json`（`_appendVocabTombstones`）；`_syncVocab` 开始前先 flush 并等待 `filestore._timers.vocab` 防抖写盘；若本地 `localDirty` 但内容/墓碑已与 manifest 对齐，强制刷新 manifest 版本以修正上次 manifest 失败。
     - **书本同步**：本地删书墓碑 → flush manifest → `DELETE book-<id>.json` 与 `meta-<id>.json`；`_putLocalBook`/`_removeLocalBook` 期间置 `_applying=true` 防止 `bookStore` 挂钩误标脏；正文按 `contentHash` 判断是否上传，进度/状态/分组/统计等 `META_FIELDS=['progress','bi','readState','finishedAt','lastOpenedAt','readSeconds','grpId','mode','stats']` 只写 `meta-<id>.json`；拉取后调用 `IR.reader.initShelf()` 刷新书架。
     - 自动同步：`IR.cloud.init()` 在 `app.js` 挂载后调用；节流最快 45s，阅读进度 `noteChange` 延迟 18s，每 5 分钟轮询，`visibilitychange`（距上次 ≥60s）与 `online` 触发。请求优先走 `/__proxy?url=`（探测 `?ping=1` 返回 `{inkproxy:1}`），Node 测试或 `file://` 直连。
-    - 设置页 UI：`cloud.js` 加载时包装 `IR.settingsPage.mount`，重绘后把 `[data-cloud-card]` 追加进 `.settings-section[data-sec=\"storage\"]`；服务商、地址、远程目录、账号、应用密码、自动同步 / 同步 API Key 开关、测试连接 / 立即同步、状态行。样式在 `cloud.css`（980px/560px 断点，CSS 变量）。
-19. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；开启云同步且勾选「同步 API Key」时，它们会随 `settings.json` 上传到用户自己的 WebDAV（关闭该开关后上传前剔除）；仓库与公开 Release 永不包含任何真实密钥，`.gitignore` 排除构建产物与真实电子书。
+    - 设置页 UI（v0.8.0）：`cloud.js` 加载时包装 `IR.settingsPage.mount`，mount 时把 `[data-cloud-card]` 插到 `.settings-section[data-sec="storage"]` 的 `<h3>` 之后（分区最上）；`.cloud-head` 顺序为 `[data-cloud-badge]` 状态徽标在左（未配置/已配置/同步中）、`<a data-cloud-title>` 标题可点击跳对应服务商官网；下方选择服务商（`<optgroup>` 分组 OAuth / WebDAV）→ 服务商字段（WebDAV 地址目录账号密码，或 OAuth 登录状态/「网页登录并绑定」/「断开绑定」+ 折叠 Client ID 设置 + 回调地址提示）→ 自动同步 / 同步 API Key 开关 → 测试连接 / 立即同步 → 状态行。样式在 `web/css/cloud.css`（紧凑网格，980px/560px 断点）。
+    - **全量备份 v3（`web/js/vocab.js`）**：`IR.exportBackup` 导出 `{app:'inkread',version:3,kind:'full',exportedAt,settings,vocab,vocabTombstones,books,cloud:{cfg,oauth}}`（所有数据深拷贝快照，含书籍正文/图片/进度/分组/统计、词库、设置、API Key、AI 配置、云同步配置与 OAuth token），默认走 `downloadJson(..., {compact:true})` 文件名 `inkladder-backup-YYYY-MM-DD.json`。`IR.importBackup` 支持 File/文本：确认后整库覆盖书籍（`bookStore.clear`+`bulkPut`，并清空磁盘 `books/` 旧文件避免重启旧书复活）、覆盖词库（`vocabStore.clear`+`bulkPut`+`reload`）、恢复设置（`mergeSettings` 但保留本机 `storageDir`）、`IR.cloud.importData` 还原 cfg/OAuth token（导入后无需重新登录），重建磁盘 `settings.json`/词库/墓碑，最后 `IR.reloadAfterRestore()`；兼容旧 v2 全量备份与 config 备份。`IR.cloud.exportData/importData` 负责云同步配置快照。
+    - 设置页「云同步与备份」（`settings.js` `data-sec="storage"`）：唯一大类，云同步卡片置顶；备份区只保留「导出备份 / 导入备份」两个按钮（`[data-act=export]`/`[data-act=import-bk]` + 隐藏 `[data-bk-file]`）；存档目录放进 `<details class="store-details" data-store-details>` 默认折叠，仅目录输入 `[data-store-dir]`（change 失焦自动保存）+ 状态 `[data-store-status]` + 说明，不再有单独的保存/打开/并入/还原按钮；旧 `data-sec="data"` 分区已删除。
+19. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；开启云同步且勾选「同步 API Key」时，它们会随 `settings.json` 上传到用户自己的网盘（关闭该开关后上传前剔除）；OAuth token 与 WebDAV 密码只存 localStorage `ir.cloud.*`（但**全量备份 JSON 会包含它们**，UI 已提示妥善保管）。仓库与公开 Release 永不包含任何真实密钥，`.gitignore` 排除构建产物与真实电子书。
 
 ---
 
@@ -367,13 +372,13 @@ node tools/gen-app-icons.mjs
 |---|---|
 | `node web/tests/test-importers.mjs` | TXT 编码 / EPUB / MOBI（PalmDOC 回溯、尾随裁剪、多字节重叠）/ 词表 / 词形还原 / 签名 |
 | `node web/tests/test-shelf.mjs` | 阅读状态推断、分组增删改与图标、阅读时长累计、进度节流、分组框/网格渲染、词频统计与阶梯档位 |
-| `node web/tests/test-web.mjs`（需先起 serve.py） | **web 端完整性**：index.html 引用资源可达性与 MIME、关键脚本齐全、转发/存档可用、转发不再限制域名、创作策略多选编辑、页面结构、新特性就位、CSS 对齐规则 |
+| `node web/tests/test-web.mjs`（需先起 serve.py） | **web 端完整性**：index.html 引用资源可达性与 MIME、关键脚本齐全、转发/存档可用、转发不再限制域名、创作策略多选编辑、页面结构、云同步与备份单一分区/仅两个备份按钮/存档折叠、新特性就位、CSS 对齐规则 |
 | `node web/tests/test-engines.mjs` | 翻译引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
 | `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、策略多选与编辑/自定义、三协议 listModels&chat、403/401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
 | `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、策略多选/编辑/新建、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
 | `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP）**：词库→阅读不浮翻页箭头/目录按钮、设置改键 A/D 并实际翻页、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转（自起 serve.py 8670 + CDP 9248，临时目录） |
-| `node web/tests/test-cloud.mjs` | **云同步集成（83/83）**：Node vm 模拟多设备跑真实 `filestore.js` + `cloud.js` + 本地 mock WebDAV（409 建目录规则）：设置/阅读日志合并/词库墓碑/书本图片/进度/删书与复活/manifest 对齐/失败重试/坏 manifest 与高版本保护；`serve.py` 代理 MKCOL/PUT/GET/HEAD/DELETE/Authorization/OPTIONS |
-| `node web/tests/test-cloud-ui.mjs` | **云同步浏览器 E2E（22/22）**：无头 Edge + CDP，设置页紧凑云同步卡片注入、服务商切换、自动保存、测试连接与立即同步经 `__proxy` 真走 WebDAV、桌面/390px 手机布局不溢出、无 JS 异常（动态端口 + 临时 profile/存档目录） |
+| `node web/tests/test-cloud.mjs` | **云同步集成（113/113）**：Node vm 模拟多设备跑真实 `filestore.js` + `cloud.js` + 本地 mock WebDAV（409 建目录规则）：设置/阅读日志合并/词库墓碑/书本图片/进度/删书与复活/manifest 对齐/失败重试/坏 manifest 与高版本保护；`serve.py` 代理 MKCOL/PUT/GET/HEAD/DELETE/Authorization/OPTIONS 与 `/__oauth` 暂存 + `oauth-callback.html`；OAuth 假服务（Google token/userinfo/Drive appDataFolder multipart 上传与 Graph approot）：PKCE 授权 URL、client ID 校验、换 token、绑定/断开、测试连接、首次同步、第二设备拉取、401 自动 refresh、过期刷新、导出/导入云同步配置、error/坏授权码错误路径 |
+| `node web/tests/test-cloud-ui.mjs` | **云同步浏览器 E2E（33/33）**：无头 Edge + CDP，设置页「云同步与备份」单一分区、卡片置顶、徽标在标题前且标题为外链、8 个服务商切换、OAuth Client ID 保存与模拟绑定/断开、存档目录 details 默认折叠且自动保存、备份只留导出/导入两个按钮、全量备份导出 + 篡改后覆盖导入（含磁盘旧书清理）、桌面/390px 手机布局不溢出、无 JS 异常（动态端口 + 临时 profile/存档目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、任意域名放行（取消白名单）、非法协议拒绝、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文/无白名单跨域中转站） |
@@ -434,7 +439,7 @@ node tools/gen-app-icons.mjs
     `stringifyVocab()` 用 1 空格缩进，跟 `web/js/filestore.js` 保持字节级一致；`parseVocabText()` 兼容 BOM 与
     `{vocab:[…]}` 两种形状。
   - 网页/桌面版在**每次启动 `restore()`** 时调 `web/js/filestore.js#mergeVocab()`：按每词 `updatedAt` 双向合并，
-    磁盘更新→并入本地，本地更新→回写磁盘；没变化不写。设置页另给手动「并入磁盘词库」按钮。
+    磁盘更新→并入本地，本地更新→回写磁盘；没变化不写。全程自动（v0.8.0 起设置页不再提供手动「并入磁盘词库」按钮，存档目录也折叠收进「云同步与备份」）。
   - 合并口径以 `updatedAt` 新旧为准（新的赢），因此三端任一处改动，其它两端下次启动/手动同步即对齐。
   - **v1.7.0 实时双向同步 + 释义 + 墓碑**：`filestore.saveVocab()` 写盘前先调 `_syncVocabInner({write:false})` 吸收磁盘新增/更新（修「插件新增词被 PC 旧缓存整份覆盖」的 194 vs 183）；`watchVocab()` 每 2s（可见时）比对 `vocab.json` 原文，变了就合并并 `IR.vocab.reload()`（`app.js` 的 `ir:vocabchange` 监听现在会重渲染词库/生词本列表）。同时间戳字段不同时收敛（状态取磁盘、释义优先非空）。插件侧 `sw.js#refreshVocabQuiet()` 在 `alarms`（1 分钟）、弹窗 `vocabStatus`、`analyzeArticle`（5s 节流）时静默拉最新词库并对账。`marks.js` 词标记新增 `meaning`，`markSet` 接收内容脚本卡片查到的释义，`upsertEntries(list, changes, now, meanings)` 新词写入 `meaning`、已有词为空时补全（不覆盖已有释义）；`reconcileMarksWithVocab` / `dirPushMarks` 用 `marksMeanings()` 带释义推送。
   - **取消标记防回弹**：插件删除「词库原本没有」的词时写 `<存档目录>/vocab-tombstones.json`（`[{word,at}]`，`addTombstones/clearTombstones`）；两端合并时 `tombAt >= ts` 的词被移除，重新标记（时间晚于墓碑）自动清墓碑。`vocab-tombstones.json` 是内部同步文件，不影响 `vocab.json` 格式。

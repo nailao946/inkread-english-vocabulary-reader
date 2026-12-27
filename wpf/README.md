@@ -8,7 +8,7 @@
 wpf/
   InkLadder.sln / InkLadder.csproj  WPF 工程（.NET 8, net8.0-windows）
   MainWindow.xaml                  主窗口：自绘标题栏 + WebView2 控件 + 新图标
-  LocalServer.cs                   内置本地 HTTP 服务：内嵌前端 + /__proxy 转发 + /__store 存档
+  LocalServer.cs                   内置本地 HTTP 服务：内嵌前端 + /__proxy 转发 + /__store 存档 + /__oauth OAuth 回调暂存
   Assets/InkLadder.ico             应用图标（exe 与窗口共用）
   构建说明.md                       构建 / 发布 / 白屏排查
 ```

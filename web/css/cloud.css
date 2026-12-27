@@ -1,24 +1,25 @@
-/* 墨阶 InkLadder — 云同步（WebDAV）设置卡片
-   颜色全部走主题 CSS 变量，跟随 5 套主题；默认紧凑三行，窄屏自动重排。 */
+/* 墨阶 InkLadder — 「云同步与备份」设置卡片
+   颜色全部走主题 CSS 变量，跟随 5 套主题；默认紧凑，窄屏自动重排。 */
 .cloud-card {
-  margin: .85rem 0 .15rem;
+  margin: .35rem 0 .55rem;
   padding: .65rem .75rem .6rem;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   background: var(--bg-raised);
 }
 .cloud-head {
-  display: flex; align-items: center; gap: .55rem;
+  display: flex; align-items: center; gap: .5rem;
   margin-bottom: .5rem; min-width: 0;
 }
 .cloud-title {
-  display: inline-flex; align-items: center; gap: .32rem;
-  font-size: .86rem; font-weight: 600; color: var(--text);
-  white-space: nowrap; flex: none;
+  display: inline-flex; align-items: center; gap: .28rem;
+  font-size: .88rem; font-weight: 600; color: var(--text);
+  white-space: nowrap; flex: none; text-decoration: none; cursor: pointer;
 }
-.cloud-dot { color: var(--accent); font-size: .95rem; line-height: 1; }
+.cloud-title:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.cloud-ext { color: var(--accent); font-size: .78rem; }
 .cloud-badge {
-  display: inline-block; margin-left: .15rem; padding: .05rem .42rem;
+  display: inline-block; flex: none; padding: .05rem .42rem;
   border: 1px solid var(--border); border-radius: 999px;
   font-size: .68rem; font-weight: 500; color: var(--text-3); line-height: 1.45;
   white-space: nowrap;
@@ -37,9 +38,14 @@
   gap: .42rem .5rem;
   align-items: end;
 }
+.cloud-grid.is-oauth {
+  grid-template-columns: minmax(140px, .9fr) minmax(280px, 3fr) auto;
+  align-items: start;
+}
 .cloud-field { display: flex; flex-direction: column; gap: .16rem; min-width: 0; }
 .cloud-field > span { font-size: .69rem; color: var(--text-3); line-height: 1.2; }
-.cloud-field .input {
+.cloud-field .input,
+.cloud-client .input {
   width: 100%; min-width: 0; max-width: 100%;
   padding: .34rem .48rem; font-size: .82rem; line-height: 1.35;
   height: auto;
@@ -48,6 +54,7 @@
   display: flex; flex-direction: column; gap: .2rem;
   justify-content: center; padding-bottom: .15rem; min-width: 0;
 }
+.cloud-grid.is-oauth .cloud-toggles { padding-top: 1.15rem; }
 .cloud-check {
   display: inline-flex; align-items: center; gap: .28rem;
   font-size: .75rem; color: var(--text-2); white-space: nowrap; cursor: pointer;
@@ -67,19 +74,88 @@
 .cloud-status.err { color: var(--danger); }
 .cloud-card .btn-sm { padding: .28rem .62rem; font-size: .78rem; }
 
+/* OAuth 云盘（Google Drive / OneDrive）：网页登录绑定 + Client ID 折叠设置 */
+.cloud-oauth { display: flex; flex-direction: column; gap: .32rem; min-width: 0; }
+.cloud-oauth-row { display: flex; align-items: center; gap: .42rem; flex-wrap: wrap; min-width: 0; }
+.cloud-oauth-state {
+  flex: 1 1 150px; min-width: 0; font-size: .76rem; color: var(--text-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cloud-oauth-state.ok { color: var(--success); }
+.cloud-client { font-size: .72rem; color: var(--text-3); min-width: 0; }
+.cloud-client > summary { cursor: pointer; user-select: none; width: fit-content; line-height: 1.5; }
+.cloud-client > summary:hover { color: var(--accent); }
+.cloud-client-body { margin-top: .32rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.cloud-client-field { display: flex; align-items: center; gap: .4rem; }
+.cloud-client-field > span { flex: none; font-size: .7rem; color: var(--text-3); }
+.cloud-client-note { margin: 0; font-size: .69rem; line-height: 1.55; color: var(--text-3); }
+.cloud-client-note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.cloud-client-note a:hover { text-decoration: underline; }
+.cloud-client-note code {
+  font-size: .68rem; word-break: break-all; color: var(--text-2);
+  background: var(--bg-soft, transparent); padding: 0 .18rem; border-radius: 3px;
+}
+
+/* 备份：全量导出 / 导入（仅两个按钮） */
+.backup-row {
+  display: flex; align-items: center; gap: .8rem; flex-wrap: wrap;
+  margin: .5rem 0 .25rem; padding: .55rem .7rem;
+  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.backup-desc { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: .12rem; }
+.backup-desc b { font-size: .82rem; color: var(--text); font-weight: 600; }
+.backup-desc span { font-size: .72rem; line-height: 1.5; color: var(--text-3); }
+.backup-actions { display: flex; align-items: center; gap: .4rem; flex: none; }
+.backup-actions .btn { padding: .3rem .7rem; font-size: .8rem; }
+.backup-actions .btn[disabled] { opacity: .6; cursor: wait; }
+
+/* 存档目录：缩小、默认折叠 */
+.store-details {
+  margin-top: .45rem; padding: .1rem 0 0;
+  font-size: .74rem; color: var(--text-3);
+  border-top: 1px dashed var(--border-soft);
+}
+.store-details > summary {
+  cursor: pointer; user-select: none; padding: .35rem 0 .15rem;
+  font-size: .73rem; color: var(--text-3); width: fit-content; line-height: 1.4;
+}
+.store-details > summary:hover { color: var(--accent); }
+.store-detail-row {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+  padding: .2rem 0 .1rem;
+}
+.store-detail-row .input {
+  flex: 1 1 280px; max-width: 460px; min-width: 0;
+  padding: .22rem .42rem; font-size: .74rem; line-height: 1.35; height: auto;
+}
+.store-detail-row .api-status { font-size: .7rem; color: var(--text-3); }
+.store-details .settings-note {
+  margin: .15rem 0 .1rem; font-size: .69rem; line-height: 1.5; color: var(--text-3);
+}
+
 /* 中屏：三列重排，说明文案先隐藏，保持面板不占高度 */
 @media (max-width: 980px) {
   .cloud-hint { display: none; }
   .cloud-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cloud-f-url { grid-column: span 2; }
   .cloud-toggles { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: .35rem .9rem; padding-bottom: 0; }
+  .cloud-grid.is-oauth { grid-template-columns: minmax(130px, .8fr) minmax(0, 2.4fr); }
+  .cloud-grid.is-oauth .cloud-toggles { grid-column: 1 / -1; padding-top: 0; }
 }
 /* 窄屏手机：两列 */
 @media (max-width: 560px) {
   .cloud-card { padding: .58rem .62rem .55rem; }
-  .cloud-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cloud-grid,
+  .cloud-grid.is-oauth { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cloud-f-url, .cloud-f-dir { grid-column: span 2; }
+  .cloud-grid.is-oauth .cloud-oauth,
+  .cloud-grid.is-oauth .cloud-f-provider { grid-column: 1 / -1; }
   .cloud-toggles { flex-wrap: wrap; gap: .3rem .8rem; }
   .cloud-foot .btn { flex: 1 1 auto; }
   .cloud-status { flex-basis: 100%; margin-left: 0; text-align: left; white-space: normal; line-height: 1.45; }
+  .backup-row { align-items: stretch; padding: .5rem .58rem; }
+  .backup-actions { width: 100%; }
+  .backup-actions .btn { flex: 1 1 0; }
+  .cloud-client-field { flex-direction: column; align-items: stretch; gap: .16rem; }
 }

@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -92,6 +93,8 @@ public final class LocalServer implements Closeable {
 
     private final Context ctx;
     private final Host host;
+    /* OAuth 网页登录回调暂存：外部浏览器 oauth-callback.html POST code，客户端轮询 GET 取回 */
+    private static final Map<String, String> OAUTH_RESULTS = new ConcurrentHashMap<>();
     private ServerSocket listener;
     private final int port;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -154,6 +157,7 @@ public final class LocalServer implements Closeable {
             if (req == null) return;
             if (req.path.startsWith("/__proxy")) handleProxy(out, req);
             else if (req.path.startsWith("/__store")) handleStore(out, req);
+            else if (req.path.startsWith("/__oauth")) handleOAuth(out, req);
             else serveStatic(out, req);
         } catch (Throwable e) {
             /* 连接异常（对端提前关闭等）：忽略；只在调试输出留痕 */
@@ -292,6 +296,43 @@ public final class LocalServer implements Closeable {
         int n;
         while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
         return bos.toByteArray();
+    }
+
+    /* ---------- OAuth 网页登录回调暂存（/__oauth） ---------- */
+    private void handleOAuth(OutputStream out, Req req) throws IOException {
+        if ("OPTIONS".equals(req.method)) {
+            writeResponse(out, 204, "No Content", "text/plain; charset=utf-8",
+                    new byte[0], CORS_HEADERS);
+            return;
+        }
+        if ("POST".equals(req.method)) {
+            String raw = new String(req.body, StandardCharsets.UTF_8);
+            Matcher m = Pattern.compile("\"state\"\\s*:\\s*\"([^\"]+)\"").matcher(raw);
+            if (!m.find() || m.group(1).trim().isEmpty()) {
+                json(out, 400, "{\"ok\":false,\"error\":\"缺少 state\"}");
+                return;
+            }
+            String state = m.group(1);
+            if (OAUTH_RESULTS.size() > 32) {
+                int n = 0;
+                for (String k : OAUTH_RESULTS.keySet()) {
+                    if (n++ >= 16) break;
+                    OAUTH_RESULTS.remove(k);
+                }
+            }
+            OAUTH_RESULTS.put(state, raw);
+            json(out, 200, "{\"ok\":true}");
+            return;
+        }
+        String state = getQuery(req.query, "state");
+        String stored = (state != null && !state.trim().isEmpty()) ? OAUTH_RESULTS.get(state.trim()) : null;
+        if (stored != null) {
+            writeResponse(out, 200, "OK", "application/json; charset=utf-8",
+                    stored.getBytes(StandardCharsets.UTF_8), CORS_HEADERS);
+            return;
+        }
+        writeResponse(out, 200, "OK", "application/json; charset=utf-8",
+                "{\"pending\":true}".getBytes(StandardCharsets.UTF_8), CORS_HEADERS);
     }
 
     /* ---------- 静态文件（APK assets/web/**） ---------- */

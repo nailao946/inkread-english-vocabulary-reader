@@ -140,8 +140,7 @@ IR.settingsPage = {
         <button data-tab="keys">快捷键</button>
         <button data-tab="translate">翻译接口</button>
         <button data-tab="llm">大模型</button>
-        <button data-tab="storage">存储与存档</button>
-        <button data-tab="data">数据与配置</button>
+        <button data-tab="storage">云同步与备份</button>
         <button data-tab="github">GitHub · 关于</button>
       </nav>
       <div class="settings-body">
@@ -382,37 +381,27 @@ IR.settingsPage = {
       </div>
 
       <div class="panel settings-section" data-sec="storage">
-        <h3>存储与存档</h3>
-        <div class="settings-row">
-          <label>存档目录</label>
-          <input class="input store-dir-input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}">
-          <button class="btn btn-sm btn-primary" data-store-save>保存路径</button>
-          <button class="btn btn-sm" data-store-open>打开文件夹</button>
+        <h3>云同步与备份</h3>
+        <!-- 云同步卡片由 cloud.js 自动插入到标题下方（最上面） -->
+        <div class="backup-row">
+          <div class="backup-desc">
+            <b>全量备份</b>
+            <span>一个文件导出整个软件：全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置；导入即可完整复原。请妥善保管导出的文件。</span>
+          </div>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-primary" data-act="export">导出备份</button>
+            <button type="button" class="btn" data-act="import-bk">导入备份</button>
+            <input type="file" accept=".json,application/json" data-bk-file hidden>
+          </div>
         </div>
-        <div class="api-status" data-store-status>存档：检测中…</div>
-        <div class="settings-row">
-          <button class="btn" data-store-now>立即存档（全部）</button>
-          <button class="btn" data-store-merge>并入磁盘词库</button>
-          <button class="btn" data-store-restore>从存档恢复</button>
-          <button class="btn btn-ghost" data-store-reveal>查看存档说明</button>
-        </div>
-        <p class="settings-note">生词 / 书籍 / 设置自动写入存档目录，重开自动还原。
-        <b>「并入磁盘词库」</b>会把磁盘上较新的词并进来、把本机较新的词写回磁盘——浏览器扩展里标的词，在这里点一下就能拿到（反之亦然）。</p>
-      </div>
-      <div class="panel settings-section" data-sec="data">
-        <h3>数据与配置</h3>
-        <div class="settings-row">
-          <button class="btn btn-primary" data-act="export-config">导出配置（含 API Key）</button>
-          <button class="btn" data-act="import-config">导入配置</button>
-          <input type="file" accept=".json" data-cfg-file hidden>
-        </div>
-        <p class="settings-note">换设备只导这一个文件，导入即用（含接口 Key 与全部设置）。</p>
-        <div class="settings-row">
-          <button class="btn" data-act="export">导出全量备份（词库+设置）</button>
-          <button class="btn" data-act="import-bk">恢复全量备份</button>
-          <input type="file" accept=".json" data-bk-file hidden>
-        </div>
-        <p class="settings-note">全量备份额外含生词库；恢复后自动刷新。默认只存本机，开启上方「云同步」后才会上传到你的个人网盘（WebDAV）。</p>
+        <details class="store-details" data-store-details>
+          <summary>存档目录（高级 · 自动本地存档）</summary>
+          <div class="store-detail-row">
+            <input class="input store-dir-input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}">
+            <span class="api-status" data-store-status>存档：检测中…</span>
+          </div>
+          <p class="settings-note">生词 / 书籍 / 设置会自动写入该目录，重开自动还原（与浏览器插件共用 vocab.json）；输入新路径后失焦自动保存。默认位置：${IR.esc((IR.shell && IR.shell.storeDefaultLabel) || '我的文档\\InkLadder')}。</p>
+        </details>
       </div>
       <div class="panel settings-section gh-section" data-sec="github">
         <h3>GitHub · 关于</h3>
@@ -1077,96 +1066,53 @@ IR.settingsPage = {
       }
     });
 
-    /* ---------- 存储与存档 ---------- */
+    /* ---------- 云同步与备份（备份只保留导入 / 导出；存档目录折叠自动保存） ---------- */
     const storeStatus = (cls, text) => {
       const el = IR.$('[data-store-status]', mountEl);
       if (el) { el.className = 'api-status' + (cls ? ' ' + cls : ''); el.textContent = text; }
     };
-    IR.filestore.probe().then(ok => {
-      if (!ok) { storeStatus('err', '存档：不可用 —— 请用桌面版，或双击 web/start-server.bat 启动网页版'); return; }
+    const probeStore = async () => {
+      const ok = await IR.filestore.probe();
+      if (!ok) { storeStatus('err', '存档：不可用 —— 请用桌面版，或双击 web/start-server.bat 启动网页版'); return false; }
       storeStatus('ok', '存档：可用 ✓ 目录 ' + (IR.filestore.root || '(默认)'));
-    });
-    IR.$('[data-store-save]', mountEl).addEventListener('click', async () => {
-      s.storageDir = IR.$('[data-store-dir]', mountEl).value.trim();
+      return true;
+    };
+    probeStore();
+    const storeDirEl = IR.$('[data-store-dir]', mountEl);
+    if (storeDirEl) storeDirEl.addEventListener('change', async () => {
+      s.storageDir = storeDirEl.value.trim();
       IR.settings.save();
       IR.filestore.ready = null;                 /* 路径变了，重新探测 */
-      await IR.filestore.probe();
-      if (IR.filestore.ready) {
-        storeStatus('ok', '已保存 ✓ 目录 ' + IR.filestore.root);
-        IR.toast('存档路径已更新', 'ok');
-      } else {
-        storeStatus('err', '存档不可用：请用桌面版或 start-server 启动');
-      }
-    });
-    IR.$('[data-store-open]', mountEl).addEventListener('click', () => IR.filestore.openFolder());
-    IR.$('[data-store-now]', mountEl).addEventListener('click', async () => {
-      const ok = await IR.filestore.probe();
-      if (!ok) { storeStatus('err', '存档不可用：请用桌面版或 start-server 启动'); return; }
-      const r = await IR.filestore.saveAll();
-      storeStatus('ok', `已存档 ✓ 设置 ${r.settings ? '√' : '×'} · 生词 ${IR.vocab.cache.length} 条 · 书籍 ${r.books} 本`);
-      IR.toast('已写入存档目录', 'ok');
-    });
-    IR.$('[data-store-merge]', mountEl).addEventListener('click', async () => {
-      const ok = await IR.filestore.probe();
-      if (!ok) { storeStatus('err', '存档不可用：请用桌面版或 start-server 启动'); return; }
-      const mv = await IR.filestore.mergeVocab();
-      if (!mv || !mv.ok) {
-        const why = { 'no-file': '存档目录里还没有 vocab.json', 'bad-json': 'vocab.json 解析失败', 'no-store': '存档不可用' }[(mv && mv.reason) || ''] || '未知原因';
-        storeStatus('err', '合并失败：' + why);
-        IR.toast('合并失败：' + why, 'err');
-        return;
-      }
-      const n = mv.added + mv.updated;
-      storeStatus('ok', `词库已合并 ✓ 从磁盘并入 ${n} 条（新增 ${mv.added} / 更新 ${mv.updated}）· 写回磁盘 ${mv.pushed} 条 · 合计 ${mv.total} 条`);
-      IR.toast(n || mv.pushed ? '词库已与存档一致' : '已经一致，无需合并', 'ok');
-      if (n) setTimeout(() => location.reload(), 900);
-    });
-    IR.$('[data-store-restore]', mountEl).addEventListener('click', async () => {
-      const ok = await IR.filestore.probe();
-      if (!ok) { storeStatus('err', '存档不可用：请用桌面版或 start-server 启动'); return; }
-      if (!confirm('从存档恢复会以磁盘文件覆盖本机当前数据（生词 / 书籍 / 设置），继续？')) return;
-      const r = await IR.filestore.saveAll();     /* 先保证磁盘是最新的 */
-      void r;
-      await IR.filestore.restore();
-      IR.toast('已按存档刷新，正在重新加载…', 'ok');
-      setTimeout(() => location.reload(), 700);
-    });
-    IR.$('[data-store-reveal]', mountEl).addEventListener('click', async () => {
-      const ok = await IR.filestore.probe();
-      const dir = (ok && IR.filestore.root) || '(默认：' + ((IR.shell && IR.shell.storeDefaultLabel) || '我的文档\\InkLadder') + ')';
-      IR.modal.open(`
-        <h3 style="margin-top:0">存档说明</h3>
-        <p style="font-size:.86rem;line-height:1.8">目录：<code>${IR.esc(dir)}</code></p>
-        <ul style="font-size:.86rem;line-height:1.9">
-          <li><code>vocab.csv</code> —— 生词/在学/已学全量表格（Excel、WPS 可直接打开编辑）</li>
-          <li><code>vocab.json</code> —— 同上，供程序无损读回</li>
-          <li><code>books/&lt;书名&gt;.json</code> —— 每本已导入书籍的正文与阅读进度</li>
-          <li><code>settings.json</code> —— 全部设置 + 翻译接口 Key（换端复制这个文件即可）</li>
-        </ul>
-        <p style="font-size:.86rem;line-height:1.8"><b>三端共用一个 vocab.json</b>：桌面版、网页版、以及
-        「墨阶」浏览器扩展都读写这个文件。扩展里绑定同一个存档目录后，任一端改的词，另一端重开或点
-        「并入磁盘词库」即生效——不需要额外同步服务。</p>
-        <p style="font-size:.82rem;color:var(--text-3)">自动存档时机：点词标记状态、批量操作、导入书籍、修改设置时；
-        另外程序退出前会补存一次。</p>
-        <div class="modal-foot"><button class="btn" onclick="IR.modal.close()">知道了</button>
-        <button class="btn btn-ghost" onclick="IR.filestore.openFolder()">打开文件夹</button></div>`);
+      const ok = await probeStore();
+      if (ok) IR.toast('存档路径已更新', 'ok');
     });
 
-    /* ---------- 数据与配置 ---------- */
-    IR.$('[data-act="export"]', mountEl).addEventListener('click', () => IR.exportBackup());
+    const btnExport = IR.$('[data-act="export"]', mountEl);
+    if (btnExport) btnExport.addEventListener('click', async () => {
+      const old = btnExport.textContent;
+      if (btnExport.disabled) return;
+      btnExport.disabled = true;
+      btnExport.textContent = '正在导出…';
+      try { await IR.exportBackup(); }
+      catch (e) { IR.toast('导出失败：' + ((e && e.message) || e || '未知错误'), 'err'); }
+      finally { btnExport.disabled = false; btnExport.textContent = old; }
+    });
     const bkInput = IR.$('[data-bk-file]', mountEl);
-    IR.$('[data-act="import-bk"]', mountEl).addEventListener('click', () => bkInput.click());
-    bkInput.addEventListener('change', () => {
-      if (bkInput.files[0]) IR.importBackup(bkInput.files[0]);
-      bkInput.value = '';
-    });
-    IR.$('[data-act="export-config"]', mountEl).addEventListener('click', () => IR.exportConfig());
-    const cfgInput = IR.$('[data-cfg-file]', mountEl);
-    IR.$('[data-act="import-config"]', mountEl).addEventListener('click', () => cfgInput.click());
-    cfgInput.addEventListener('change', () => {
-      if (cfgInput.files[0]) IR.importConfig(cfgInput.files[0]);
-      cfgInput.value = '';
-    });
+    const btnImport = IR.$('[data-act="import-bk"]', mountEl);
+    if (btnImport && bkInput) {
+      btnImport.addEventListener('click', () => bkInput.click());
+      bkInput.addEventListener('change', async () => {
+        const file = bkInput.files && bkInput.files[0];
+        bkInput.value = '';
+        if (!file) return;
+        const old = btnImport.textContent;
+        btnImport.disabled = true;
+        btnImport.textContent = '正在导入…';
+        try { await IR.importBackup(file); }
+        catch (e) { IR.toast('导入失败：' + ((e && e.message) || e || '未知错误'), 'err'); }
+        finally { btnImport.disabled = false; btnImport.textContent = old; }
+      });
+    }
 
     /* ---------- GitHub 关于区：版本号 + 检测更新（读最新 Release 对比） ---------- */
     const ghCheck = IR.$('[data-gh-check]', mountEl);

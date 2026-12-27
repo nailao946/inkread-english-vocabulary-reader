@@ -54,7 +54,17 @@ IR.bookStore = {
   async getAll() { return IR.req(IR.store('books').getAll()); },
   async get(id) { return IR.req(IR.store('books').get(id)); },
   async put(book) { return IR.req(IR.store('books', 'readwrite').put(book)); },
-  async remove(id) { return IR.req(IR.store('books', 'readwrite').delete(id)); }
+  async remove(id) { return IR.req(IR.store('books', 'readwrite').delete(id)); },
+  async clear() { return IR.req(IR.store('books', 'readwrite').clear()); },
+  async bulkPut(books) {
+    return new Promise((resolve, reject) => {
+      const tx = IR.db.transaction('books', 'readwrite');
+      const st = tx.objectStore('books');
+      for (const b of books) st.put(b);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
 };
 
 /* ---------- 偏好设置（localStorage） ---------- */

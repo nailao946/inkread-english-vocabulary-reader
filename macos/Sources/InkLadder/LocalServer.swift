@@ -34,6 +34,8 @@ final class LocalServer {
     private var listenFd: Int32 = -1
     private(set) var port: UInt16 = 0
     private var stopped = false
+    private let oauthLock = NSLock()
+    private var oauthResults: [String: String] = [:]
 
     private static let preferredPort: UInt16 = 17890
     private static let corsHeaders =
@@ -141,6 +143,8 @@ final class LocalServer {
             /* 转发失败返回 nil：不写响应直接断开（与 WPF / Android 壳一致） */
         } else if req.path.hasPrefix("/__store") {
             writeResponse(fd: fd, handleStore(req), headOnly: req.method == "HEAD")
+        } else if req.path.hasPrefix("/__oauth") {
+            writeResponse(fd: fd, handleOAuth(req), headOnly: req.method == "HEAD")
         } else {
             writeResponse(fd: fd, serveStatic(req), headOnly: req.method == "HEAD")
         }
@@ -408,6 +412,44 @@ final class LocalServer {
         default:
             return jsonResponse(["ok": false, "error": "未知的存档操作"], status: 404, cors: true)
         }
+    }
+
+    // MARK: - OAuth 网页登录回调暂存（/__oauth）
+
+    private func handleOAuth(_ req: Req) -> Response {
+        if req.method == "OPTIONS" {
+            return Response(status: 204, contentType: "text/plain; charset=utf-8", body: Data(),
+                            headers: LocalServer.corsHeaders)
+        }
+        if req.method == "POST" {
+            guard let raw = String(data: req.body, encoding: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: req.body, options: []),
+                  let dict = obj as? [String: Any],
+                  let state = (dict["state"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !state.isEmpty else {
+                return jsonResponse(["ok": false, "error": "回调数据格式错误或缺少 state"], status: 400, cors: true)
+            }
+            oauthLock.lock()
+            if oauthResults.count > 32 {
+                for k in Array(oauthResults.keys.prefix(16)) { oauthResults.removeValue(forKey: k) }
+            }
+            oauthResults[state] = raw
+            oauthLock.unlock()
+            return jsonResponse(["ok": true], cors: true)
+        }
+        let state = (LocalServer.queryParam(req.query, "state") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var stored: String?
+        if !state.isEmpty {
+            oauthLock.lock()
+            stored = oauthResults[state]
+            oauthLock.unlock()
+        }
+        if let raw = stored, let data = raw.data(using: .utf8) {
+            return Response(status: 200, contentType: "application/json; charset=utf-8", body: data,
+                            headers: LocalServer.corsHeaders)
+        }
+        return Response(status: 200, contentType: "application/json; charset=utf-8",
+                        body: Data("{\"pending\":true}".utf8), headers: LocalServer.corsHeaders)
     }
 
     // MARK: - 翻译 / AI 转发（/__proxy?url=...）

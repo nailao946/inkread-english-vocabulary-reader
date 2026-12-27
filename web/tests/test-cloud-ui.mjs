@@ -183,13 +183,15 @@ try {
   await waitFor("window.IR && IR.cloud && document.documentElement.dataset.boot === '1'", 20000, 'app boot');
   await sleep(500);
   check('页面启动无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
-  check('cloud.js 已加载并挂到 IR.cloud', await evl("typeof IR.cloud.sync === 'function' && typeof IR.cloud.saveCfg === 'function' && Array.isArray(IR.cloud.PROVIDERS) && IR.cloud.PROVIDERS.length === 4") === true);
+  check('cloud.js 已加载：8 个服务商（Google Drive / OneDrive / 国内 WebDAV / 海外 / 自定义）', await evl("typeof IR.cloud.sync === 'function' && typeof IR.cloud.saveCfg === 'function' && Array.isArray(IR.cloud.PROVIDERS) && IR.cloud.PROVIDERS.length === 8 && ['gdrive','onedrive','nutstore','pan123','tianyi','infinicloud','koofr','custom'].every(id => !!IR.cloud.provider(id)) && IR.cloud.provider('gdrive').kind === 'oauth' && IR.cloud.provider('onedrive').kind === 'oauth'") === true);
 
   /* ---------- 1. 设置页注入云同步卡片 ---------- */
   await evl("document.querySelector('[data-page=\"settings\"]').click()");
   await waitFor("document.querySelector('[data-cloud-card]')", 8000, 'cloud card');
-  check('云同步卡片注入在「数据与备份」分区内', await evl("!!document.querySelector('.settings-section[data-sec=\"storage\"] [data-cloud-card]')") === true);
-  check('卡片有服务商选择 / 地址 / 目录 / 账号 / 密码 / 自动同步 / 同步 Key', await evl("['data-cloud-provider','data-cloud-url','data-cloud-dir','data-cloud-user','data-cloud-pass','data-cloud-auto','data-cloud-keys','data-cloud-test','data-cloud-sync'].every(k => !!document.querySelector('[data-cloud-card] [' + k + ']'))") === true);
+  check('大类合并为「云同步与备份」：云同步卡片紧跟标题在最上面，无独立数据分区', await evl("(() => { const sec = document.querySelector('.settings-section[data-sec=\"storage\"]'); const h3 = sec && sec.querySelector('h3'); return !!(sec && h3 && h3.textContent === '云同步与备份' && h3.nextElementSibling && h3.nextElementSibling.hasAttribute('data-cloud-card') && !document.querySelector('.settings-section[data-sec=\"data\"]')); })()") === true);
+  check('云同步标题行：未配置在左，标题是可跳服务商网页的链接', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); const head = c.querySelector('.cloud-head'); const badge = head.querySelector('[data-cloud-badge]'); const title = head.querySelector('[data-cloud-title]'); return !!(badge && title && badge.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING && title.tagName === 'A' && title.href === 'https://www.jianguoyun.com/' && title.textContent.includes('云同步 · 免费 WebDAV') && title.target === '_blank'); })()") === true);
+  check('存档目录缩小折叠且默认收起；备份只保留导入/导出 2 个按钮', await evl("(() => { const sec = document.querySelector('.settings-section[data-sec=\"storage\"]'); const det = sec.querySelector('details[data-store-details]'); const btns = [...sec.querySelectorAll('.backup-actions button')].map(b => b.textContent.trim()); return !!(det && det.open === false && btns.length === 2 && btns[0] === '导出备份' && btns[1] === '导入备份' && !sec.querySelector('[data-store-save],[data-store-open],[data-store-now],[data-store-merge],[data-store-restore],[data-store-reveal]') && [...document.querySelectorAll('.settings-tabs button')].filter(b => b.textContent.includes('云同步与备份')).length === 1); })()") === true);
+  check('WebDAV 卡片有服务商选择 / 地址 / 目录 / 账号 / 密码 / 自动同步 / 同步 Key', await evl("['data-cloud-provider','data-cloud-url','data-cloud-dir','data-cloud-user','data-cloud-pass','data-cloud-auto','data-cloud-keys','data-cloud-test','data-cloud-sync'].every(k => !!document.querySelector('[data-cloud-card] [' + k + ']'))") === true);
   const initUi = JSON.parse(await evl(`(() => {
     const c = document.querySelector('[data-cloud-card]');
     const sel = c.querySelector('[data-cloud-provider]');
@@ -204,8 +206,38 @@ try {
       status: c.querySelector('[data-cloud-status]').textContent
     });
   })()`));
-  check('默认为坚果云预设（地址自动带出）', initUi.value === 'nutstore' && initUi.url === 'https://dav.jianguoyun.com/dav/' && initUi.providers.includes('InfiniCLOUD') && initUi.providers.includes('Koofr') && initUi.providers.includes('自定义 WebDAV'), JSON.stringify(initUi));
-  check('未配置状态提示清晰且卡片紧凑不占高度', initUi.badge === '未配置' && initUi.height > 80 && initUi.height < 230 && initUi.hint.includes('第三方应用'), JSON.stringify(initUi));
+  check('默认坚果云；包含 Google Drive / OneDrive / 123云盘 / 天翼云盘 / InfiniCLOUD / Koofr / 自定义', initUi.value === 'nutstore' && initUi.url === 'https://dav.jianguoyun.com/dav/' && ['Google Drive', 'Microsoft OneDrive', '123云盘', '天翼云盘', 'InfiniCLOUD', 'Koofr', '自定义 WebDAV'].every(n => initUi.providers.includes(n)), JSON.stringify(initUi));
+  check('未配置状态提示清晰且卡片紧凑不占高度', initUi.badge === '未配置' && initUi.height > 80 && initUi.height < 240 && initUi.hint.includes('第三方应用'), JSON.stringify(initUi));
+
+  /* ---------- 1b. OAuth 云盘卡片：Google Drive / OneDrive ---------- */
+  await evl(`(() => { const s = document.querySelector('[data-cloud-provider]'); s.value = 'gdrive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  check('切到 Google Drive：OAuth 面板替代 WebDAV 字段，标题链接到 Google Drive', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); const t = c.querySelector('[data-cloud-title]'); return !!(c.querySelector('.cloud-grid.is-oauth') && c.querySelector('[data-cloud-login]') && c.querySelector('[data-cloud-client]') && c.querySelector('[data-cloud-oauth-state]') && !c.querySelector('[data-cloud-url]') && t.href.indexOf('drive.google.com') >= 0 && t.textContent.includes('云同步 · Google Drive') && c.querySelector('[data-cloud-redirect]').textContent.endsWith('/oauth-callback.html')); })()") === true);
+  await evl(`(() => { window.__bindCalls = []; IR.cloud.bindOAuth = async (id) => { window.__bindCalls.push(id); throw new Error('模拟网页授权尚未完成'); }; return true; })()`);
+  await evl(`(() => { const c = document.querySelector('[data-cloud-card]'); const inp = c.querySelector('[data-cloud-client]'); inp.value = 'ui-google-client-id.apps.googleusercontent.com'; inp.dispatchEvent(new Event('change', { bubbles: true })); c.querySelector('[data-cloud-login]').click(); return true; })()`);
+  await sleep(250);
+  check('未绑定时点「网页登录并绑定」：已保存的 Client ID 持久化，发起授权调用 gdrive，状态提示未绑定', await evl("(() => { const cfg = JSON.parse(localStorage.getItem('ir.cloud.cfg') || '{}'); const c = document.querySelector('[data-cloud-card]'); return !!(cfg.provider === 'gdrive' && cfg.oauthClientIds && cfg.oauthClientIds.gdrive === 'ui-google-client-id.apps.googleusercontent.com' && Array.isArray(window.__bindCalls) && window.__bindCalls.join(',') === 'gdrive' && c.querySelector('[data-cloud-oauth-state]').textContent.includes('未绑定') && c.querySelector('[data-cloud-badge]').textContent === '未配置' && c.querySelector('[data-cloud-login]').disabled === false); })()") === true);
+  /* 模拟网页授权成功（不访问真实 Google），验证绑定后的 UI 状态 */
+  await evl(`(() => {
+    IR.cloud.bindOAuth = async (id) => {
+      const all = IR.cloud._loadOAuth();
+      all[id] = { accessToken: 'fake-access', refreshToken: 'fake-refresh', expiresAt: Date.now() + 3600e3, email: 'ui@example.com', clientId: 'ui-google-client-id.apps.googleusercontent.com' };
+      IR.cloud._saveOAuth(all);
+      IR.cloud.saveCfg({ provider: id }, { noAuto: true, noUi: true });
+      IR.cloud.refreshUI();
+      return all[id];
+    };
+    return true;
+  })()`);
+  await evl("document.querySelector('[data-cloud-login]').click()");
+  await sleep(250);
+  check('网页登录绑定后：徽标变自动同步、显示已绑定邮箱、断开按钮出现', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); return !!(c.querySelector('[data-cloud-badge]').textContent === '自动同步' && c.querySelector('[data-cloud-oauth-state]').textContent.includes('已绑定') && c.querySelector('[data-cloud-oauth-state]').textContent.includes('ui@example.com') && c.querySelector('[data-cloud-logout]').hidden === false && c.querySelector('[data-cloud-login]').textContent === '重新授权'); })()") === true);
+  await evl("document.querySelector('[data-cloud-logout]').click()");
+  await sleep(150);
+  check('断开绑定后回到未配置、令牌被清除', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); let o = {}; try { o = JSON.parse(localStorage.getItem('ir.cloud.oauth.v1') || '{}'); } catch (e) {} return !!(c.querySelector('[data-cloud-badge]').textContent === '未配置' && c.querySelector('[data-cloud-logout]').hidden === true && !o.gdrive); })()") === true);
+  await evl(`(() => { const s = document.querySelector('[data-cloud-provider]'); s.value = 'onedrive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  check('切到 OneDrive：OAuth 面板 + 标题链接到 OneDrive', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); const t = c.querySelector('[data-cloud-title]'); return !!(c.querySelector('[data-cloud-client]') && t.href.indexOf('onedrive.live.com') >= 0 && t.textContent.includes('云同步 · OneDrive')); })()") === true);
+  await evl(`(() => { const s = document.querySelector('[data-cloud-provider]'); s.value = 'pan123'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  check('切到 123云盘：国内 WebDAV 预设提示与占位符', await evl("(() => { const c = document.querySelector('[data-cloud-card]'); return !!(c.querySelector('[data-cloud-url]').placeholder.includes('123pan') && c.querySelector('[data-cloud-hint]').textContent.includes('2TB')); })()") === true);
 
   /* ---------- 2. 服务商切换预填 URL / 提示 ---------- */
   await evl(`(() => { const s = document.querySelector('[data-cloud-provider]'); s.value = 'koofr'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -215,10 +247,10 @@ try {
   check('切到 InfiniCLOUD：地址留空并给占位示例', await evl("document.querySelector('[data-cloud-url]').value === '' && document.querySelector('[data-cloud-url]').placeholder.includes('teracloud.jp') && document.querySelector('[data-cloud-hint]').textContent.includes('20GB')") === true);
 
   /* ---------- 3. 自定义 WebDAV 填写 + 自动保存（密码只存 localStorage 云配置） ---------- */
+  await evl(`(() => { const s = document.querySelector('[data-cloud-provider]'); s.value = 'custom'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await evl(`(() => {
     const c = document.querySelector('[data-cloud-card]');
     const fire = (sel, ev) => { const el = c.querySelector(sel); el.dispatchEvent(new Event(ev || 'change', { bubbles: true })); };
-    const s = c.querySelector('[data-cloud-provider]'); s.value = 'custom'; s.dispatchEvent(new Event('change', { bubbles: true }));
     c.querySelector('[data-cloud-url]').value = ${JSON.stringify(DAV_URL)};
     c.querySelector('[data-cloud-dir]').value = 'InkLadderUI';
     c.querySelector('[data-cloud-user]').value = ${JSON.stringify(DAV_USER)};
@@ -284,6 +316,51 @@ try {
   const noopLog = davLog.slice(beforeNoop).map(e => e.method + ' ' + e.path);
   check('再次「立即同步」无变化：零上传，只读 manifest', noop.pushedTotal === 0 && noop.pulledTotal === 0 && noopLog.every(x => x.indexOf('GET ') === 0), JSON.stringify(noop) + ' ' + noopLog.join(' ; '));
 
+  /* ---------- 5b. 全量备份：导出整个软件（含书籍/图片/词库/设置/云同步配置），导入完整复原 ---------- */
+  const backupInfo = JSON.parse(await evl(`(async () => {
+    const data = await IR.exportBackup();
+    window.__bk = data;
+    return JSON.stringify({
+      version: data.version, kind: data.kind,
+      books: Array.isArray(data.books) ? data.books.length : -1,
+      hasImage: !!(data.books && data.books[0] && data.books[0].blocks && data.books[0].blocks.some(b => b.t === 'image' && String(b.src).startsWith('data:image/png'))),
+      vocab: Array.isArray(data.vocab) ? data.vocab.length : -1,
+      theme: data.settings && data.settings.theme,
+      cloudProvider: data.cloud && data.cloud.cfg && data.cloud.cfg.provider,
+      cloudPass: data.cloud && data.cloud.cfg && data.cloud.cfg.pass
+    });
+  })()`));
+  check('全量备份导出：含书籍/图片/词库/设置/云同步配置', backupInfo.version === 3 && backupInfo.kind === 'full' && backupInfo.books === 1 && backupInfo.hasImage && backupInfo.vocab === 2 && backupInfo.theme === 'night' && backupInfo.cloudProvider === 'custom' && backupInfo.cloudPass === DAV_PASS, JSON.stringify(Object.assign({}, backupInfo, { cloudPass: backupInfo.cloudPass ? '***' : '' })));
+
+  await evl(`(async () => {
+    /* 模拟导入前的一堆改动：新增书、改主题、删词、改云配置 */
+    await IR.bookStore.put({ id: 'tmp-extra', title: '临时书', blocks: [{ t: 'p', text: 'x' }] });
+    IR.settings.data.theme = 'paper';
+    IR.settings.save();
+    await IR.vocab.removeWord('dumb');
+    IR.cloud.saveCfg({ provider: 'nutstore', url: 'https://dav.jianguoyun.com/dav/', dir: 'Other', user: '', pass: '' }, { noAuto: true, noUi: true });
+    window.confirm = () => true;
+    IR.reloadAfterRestore = (msg) => { window.__restoreMsg = msg; };
+    await IR.importBackup(new File([JSON.stringify(window.__bk)], 'backup.json', { type: 'application/json' }));
+    return true;
+  })()`);
+  await waitFor("!!window.__restoreMsg", 8000, 'restore finished');
+  const restored = JSON.parse(await evl(`(async () => {
+    const books = await IR.bookStore.getAll();
+    const diskBooks = await IR.filestore.list('books').catch(() => []);
+    const cfg = IR.cloud._loadCfg();
+    return JSON.stringify({
+      msg: window.__restoreMsg,
+      theme: IR.settings.data.theme,
+      vocab: IR.vocab.cache.map(v => v.word).sort(),
+      books: books.map(b => ({ id: b.id, title: b.title, img: !!(b.blocks && b.blocks.some(x => x.t === 'image')) })),
+      diskBooks: diskBooks.slice().sort(),
+      cfgProvider: cfg.provider, cfgUrl: cfg.url, cfgDir: cfg.dir, cfgPass: cfg.pass
+    });
+  })()`));
+  check('导入全量备份：书籍（含图片）、词库、设置、云同步配置完整复原', restored.theme === 'night' && restored.vocab.join(',') === 'clean,dumb' && restored.books.length === 1 && restored.books[0].id === 'ui-bk1' && restored.books[0].img && restored.cfgProvider === 'custom' && restored.cfgUrl === DAV_URL && restored.cfgDir === 'InkLadderUI' && restored.cfgPass === DAV_PASS && restored.msg.includes('1 本书') && restored.msg.includes('2 个词'), JSON.stringify(Object.assign({}, restored, { cfgPass: restored.cfgPass ? '***' : '' })));
+  check('导入后磁盘存档同步重建：旧书文件被清掉，只留备份里的书', restored.diskBooks.length === 1 && restored.diskBooks[0] === 'ui-bk1.json', JSON.stringify(restored.diskBooks));
+
   /* ---------- 6. 界面紧凑度 / 响应式 / 截图 ---------- */
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 920, deviceScaleFactor: 1, mobile: false });
   await sleep(150);
@@ -295,7 +372,7 @@ try {
     const topRow = fields.filter(x => Math.abs(x.top - fields[0].top) < 4).length;
     return JSON.stringify({ h: Math.round(r.height), w: Math.round(r.width), topRow, overflowX: document.documentElement.scrollWidth - window.innerWidth });
   })()`));
-  check('桌面宽度：紧凑单行网格、无横向溢出', desk.topRow >= 5 && desk.h < 230 && desk.overflowX <= 1, JSON.stringify(desk));
+  check('桌面宽度：紧凑单行网格、无横向溢出', desk.topRow >= 5 && desk.h < 240 && desk.overflowX <= 1, JSON.stringify(desk));
   await evl("document.querySelector('[data-tab=\"storage\"]').click(); document.querySelector('[data-cloud-card]').scrollIntoView({ block: 'center' }); true");
   await sleep(250);
   await shoot('cloud-settings-desktop.png');

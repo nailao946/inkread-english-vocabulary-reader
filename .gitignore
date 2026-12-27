@@ -66,6 +66,10 @@ android/local.properties
 android/.idea/
 android/captures/
 
+# ---------- 本地发布包（统一放 Release/ 各平台中文子文件夹，二进制不入库） ----------
+Release/*
+!Release/README.md
+
 # ---------- macOS 壳（macos/）----------
 macos/.build/
 macos/.swiftpm/

@@ -4,7 +4,7 @@
 
 **中文** | [English](./README.en.md)
 
-<img src="社交/图片/B站封面_1280x720.png" alt="墨阶 InkLadder —— 按你的词汇量，把英文原版书读下去" width="100%">
+<img src="Docs/社交/图片/B站封面_1280x720.png" alt="墨阶 InkLadder —— 按你的词汇量，把英文原版书读下去" width="100%">
 
 一款**本地优先**的电脑/手机英语精读工具：以你自己的词汇量为基准，给文章里的每个词着色——
 **生词红色、在学蓝色，已学词保持正文原来的字体颜色**（三色可自定义）；点词即查，配合本地 TTS 发音、段落翻译和 AI 翻译。
@@ -46,13 +46,13 @@
 
 | 为什么读不下去 | 三色标记、段落与 AI 翻译 | 视频和网页也能测难度 |
 | --- | --- | --- |
-| ![为什么读不下去](社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![三色标记与翻译](社交/图片/配图_03_三色标记_1080x1440.png) | ![视频和网页难度](社交/图片/配图_04_看视频先测难度_1080x1440.png) |
+| ![为什么读不下去](Docs/社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![三色标记与翻译](Docs/社交/图片/配图_03_三色标记_1080x1440.png) | ![视频和网页难度](Docs/社交/图片/配图_04_看视频先测难度_1080x1440.png) |
 
 | AI 找书 | AI 写书 | 免费与下载 |
 | --- | --- | --- |
-| ![AI 找书](社交/图片/配图_05_AI找书_1080x1440.png) | ![AI 写书](社交/图片/配图_06_AI写书_1080x1440.png) | ![免费与下载](社交/图片/配图_07_免费与下载_1080x1440.png) |
+| ![AI 找书](Docs/社交/图片/配图_05_AI找书_1080x1440.png) | ![AI 写书](Docs/社交/图片/配图_06_AI写书_1080x1440.png) | ![免费与下载](Docs/社交/图片/配图_07_免费与下载_1080x1440.png) |
 
-<p align="center"><img src="社交/截图/阅读界面.png" width="92%" alt="墨阶 InkLadder 阅读界面：三色标记、段落翻译、AI 翻译与点词查词"></p>
+<p align="center"><img src="Docs/社交/截图/阅读界面.png" width="92%" alt="墨阶 InkLadder 阅读界面：三色标记、段落翻译、AI 翻译与点词查词"></p>
 
 ---
 
@@ -65,12 +65,13 @@ READ/
 │   ├── css/ js/ lib/ dict/ tests/ tools/
 │   └── start-server.bat
 ├── wpf/          WPF 桌面版（WPF + WebView2 壳，见 wpf/构建说明.md）
-│   ├── InkLadder.slnx / InkLadder.sln   （VS 2022 17.10+ 用 slnx，老版本用 sln）
-│   └── bin/Release/net8.0-windows/InkLadder.exe（已编译，可直接双击）
+│   └── InkLadder.slnx / InkLadder.sln   （VS 2022 17.10+ 用 slnx，老版本用 sln）
 ├── android/      Android 版（原生 WebView + 内置 LocalServer Java 壳，见 android/README.md）
 ├── macos/        macOS 版（原生 WKWebView + 内置 LocalServer Swift 壳，见 macos/README.md）
+├── plugin/       浏览器扩展版（Chrome / Edge / Firefox）
+├── Release/      本地发布包（不入库；按中文子目录分 web版 / pc版 / 安卓版 / mac版本 / 插件版）
+├── Docs/         文档与宣传资料（含 screenshots/ 与 社交/ 全套社媒物料）
 ├── .github/workflows/build-apps.yml   CI：构建 Android APK 与 macOS .app
-├── docs/screenshots/  README 宣传头图与真实界面截图
 ├── THEMES.md     5 套主题规范 + 维护契约（所有端共用）
 ├── HANDOVER.md   架构 / 交接说明
 ├── README.md     本文件
@@ -161,7 +162,7 @@ READ/
 
 ## 🖥️ 如何运行（WPF 桌面版）
 
-- **免 VS**：直接双击 `wpf/bin/Release/net8.0-windows/InkLadder.exe`。
+- **免 VS**：直接双击 `Release/pc版/InkLadder-PC-v0.8.0-win-x64.exe`（本地发布包，仓库不提交二进制）。
 - **自包含**：前端资源（含 51MB 词典分片）在编译时全部内嵌进 `InkLadder.dll`，
   运行时不需要 web 文件夹、不依赖外部服务器；内置本地服务把内嵌资源以 `http://127.0.0.1:端口`
   提供给 WebView2（因此 Service Worker / IndexedDB / PDF Worker / TTS 均为标准行为），
@@ -339,7 +340,7 @@ git commit -m "feat(plugin): ..."
 git push
 ```
 
-`.gitignore` 已排除构建产物（`wpf/bin`、`wpf/obj`）、运行日志、测试临时文件与真实电子书样本
+`.gitignore` 已排除构建产物（`wpf/bin`、`wpf/obj`、`plugin/dist`、`android/app/build` 等）与本地发布包 `Release/*`（仅保留 `Release/README.md`），以及运行日志、测试临时文件与真实电子书样本
 （`web/tests/samples/` 下的小样本为测试所需，已保留）。
 
 ---

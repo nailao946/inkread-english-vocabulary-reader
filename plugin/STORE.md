@@ -15,7 +15,7 @@
 - [ ] `node plugin/tools/gen-icons.mjs` → 确认 `plugin/icons/*.png`（16/32/48/128）
 - [ ] `node plugin/tools/gen-store.mjs` → 确认 `plugin/store/logo-300.png`、`promo-440x280.png`、`marquee-1400x560.png`
 - [x] 截图 3–5 张（1280×800）→ `plugin/store/screenshots/01..03`（`node plugin/tools/gen-screens.mjs`），见 §8.1
-- [ ] 隐私政策已托管到一个公开 URL（见 §6，可放仓库 `docs/privacy.html` + GitHub Pages）
+- [ ] 隐私政策已托管到一个公开 URL（见 §6，可放仓库 `Docs/privacy.html` + GitHub Pages）
 - [ ] 支持/主页 URL 可访问
 - [ ] `manifest.json` 与 `manifest.firefox.json` 的 `version` 递增
 - [ ] 商店后台填写「权限理由」与「数据使用声明」（见 §5、§6）
@@ -128,7 +128,7 @@ PRIVACY
 | 账号要求 | 无 |
 | 远程代码 | **无**（全部 JS 随包分发；不加载任何远程脚本） |
 | 主页 / 支持 URL | `https://github.com/nailao946/inkread-english-vocabulary-reader` · 支持联系人：`https://github.com/nailao946/inkread-english-vocabulary-reader/issues` |
-| 隐私政策 URL | `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html`（见 §6） |
+| 隐私政策 URL | `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/Docs/privacy.html`（见 §6） |
 | 最低浏览器版本 | Chrome/Edge ≥ 109（offscreen API）；Firefox ≥ 109 |
 
 ---
@@ -172,7 +172,7 @@ PRIVACY
 | 大宣传图 1400×560 | `plugin/store/marquee-1400x560.png` ✅ 已生成 |
 | 截图（1–10 张） | **必填**；1280×800 或 640×400，推荐 1280×800 |
 | 搜索词（可选） | `生词量, 词汇量, 英语学习, YouTube, 哔哩哔哩, CEFR, 蓝思, 分级阅读, 单词` |
-| 隐私政策 URL | **必填**（Edge 强制）→ `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html` |
+| 隐私政策 URL | **必填**（Edge 强制）→ `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/Docs/privacy.html` |
 | 支持联系人 | GitHub Issues URL（`https://github.com/nailao946/inkread-english-vocabulary-reader/issues`，不留邮箱） |
 | 权限理由 | §5 |
 | 数据使用 | §6 |
@@ -341,7 +341,7 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 </html>
 ```
 
-> 实际落位：`docs/privacy.html`，公开地址 `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html`。
+> 实际落位：`Docs/privacy.html`，公开地址 `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/Docs/privacy.html`。
 > 2026-12-27 已用个人开发者账号 `king` 提交 Edge 商店更新（扩展入口已存在：`InkRead 墨读` v1.4.1 Live → 更新为 `墨阶 InkLadder` v1.8.3，状态「正在审阅」，预计 7 个工作日；此前 v1.8.2 送审已取消）；评审通过后 Live 列表才会切换为新名称/版本。
 > 2026-12-27 同版本 `inkread-chrome-v1.8.3.zip` 已通过夸克插件中心「插件开发者上架申请」提交审核（分类：学习工具）。Chrome Web Store 因收费未提交；360 创作者中心要求个人身份证实名认证，未提交；QQ/搜狗浏览器未找到公开免费投稿入口。
 

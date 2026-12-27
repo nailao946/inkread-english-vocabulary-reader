@@ -101,6 +101,16 @@ READ/
 │  ├─ src/popup · src/options 弹出面板 / 设置页（含「绑定存档目录」交互）
 │  ├─ tests/                  test-core（307）· test-integration（358）· e2e-browser（215，真机 CDP）
 │  └─ tools/                  make-freq · calibrate · gen-icons · gen-store · check-syntax
+├─ Docs/                      文档与宣传资料
+│  ├─ privacy.html            浏览器商店隐私政策页
+│  ├─ screenshots/            README / 商店宣传图与真实界面截图
+│  └─ 社交/                   三平台文案、封面配图、截图、视频与质检记录
+├─ Release/                   本地发布包（不入库；仅 README.md 入库，按中文子目录分类，新版覆盖旧版）
+│  ├─ web版/                  InkLadder-Web-v<版本>.zip
+│  ├─ pc版/                   InkLadder-PC-v<版本>-win-x64.exe（单文件自包含）
+│  ├─ 安卓版/                 InkLadder-Android-v<版本>-debug.apk
+│  ├─ mac版本/                InkLadder-macOS-v<版本>.zip
+│  └─ 插件版/                 InkLadder-Plugin-Chrome-Edge-v<插件版本>.zip · InkLadder-Plugin-Firefox-v<插件版本>.zip
 ├─ THEMES.md                  主题规范与维护契约
 ├─ HANDOVER.md                本文件
 ├─ README.md / README.en.md   中英文说明
@@ -319,7 +329,8 @@ python web/tools/serve.py 8642          # 或双击 web/start-server.bat
 # 桌面版
 dotnet build wpf/InkLadder.slnx -c Release
 wpf/bin/Release/net8.0-windows/InkLadder.exe
-dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true   # 自包含单文件发布
+dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o <临时目录>   # 自包含单文件 → 复制到 Release/pc版/
+# 打包完成后可清理 wpf/bin、wpf/obj、android/app/build、android/.gradle、plugin/dist、plugin/data/dict（均在 .gitignore 内）
 
 # 无 GUI 冒烟测试内置服务（复用 LocalServer.cs）
 cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web" "port.txt"

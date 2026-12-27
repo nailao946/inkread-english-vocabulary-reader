@@ -40,13 +40,16 @@ git push origin main
 - `.github/workflows/build-apps.yml`：CI 构建 Android APK 与 macOS `.app`（推 main 自动跑）
 - `plugin/`：Chrome / Edge / Firefox 浏览器扩展（`node plugin/build.mjs` 生成 `plugin/dist/`，不入库）
 - `tools/`：辅助工具（`tools/gen-app-icons.mjs` 生成 Android mipmap 图标与 `macos/AppIcon.icns`）
+- `Release/`：**本机发布包统一放这里**（不入库，仅跟踪 `Release/README.md`），按中文子目录分类：`web版/`、`pc版/`、`安卓版/`、`mac版本/`、`插件版/`；出新版直接替换旧版文件，并同步更新 `Release/README.md` 中的版本号与文件名
+- `Docs/`：文档与宣传资料（`Docs/screenshots/` 存界面截图，`Docs/社交/` 存文案 / 封面配图 / 视频 / 质检记录），不再在根目录单独放 `docs/` 或 `社交/`
 - `THEMES.md`：5 套主题规范 + 维护契约（所有端共用，改主题要三端同步）
 - `HANDOVER.md`：架构 / 交接说明（开发者和 AI 先读这个）
 - `README.md`（中文主文档）/ `README.en.md`（英文）
 
 ## 不要提交（已写在 `.gitignore`）
 
-- 构建产物：`wpf/bin/`、`wpf/obj/`、`plugin/dist/`、`android/app/build/`、`android/.gradle/`、`macos/.build/`、`macos/dist/`、`*.dll`、`*.pdb`、`**/__pycache__/`
+- 构建产物：`wpf/bin/`、`wpf/obj/`、`plugin/dist/`、`plugin/data/dict/`、`android/app/build/`、`android/.gradle/`、`macos/.build/`、`macos/dist/`、`*.dll`、`*.pdb`、`**/__pycache__/`；打包进 `Release/` 后记得清理这些目录，保持仓库轻量
+- 本地发布包：`Release/*`（仅 `Release/README.md` 入库）；不要把 exe / apk / zip 提交进 git
 - 真实电子书：`*.mobi`、`*.epub`、`*.pdf` 等（仅保留 `web/tests/samples/` 下的小样本）
 - 缓存与临时文件：`web/tools/cache/`、`plugin/tools/_cache/`、`web/tests/edge-prof-*/`、`*.log`、`.workbuddy/`
 - 完整清单以仓库根目录 `.gitignore` 为准
@@ -54,7 +57,7 @@ git push origin main
 ## 文档规则（必须保持）
 
 - `README.md` 是**中文主文档**，开头标签 `**中文** | [English](./README.en.md)`；`README.en.md` 是英文版，开头标签 `[中文](./README.md) | **English**`。
-- 任何功能、用法、目录结构变化，**两份 README 同步更新**；涉及主题规范改 `THEMES.md`，涉及架构改 `HANDOVER.md`。
+- 任何功能、用法、目录结构变化，**两份 README 同步更新**；涉及主题规范改 `THEMES.md`，涉及架构改 `HANDOVER.md`；宣传/截图资料统一更新到 `Docs/`。
 
 ## 许可
 

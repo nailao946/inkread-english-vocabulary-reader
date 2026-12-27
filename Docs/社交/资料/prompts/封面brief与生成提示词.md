@@ -8,7 +8,7 @@
 - 字体：`Source Han Serif SC Heavy`（主标题）/ `Noto Sans SC`（说明、标签、UI 文案）；均为本机已安装字体。
 - 色彩 Token：`deep-paper #14110d`、`cream #f6edda`、`amber #ffbe5c`、`amber2 #ffd892`；三色标记色 `red #ff8078`、`blue #7db6ff`、`cream #f0e2cb`。
 - 层叠动作：`split-layer`。标题组在上，真实界面截图与状态标签在下 / 右侧，通过轻微旋转与阴影形成前后层级；截图不遮挡主标题关键词。
-- 图片来源：`docs/screenshots/reader.png`（真实阅读器界面）、`docs/screenshots/ai-generate.png`（真实 AI 生成书弹窗）、`plugin/store/screenshots/`（浏览器插件演示截图）；`web/icons/icon-192.png`（品牌图标）。
+- 图片来源：`Docs/screenshots/reader.png`（真实阅读器界面）、`Docs/screenshots/ai-generate.png`（真实 AI 生成书弹窗）、`plugin/store/screenshots/`（浏览器插件演示截图）；`web/icons/icon-192.png`（品牌图标）。
 
 ## 1. 小红书封面
 

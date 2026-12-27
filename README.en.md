@@ -4,7 +4,7 @@
 
 [中文](./README.md) | **English**
 
-<img src="社交/图片/B站封面_1280x720.png" alt="InkLadder — read English books at your own level" width="100%">
+<img src="Docs/社交/图片/B站封面_1280x720.png" alt="InkLadder — read English books at your own level" width="100%">
 
 A **local-first** intensive English reading tool for desktop and mobile. It colours every word in a
 text according to *your own* vocabulary — **unknown words in red, learning words in blue, and known
@@ -51,13 +51,13 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 
 | Why a book feels too hard | Colour coding, paragraph and AI translation | Difficulty checks for video and web pages |
 | --- | --- | --- |
-| ![Why a book feels too hard](社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![Colour coding and translation](社交/图片/配图_03_三色标记_1080x1440.png) | ![Video and web difficulty](社交/图片/配图_04_看视频先测难度_1080x1440.png) |
+| ![Why a book feels too hard](Docs/社交/图片/配图_02_为什么读不下去_1080x1440.png) | ![Colour coding and translation](Docs/社交/图片/配图_03_三色标记_1080x1440.png) | ![Video and web difficulty](Docs/社交/图片/配图_04_看视频先测难度_1080x1440.png) |
 
 | AI book recommendations | AI-generated books | Free and download |
 | --- | --- | --- |
-| ![AI book recommendations](社交/图片/配图_05_AI找书_1080x1440.png) | ![AI-generated books](社交/图片/配图_06_AI写书_1080x1440.png) | ![Free and download](社交/图片/配图_07_免费与下载_1080x1440.png) |
+| ![AI book recommendations](Docs/社交/图片/配图_05_AI找书_1080x1440.png) | ![AI-generated books](Docs/社交/图片/配图_06_AI写书_1080x1440.png) | ![Free and download](Docs/社交/图片/配图_07_免费与下载_1080x1440.png) |
 
-<p align="center"><img src="社交/截图/阅读界面.png" width="92%" alt="InkLadder reader with colour coding, paragraph translation, AI translation and word lookup"></p>
+<p align="center"><img src="Docs/社交/截图/阅读界面.png" width="92%" alt="InkLadder reader with colour coding, paragraph translation, AI translation and word lookup"></p>
 
 ---
 
@@ -70,12 +70,13 @@ READ/
 │   ├── css/ js/ lib/ dict/ tests/ tools/
 │   └── start-server.bat
 ├── wpf/          WPF desktop app (WPF + WebView2 shell — see wpf/构建说明.md)
-│   ├── InkLadder.slnx / InkLadder.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
-│   └── bin/Release/net8.0-windows/InkLadder.exe  (pre-built, double-click to run)
+│   └── InkLadder.slnx / InkLadder.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
 ├── android/      Android app (native WebView + embedded LocalServer Java shell — see android/README.md)
 ├── macos/        macOS app (native WKWebView + embedded LocalServer Swift shell — see macos/README.md)
+├── plugin/       Browser extension (Chrome / Edge / Firefox)
+├── Release/      Local release packages (not tracked; Chinese subfolders: web版 / pc版 / 安卓版 / mac版本 / 插件版)
+├── Docs/         Documentation & promo materials (screenshots/ and 社交/ social media assets)
 ├── .github/workflows/build-apps.yml   CI: builds the Android APK and the macOS .app
-├── docs/screenshots/  README hero banner and real UI screenshots
 ├── THEMES.md     Theme spec + maintenance contract (shared by all front-ends)
 ├── HANDOVER.md   Architecture / handover notes (for developers and AI agents)
 ├── README.md     Chinese README
@@ -178,7 +179,7 @@ READ/
 
 ## 🖥️ Running the desktop app (WPF)
 
-- **No Visual Studio needed**: double-click `wpf/bin/Release/net8.0-windows/InkLadder.exe`.
+- **No Visual Studio needed**: double-click `Release/pc版/InkLadder-PC-v0.8.0-win-x64.exe` (local release package; binaries are not committed to git).
 - **Self-contained**: all front-end assets (including the 51 MB dictionary shards) are embedded into
   `InkLadder.dll` at build time, so no `web/` folder or external server is required at runtime. An
   embedded HTTP server on `127.0.0.1` serves them to WebView2 (giving standard behaviour for service

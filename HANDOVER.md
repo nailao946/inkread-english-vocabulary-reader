@@ -79,7 +79,7 @@ READ/
 │  ├─ server-smoke/           LocalServer 的无 GUI 冒烟测试宿主（复用同一份 LocalServer.cs）
 │  ├─ gen-app-icons.mjs       生成 Android mipmap 图标与 macos/AppIcon.icns（复用 plugin/tools/icon-art.mjs 几何）
 │  └─ store-test/             （临时）存档测试目录，测试结束自动清理
-├─ .github/workflows/build-apps.yml  CI：ubuntu 构建 Android debug APK；macos-14 跑 UNIVERSAL=1 bash macos/build.sh；上传产物
+├─ .github/workflows/build-apps.yml  CI：ubuntu 构建 Android debug APK；macos-latest 跑 UNIVERSAL=1 bash macos/build.sh；上传产物
 ├─ plugin/                    浏览器扩展「InkLadder Video」（Chrome/Edge/Firefox，MV3；详见其 README）
 │  ├─ manifest.json           Chrome/Edge 清单（service_worker）
 │  ├─ manifest.firefox.json   Firefox 清单（event page）
@@ -365,7 +365,7 @@ node tools/gen-app-icons.mjs
 | `node web/tests/test-dict.mjs` | 词典分片、lookup、词形还原、file:// 降级 |
 | `node web/tests/test-native-shell.mjs` | **原生壳适配层**：Android/macOS 桥约定、TTS 垫片（speak/onend/cancel/pause/voices）、保存回执、Android 返回键逐级收起、浏览器空操作、index/sw/vocab/settings 静态接线 |
 | Android 构建校验（本机或 CI） | `cd android && ./gradlew assembleDebug`：Java 编译 + APK 内 `assets/web/**` 与 `web/` 逐文件一致（排除 tests/tools/start-server.bat） |
-| `bash macos/build.sh`（macOS / CI `macos-14`） | SwiftPM 编译 + 组装 `InkLadder.app` + 通用二进制 + zip 产物 |
+| `bash macos/build.sh`（macOS / CI `macos-latest`） | SwiftPM 编译 + 组装 `InkLadder.app` + 通用二进制 + zip 产物 |
 | `node web/tests/mobi-repro.mjs [文件]` | 用真实 MOBI 复现导入问题（诊断工具） |
 | `node plugin/tests/test-core.mjs` | **扩展核心**：分词/词形还原/覆盖率/等级档位/词频分层/站点识别/字幕解析（json3+srv3）/词表解析/三端词库合并回写 |
 | `node plugin/tests/test-integration.mjs` | **扩展集成**：两份 manifest 字段与资源存在性、import 依赖图、HTML 资源、离屏文档接线、端到端分析管线、商店资料与品牌图 |

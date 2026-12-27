@@ -38,7 +38,7 @@ macos/
 
 ```bash
 bash macos/build.sh              # 本机架构 → macos/dist/InkLadder.app 与 macos/dist/InkLadder-macOS.zip
-UNIVERSAL=1 bash macos/build.sh  # arm64 + x86_64 通用二进制（GitHub Actions macos-14 即跑这个）
+UNIVERSAL=1 bash macos/build.sh  # arm64 + x86_64 通用二进制（GitHub Actions 的 macos-latest 即跑这个）
 open macos/dist/InkLadder.app
 ```
 

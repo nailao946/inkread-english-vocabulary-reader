@@ -186,7 +186,7 @@ READ/
 
 - **直接使用**：下载 CI 产物 `InkLadder-macOS.zip` 解压得到 `InkLadder.app`，拖进「应用程序」。未做公证的 ad-hoc 签名首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/InkLadder.app`。
 - **和桌面版功能一致**：内置 `127.0.0.1:17890` 本地服务（静态资源 + `/__proxy` + `/__store`），默认存档目录 `~/Documents/InkLadder`（自动迁移旧 `Documents/InkRead`）；系统 TTS 走 `AVSpeechSynthesizer`（垫成 `speechSynthesis`），导出文件存到 `~/Downloads`，文件选择 / `confirm` / `alert` / 外链 / 新窗口 / `<a download>` 均有原生实现，编辑菜单支持 ⌘C/⌘V/⌘A、⌘R 重载、⌘+/⌘-/⌘0 缩放。
-- **要编译**（macOS 12+，Xcode Command Line Tools）：`bash macos/build.sh`（本机架构）或 `UNIVERSAL=1 bash macos/build.sh`（arm64 + x86_64 通用二进制），产物在 `macos/dist/InkLadder.app` 与 `macos/dist/InkLadder-macOS.zip`。无需 Xcode 工程文件，SwiftPM 编译后自动组装 .app、拷贝 `web/`、ad-hoc 签名并打包 zip；CI 的 `macos-14` 任务即跑此脚本。
+- **要编译**（macOS 12+，Xcode Command Line Tools）：`bash macos/build.sh`（本机架构）或 `UNIVERSAL=1 bash macos/build.sh`（arm64 + x86_64 通用二进制），产物在 `macos/dist/InkLadder.app` 与 `macos/dist/InkLadder-macOS.zip`。无需 Xcode 工程文件，SwiftPM 编译后自动组装 .app、拷贝 `web/`、ad-hoc 签名并打包 zip；CI 的 `macos-latest` 任务即跑此脚本。
 
 ---
 

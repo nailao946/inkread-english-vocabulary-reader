@@ -149,7 +149,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthesizerD
 
     private static func uniqueURL(in dir: URL, name: String) -> URL {
         let fm = FileManager.default
-        var url = dir.appendingPathComponent(name)
+        let url = dir.appendingPathComponent(name)
         if !fm.fileExists(atPath: url.path) { return url }
         let ext = url.pathExtension
         let base = url.deletingPathExtension().lastPathComponent

@@ -200,7 +200,7 @@ READ/
 
 - **Use it**: download the `InkLadder-macOS.zip` CI artifact, unzip `InkLadder.app` and move it to Applications. It is ad-hoc signed (not notarised); on first launch right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/InkLadder.app`.
 - **Same features as the desktop app**: embedded `127.0.0.1:17890` server (static assets + `/__proxy` + `/__store`), default archive `~/Documents/InkLadder` (auto-migrates the legacy `Documents/InkRead`); system TTS via `AVSpeechSynthesizer` (shimmed as `speechSynthesis`), exports saved to `~/Downloads`, native file panel / `confirm` / `alert` / external links / new windows / `<a download>`, plus an Edit menu for ⌘C/⌘V/⌘A, ⌘R reload and ⌘+/⌘-/⌘0 zoom.
-- **Build** (macOS 12+, Xcode Command Line Tools): `bash macos/build.sh` (host architecture) or `UNIVERSAL=1 bash macos/build.sh` (arm64 + x86_64 universal binary); outputs `macos/dist/InkLadder.app` and `macos/dist/InkLadder-macOS.zip`. No Xcode project is needed — SwiftPM builds it, the script assembles the .app, copies `web/`, ad-hoc signs and zips it; the CI `macos-14` job runs exactly this script.
+- **Build** (macOS 12+, Xcode Command Line Tools): `bash macos/build.sh` (host architecture) or `UNIVERSAL=1 bash macos/build.sh` (arm64 + x86_64 universal binary); outputs `macos/dist/InkLadder.app` and `macos/dist/InkLadder-macOS.zip`. No Xcode project is needed — SwiftPM builds it, the script assembles the .app, copies `web/`, ad-hoc signs and zips it; the CI `macos-latest` job runs exactly this script.
 
 ---
 

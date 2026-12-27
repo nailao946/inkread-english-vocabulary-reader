@@ -591,7 +591,6 @@ final class LocalServer {
             return "url(\(g1)\(base)/"
         }
         out = replaceMatches(adAttrRE, in: out) { m, ns in
-            let g1 = ns.substring(with: m.range(at: 1))
             let g2 = ns.substring(with: m.range(at: 2))
             let g3 = ns.substring(with: m.range(at: 3))
             if isAdHost(g3) { return "data-inkread-blocked=\(g2)\(g3)\(g2)" }

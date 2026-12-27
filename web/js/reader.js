@@ -59,10 +59,11 @@ IR.reader = {
     { lv: 8, name: '传奇', band: '∞', min: 10000 }
   ],
   newGroup(name, icon) {
+    const now = Date.now();
     const g = {
-      id: 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      id: 'g_' + now.toString(36) + Math.random().toString(36).slice(2, 5),
       name: (name || '').trim() || '未命名分组',
-      icon: icon || '', createdAt: Date.now()
+      icon: icon || '', createdAt: now, updatedAt: now
     };
     this.groups().push(g);
     this.saveGroups();
@@ -73,12 +74,17 @@ IR.reader = {
     if (!g) return;
     if (name != null && name.trim()) g.name = name.trim();
     if (icon != null) g.icon = icon;
+    g.updatedAt = Date.now();
     this.saveGroups();
   },
   removeGroup(id) {
     const i = this.groups().findIndex(x => x.id === id);
     if (i < 0) return;
     this.groups().splice(i, 1);
+    const s = IR.settings.data;
+    s.shelf = s.shelf || {};
+    s.shelf.groupTombs = s.shelf.groupTombs || {};
+    s.shelf.groupTombs[id] = Date.now();
     this.saveGroups();
     IR.bookStore.getAll().then(books => {
       books.filter(b => b.grpId === id).forEach(b => { b.grpId = ''; IR.bookStore.put(b); });
@@ -467,7 +473,12 @@ IR.reader = {
     const listEl = IR.$('#shelfList');
     const barEl = IR.$('#shelfGroups');
     const books = await IR.bookStore.getAll();
+    const groups = this.groups();
+    const gids = new Set(groups.map(g => g.id));
+    /* 分组未同步到/被删时，书不能从「全部」视图消失：仅展示层按未分组处理，不改写原始 grpId（分组稍后同步到会自动归位） */
+    const effGrp = b => (b && b.grpId && gids.has(b.grpId)) ? b.grpId : '';
     books.sort((a, b) => b.addedAt - a.addedAt);
+    if (this.shelfFilter !== 'all' && this.shelfFilter !== '__none__' && !gids.has(this.shelfFilter)) this.shelfFilter = 'all';
     this._hudBooks = books;
     this.renderVocabHud();
     IR.$('#shelfEmptyActions').hidden = books.length > 0;
@@ -479,9 +490,8 @@ IR.reader = {
       return;
     }
 
-    const groups = this.groups();
-    const counts = { '': books.filter(b => !b.grpId).length };
-    groups.forEach(g => { counts[g.id] = books.filter(b => b.grpId === g.id).length; });
+    const counts = { '': books.filter(b => !effGrp(b)).length };
+    groups.forEach(g => { counts[g.id] = books.filter(b => effGrp(b) === g.id).length; });
 
     /* 分组条（保留最初的形态）：全部 / 未分组 / 各分组 / ＋新建 */
     const chip = (val, label) => `<button class="group-chip${this.shelfFilter === val ? ' active' : ''}" data-goto="${IR.esc(val)}">${label}</button>`;
@@ -495,8 +505,8 @@ IR.reader = {
       /* 全部视图（手机桌面式）：分组＝文件夹卡（占一个书位，点开进入分组），
          未分组的书像散落的 App 一样直接平铺在同一宫格 */
       const cells = [];
-      groups.forEach(g => cells.push(this._folderCellHtml(g, this.sortByReading(books.filter(b => b.grpId === g.id)))));
-      const un = books.filter(b => !b.grpId);
+      groups.forEach(g => cells.push(this._folderCellHtml(g, this.sortByReading(books.filter(b => effGrp(b) === g.id)))));
+      const un = books.filter(b => !effGrp(b));
       un.forEach(b => cells.push(this._coverCellHtml(b)));
       listEl.className = 'shelf-grid-wrap';
       listEl.innerHTML = cells.length
@@ -506,8 +516,8 @@ IR.reader = {
       /* 分组视图（含"未分组"）：封面宫格 */
       const g = this.shelfFilter === '__none__' ? null : groups.find(x => x.id === this.shelfFilter);
       const inGroup = this.sortByReading(this.shelfFilter === '__none__'
-        ? books.filter(b => !b.grpId)
-        : books.filter(b => b.grpId === this.shelfFilter));
+        ? books.filter(b => !effGrp(b))
+        : books.filter(b => effGrp(b) === this.shelfFilter));
       listEl.className = 'shelf-grid-wrap';
       listEl.innerHTML = inGroup.length
         ? this._coverGridHtml(inGroup)

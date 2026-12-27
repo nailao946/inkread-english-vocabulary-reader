@@ -951,6 +951,55 @@
       }
       return out;
     },
+    _mergeShelf(localShelf, remoteShelf) {
+      const a = localShelf && typeof localShelf === 'object' ? localShelf : {};
+      const b = remoteShelf && typeof remoteShelf === 'object' ? remoteShelf : {};
+      const gmap = new Map();
+      const addGroups = list => {
+        if (!Array.isArray(list)) return;
+        list.forEach(g => {
+          if (!g || typeof g !== 'object' || !g.id) return;
+          const cur = gmap.get(g.id);
+          if (!cur) { gmap.set(g.id, clone(g)); return; }
+          const ct = num(cur.updatedAt) || num(cur.createdAt);
+          const nt = num(g.updatedAt) || num(g.createdAt);
+          gmap.set(g.id, nt > ct ? Object.assign({}, cur, clone(g)) : Object.assign({}, clone(g), cur));
+        });
+      };
+      addGroups(a.groups);
+      addGroups(b.groups);
+      const tombs = new Map();
+      const addTombs = obj => {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        Object.keys(obj).forEach(id => {
+          const at = num(obj[id]);
+          if (id && at > (tombs.get(id) || 0)) tombs.set(id, at);
+        });
+      };
+      addTombs(a.groupTombs);
+      addTombs(b.groupTombs);
+      Array.from(tombs.keys()).forEach(id => {
+        const g = gmap.get(id);
+        if (!g) return;
+        const gt = num(g.updatedAt) || num(g.createdAt);
+        if ((tombs.get(id) || 0) >= gt) gmap.delete(id);
+        else tombs.delete(id);
+      });
+      const groups = Array.from(gmap.values()).sort((x, y) =>
+        (num(x.createdAt) || 0) - (num(y.createdAt) || 0) || String(x.id).localeCompare(String(y.id)));
+      const groupTombs = {};
+      Array.from(tombs.keys()).sort().forEach(id => { groupTombs[id] = tombs.get(id); });
+      return { groups, groupTombs };
+    },
+    _shelfSig(shelf) {
+      const s = shelf && typeof shelf === 'object' ? shelf : {};
+      const gs = (Array.isArray(s.groups) ? s.groups : []).filter(g => g && g.id)
+        .map(g => [g.id, g.name || '', g.icon || '', num(g.createdAt), num(g.updatedAt)])
+        .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+      const ts = Object.keys(s.groupTombs || {}).filter(k => num(s.groupTombs[k]))
+        .map(k => [k, num(s.groupTombs[k])]).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+      return JSON.stringify({ g: gs, t: ts });
+    },
     _mergeSettings(remote, cfg) {
       const c = cfg || this.cfg || this._loadCfg();
       const local = (IR.settings && IR.settings.data) || {};
@@ -961,6 +1010,7 @@
       out.reader = Object.assign({}, local.reader || {}, r.reader || {}, {
         keys: Object.assign({}, (local.reader && local.reader.keys) || {}, (r.reader && r.reader.keys) || {})
       });
+      out.shelf = this._mergeShelf(local.shelf, r.shelf);
       out.ai = Object.assign({}, local.ai || {}, r.ai || {});
       if (!Array.isArray(out.ai.models)) out.ai.models = [];
       out.ai.models = out.ai.models.map(m => Object.assign({}, m));
@@ -1010,6 +1060,7 @@
         this._applying = false;
       }
       this._refreshSettingsUi();
+      return merged;
     },
     _refreshSettingsUi() {
       try {
@@ -1089,9 +1140,15 @@
       }
 
       if (!localChanged && remoteChanged) {
-        await this._applyRemoteSettings(remoteSettings);
+        const merged = await this._applyRemoteSettings(remoteSettings);
         markSynced(rAt, rAt);
         ctx.pulled.settings++;
+        /* 若本机自带的分组被合并保留，补传回云端，让其他设备也能拿到 */
+        if (merged && this._shelfSig(merged.shelf) !== this._shelfSig(remoteSettings.shelf)) {
+          const pushAt = Math.max(Date.now(), rAt + 1);
+          await this._pushSettings(manifest, ctx, pushAt);
+          markSynced(pushAt, pushAt);
+        }
         return;
       }
 
@@ -1099,10 +1156,12 @@
       if (localAt >= rAt) {
         const localLog = (IR.settings.data.reader && IR.settings.data.reader.readLog) || {};
         const remoteLog = (remoteSettings.reader && remoteSettings.reader.readLog) || {};
+        const mergedShelf = this._mergeShelf(IR.settings.data.shelf, remoteSettings.shelf);
         this._applying = true;
         try {
           if (!IR.settings.data.reader) IR.settings.data.reader = {};
           IR.settings.data.reader.readLog = this._mergeReadLog(localLog, remoteLog);
+          IR.settings.data.shelf = mergedShelf;
           if (typeof IR.settings.save === 'function') IR.settings.save();
         } finally { this._applying = false; }
         const pushAt = Math.max(localAt, rAt + 1);
@@ -1114,10 +1173,11 @@
         const remoteLog = (copy.reader && copy.reader.readLog) || {};
         copy.reader = copy.reader || {};
         copy.reader.readLog = this._mergeReadLog(localLog, remoteLog);
-        await this._applyRemoteSettings(copy);
+        const merged = await this._applyRemoteSettings(copy);
         ctx.pulled.settings++;
-        /* 阅读日志按天合并后，若本机有远端没有的记录，立即把合并结果补传云端（否则本机这一天的阅读记录永远到不了另一台设备） */
-        if (this._logHasMore(localLog, remoteLog)) {
+        /* 阅读日志 / 分组按合并后补传：否则本机独有的记录或分组永远到不了另一台设备 */
+        const shelfMerged = !!(merged && this._shelfSig(merged.shelf) !== this._shelfSig(remoteSettings.shelf));
+        if (this._logHasMore(localLog, remoteLog) || shelfMerged) {
           const pushAt = Math.max(Date.now(), rAt + 1);
           await this._pushSettings(manifest, ctx, pushAt);
           markSynced(pushAt, pushAt);

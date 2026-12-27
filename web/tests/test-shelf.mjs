@@ -132,6 +132,8 @@ check('进度 100% 自动标为已读', b2.readState === 'done' && !!b2.finished
 R.shelfFilter = 'all';
 IR.settings.data.shelf.groups = [{ id: 'gx', name: '待读', icon: '📚', createdAt: 1 }];
 await IR.bookStore.put({ id: 'b3', title: 'Boundless', author: 'R. A. Salvatore', fmt: 'MOBI', wordCount: 117743, progress: 0.42, addedAt: Date.now(), grpId: 'gx', stats: { level: 2, levelText: '适中', tier: 'i+1 理想区' } });
+/* 云端拉来的书如果带着已不存在/未同步到的分组 id，也必须可见，不能被“全部”视图藏住 */
+await IR.bookStore.put({ id: 'b_orphan', title: 'Homeland', progress: 0.5, addedAt: Date.now() + 10, grpId: 'g_missing' });
 store['#shelfList'] = makeEl();
 store['#shelfGroups'] = makeEl();
 store['#shelfCrumb'] = makeEl();
@@ -146,6 +148,8 @@ check('分组渲染为文件夹卡（占一个书位）', /folder-cell/.test(gri
 check('文件夹卡有图标徽章与数量', grid2.indexOf('📚') >= 0 && /sg-pct">1 本/.test(grid2) && /data-folder-menu="gx"/.test(grid2));
 check('文件夹卡有分组菜单按钮', /data-folder-menu="gx"/.test(grid2));
 check('未分组的书平铺在网格中', /data-id="b1"/.test(grid2) && /data-id="b2"/.test(grid2));
+check('失效分组的书按未分组显示（不再凭空消失）', /data-id="b_orphan"/.test(grid2) && /未分组 <b>3<\/b>/.test(bar1));
+check('失效分组引用不删除（分组稍后同步到可自动归位）', (await IR.bookStore.get('b_orphan')).grpId === 'g_missing');
 check('书卡含状态徽章与进度百分比', /book-state (done|reading|unread)/.test(grid2) && /sg-pct">42%/.test(grid2));
 check('全部视图隐藏面包屑', store['#shelfCrumb'].hidden === true);
 

@@ -546,6 +546,56 @@ try {
   const rA5 = await A.sync();
   check('A 拿到 B 的阅读日志并保持新主题', A.IR.settings.data.theme === 'night' && A.IR.settings.data.reader.readLog['2026-12-24'] && A.IR.settings.data.reader.readLog['2026-12-24'].sec === 55 && rA5.summary.pushedTotal === 0, JSON.stringify(rA5.summary));
 
+  /* ---- 4b. 书架分组随设置同步：手机本地较新的设置不能把云端分组覆盖成空；PC 遇到空分组要补回 ---- */
+  {
+    const PE = '/dav/InkLadderGroups';
+    const E = newDevice('E', defaultSettings('E', {
+      theme: 'pc-theme',
+      shelf: { groups: [{ id: 'g_pc', name: 'Weird School', icon: '📚', createdAt: 1000, updatedAt: 2000 }] }
+    }));
+    await E.init();
+    E.config({ url: BASE, dir: 'InkLadderGroups', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    E.saveSettings();
+    await E.addBook(sampleBook('gbk1', 'Homeland', { grpId: 'g_pc' }));
+    const rE1 = await E.sync();
+    check('E 首次同步上传书本与分组', rE1.summary.pushed.books === 1 && !!(dav.json(PE + '/settings.json').settings.shelf.groups || []).find(g => g.id === 'g_pc'), JSON.stringify(rE1.summary));
+
+    const F = newDevice('F', defaultSettings('F', { theme: 'phone-theme' }));
+    await F.init();
+    F.config({ url: BASE, dir: 'InkLadderGroups', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    await sleep(10);
+    F.saveSettings(s => { s.theme = 'phone-theme'; s.reader.readLog = s.reader.readLog || {}; s.reader.readLog['2026-12-25'] = { sec: 30, books: [] }; });
+    const rF1 = await F.sync();
+    const fGroups = F.IR.settings.data.shelf.groups || [];
+    check('F 手机先改设置再同步：拉取到书且合并保留云端分组',
+      F.books.has('gbk1') && fGroups.some(g => g.id === 'g_pc') && (dav.json(PE + '/settings.json').settings.shelf.groups || []).some(g => g.id === 'g_pc'),
+      JSON.stringify({ books: [...F.books.keys()], groups: fGroups, summary: rF1.summary }));
+
+    /* 模拟旧版手机把云端 settings.json 的分组写成空数组（时间更新） */
+    const bad = dav.json(PE + '/settings.json');
+    bad.updatedAt = Date.now() + 50;
+    bad.settings.shelf = { groups: [] };
+    dav.putRaw(PE + '/settings.json', JSON.stringify(bad));
+    const mf = dav.json(PE + '/manifest.json');
+    mf.settings.updatedAt = bad.updatedAt;
+    dav.putRaw(PE + '/manifest.json', JSON.stringify(mf));
+    await sleep(10);
+    E.saveSettings(s => { s.theme = 'pc-theme-2'; });
+    const rE2 = await E.sync();
+    const eGroups = E.IR.settings.data.shelf.groups || [];
+    check('E 远端缺分组：保留本机分组并自动补传云端',
+      eGroups.some(g => g.id === 'g_pc') && (dav.json(PE + '/settings.json').settings.shelf.groups || []).some(g => g.id === 'g_pc') && rE2.summary.pushed.settings >= 1,
+      JSON.stringify({ groups: eGroups, pushed: rE2.summary.pushed, remote: dav.json(PE + '/settings.json').settings.shelf.groups }));
+
+    /* 删除分组会带墓碑同步，另一台设备的旧分组不会复活 */
+    await sleep(80);
+    const delAt = Date.now() + 10000;
+    E.saveSettings(s => { s.shelf.groups = []; s.shelf.groupTombs = { g_pc: delAt }; });
+    await E.sync();
+    await F.sync();
+    check('删除分组同步到另一台设备且不复活', !(F.IR.settings.data.shelf.groups || []).some(g => g.id === 'g_pc'), JSON.stringify(F.IR.settings.data.shelf));
+  }
+
   /* ---- 5. 关闭「同步 API Key」：云端不存密钥，拉取不覆盖本机密钥 ---- */
   const C = newDevice('C', defaultSettings('C', {
     theme: 'c-theme',

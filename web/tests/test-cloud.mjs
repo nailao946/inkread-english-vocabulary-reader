@@ -643,6 +643,71 @@ try {
       JSON.stringify({ pushed: rP2.summary.pushed, pulled: rP2.summary.pulled, remoteKey: pm3.settings.api.youdao.secret, remoteModels: (pm3.settings.ai.models || []).length }));
   }
 
+  /* ---- 4d. 云端 vocab.json 损坏 / 包装格式：自动备份并用本机词库修复，不阻塞设置与书本同步 ---- */
+  {
+    const PV = '/dav/InkLadderVocabRepair';
+    const R1 = newDevice('R1', defaultSettings('R1'));
+    await R1.init();
+    R1.config({ url: BASE, dir: 'InkLadderVocabRepair', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    await R1.addWord('resilient', 'adj. 有韧性的', 'learning');
+    await R1.addWord('dumb', 'a. 哑的', 'known');
+    await R1.addBook(sampleBook('rbk1', 'Recovery Book'));
+    const rR1 = await R1.sync();
+    check('词库修复准备：R1 首次上传成功', !!(rR1 && rR1.ok && dav.json(PV + '/vocab.json').length === 2), JSON.stringify(rR1 && rR1.summary));
+
+    const corruptText = '[{"word":"truncated"';
+    const mf1 = dav.json(PV + '/manifest.json');
+    mf1.vocab.updatedAt = Date.now() + 1000;
+    dav.putRaw(PV + '/manifest.json', JSON.stringify(mf1));
+    dav.putRaw(PV + '/vocab.json', corruptText);
+    await R1.addWord('localnew', 'adj. 本机新增', 'learning');
+    await R1.updateBook('rbk1', { progress: { block: 2, offset: 1 } });
+    await sleep(10);
+    const rR2 = await R1.sync();
+    const cloudVocab2 = dav.json(PV + '/vocab.json');
+    const backupBuf = dav.files.get(PV + '/vocab.corrupt-backup.json');
+    const warn2 = (rR2.summary && rR2.summary.warnings && rR2.summary.warnings[0]) || '';
+    check('云端 vocab.json 截断损坏：自动备份坏文件并用本机词库重建，不覆盖本机词条',
+      !!(rR2 && rR2.ok && Array.isArray(cloudVocab2) && cloudVocab2.length === 3 && ['resilient', 'dumb', 'localnew'].every(w => cloudVocab2.some(x => x.word === w)) &&
+        R1.vocabMap.has('resilient') && R1.vocabMap.has('dumb') && R1.vocabMap.has('localnew') &&
+        !!backupBuf && backupBuf.toString('utf8') === corruptText && /云端词库文件损坏/.test(warn2) && /vocab\.corrupt-backup\.json/.test(warn2)),
+      JSON.stringify({ ok: rR2 && rR2.ok, cloud: (cloudVocab2 || []).map(x => x.word), warn: warn2, backup: backupBuf && backupBuf.toString('utf8'), pushed: rR2 && rR2.summary.pushed }));
+    check('云端词库修复后设置/书本同步继续完成（不被词库损坏卡死）',
+      rR2.ok && rR2.summary.pushed.vocab >= 1 && dav.json(PV + '/manifest.json').books.rbk1 && dav.json(PV + '/manifest.json').books.rbk1.metaUpdatedAt > 0,
+      JSON.stringify(rR2.summary));
+
+    const backupPuts = dav.count('PUT', PV + '/vocab.corrupt-backup.json');
+    const rR3 = await R1.sync();
+    check('词库修复后再次同步：不再重复备份、不再报损坏且已是最新',
+      !!(rR3 && rR3.ok && rR3.summary.pushedTotal === 0 && !(rR3.summary.warnings || []).length && dav.count('PUT', PV + '/vocab.corrupt-backup.json') === backupPuts),
+      JSON.stringify({ pushed: rR3.summary.pushedTotal, warnings: rR3.summary.warnings, backupPuts }));
+
+    /* 兼容 { entries:[...] } 包装格式：正常读取合并，不触发损坏修复 */
+    const wrapped = { app: 'inkread', entries: [{ word: 'wrapped', display: 'wrapped', meaning: 'n. 包装词', status: 'learning', source: 'reader', updatedAt: Date.now() + 5, addedAt: Date.now() }] };
+    const mf2 = dav.json(PV + '/manifest.json');
+    mf2.vocab.updatedAt = Date.now() + 2000; mf2.tombstones.updatedAt = mf2.vocab.updatedAt;
+    dav.putRaw(PV + '/manifest.json', JSON.stringify(mf2));
+    dav.putRaw(PV + '/vocab.json', JSON.stringify(wrapped));
+    const rR4 = await R1.sync();
+    const cloudVocab4 = dav.json(PV + '/vocab.json');
+    check('云端词库是 {entries:[...]} 包装格式时兼容读取并合并，不误判损坏',
+      !!(rR4 && rR4.ok && R1.vocabMap.has('wrapped') && R1.vocabMap.has('resilient') && Array.isArray(cloudVocab4) && cloudVocab4.length === 4 && !(rR4.summary.warnings || []).length),
+      JSON.stringify({ words: Array.from(R1.vocabMap.keys()), cloud: (cloudVocab4 || []).map(x => x.word), warnings: rR4.summary.warnings }));
+
+    /* 空本机遇到坏云端词库：不能拿空词库覆盖云端，保持保护性报错 */
+    const mf3 = dav.json(PV + '/manifest.json');
+    mf3.vocab.updatedAt = Date.now() + 3000;
+    dav.putRaw(PV + '/manifest.json', JSON.stringify(mf3));
+    dav.putRaw(PV + '/vocab.json', 'not-json-at-all');
+    const Rempty = newDevice('Rempty', defaultSettings('Rempty'));
+    await Rempty.init();
+    Rempty.config({ url: BASE, dir: 'InkLadderVocabRepair', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    const eR = await rejectOf(Rempty.sync());
+    check('本机词库为空且云端词库损坏：仍停止同步并保留云端原文件不覆盖',
+      !!(eR && eR.code === 'BADJSON' && dav.files.get(PV + '/vocab.json').toString('utf8') === 'not-json-at-all' && Rempty.vocabMap.size === 0),
+      JSON.stringify({ code: eR && eR.code, msg: eR && eR.message, cloud: dav.files.get(PV + '/vocab.json').toString('utf8') }));
+  }
+
   /* ---- 5. 关闭「同步 API Key」：云端不存密钥，拉取不覆盖本机密钥 ---- */
   const C = newDevice('C', defaultSettings('C', {
     theme: 'c-theme',

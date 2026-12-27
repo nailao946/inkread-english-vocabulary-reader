@@ -830,14 +830,17 @@
       this._saveState();
       return s >= 200 && s < 400;
     },
-    async _putJson(name, obj) {
-      let res = await this._dav('PUT', name, JSON.stringify(obj));
+    async _putText(name, text) {
+      let res = await this._dav('PUT', name, text);
       if (res.status === 409) {
         try { await this._ensureDir(true); } catch (e) { /* 保留 PUT 的 409，下面重试后仍失败就提示建目录 */ }
-        res = await this._dav('PUT', name, JSON.stringify(obj));
+        res = await this._dav('PUT', name, text);
       }
       if (res.status === 200 || res.status === 201 || res.status === 204 || (res.status >= 200 && res.status < 300)) return true;
       throw this._statusError(res, '上传 ' + name);
+    },
+    async _putJson(name, obj) {
+      return this._putText(name, JSON.stringify(obj));
     },
     async _deleteFile(name) {
       try {
@@ -1277,6 +1280,20 @@
     },
 
     /* ================= 词库同步 ================= */
+    /* 兼容 BOM、旧版/第三方包装格式；返回数组或 null */
+    _parseVocabPayload(txt) {
+      if (typeof txt !== 'string') return null;
+      const s = txt.replace(/^\uFEFF/, '').trim();
+      if (!s) return null;
+      let j;
+      try { j = JSON.parse(s); } catch (e) { return null; }
+      if (Array.isArray(j)) return j;
+      if (j && typeof j === 'object') {
+        if (Array.isArray(j.entries)) return j.entries;
+        if (Array.isArray(j.vocab)) return j.vocab;
+      }
+      return null;
+    },
     _parseTombs(txt) {
       if (!txt) return [];
       try {
@@ -1336,16 +1353,38 @@
         return;
       }
 
-      /* 读远端词库 + 墓碑（按 manifest 版本按需 GET） */
+      /* 读远端词库 + 墓碑（按 manifest 版本按需 GET）
+         云端词库损坏 / 只下到一半时不能把整次同步卡死：先重试一次；确认损坏后若本机有词库，
+         把坏文件备份到云端再从本机重建，绝不拿坏数据覆盖本机。 */
       let remoteEntries = [];
+      let remoteVocabCorrupt = false;
       if (vAt > 0) {
-        const res = await this._dav('GET', 'vocab.json');
+        let res = await this._dav('GET', 'vocab.json');
         if (res.status === 200) {
-          try {
-            const j = JSON.parse(res.text);
-            if (Array.isArray(j)) remoteEntries = j;
-            else throw new Error('not-array');
-          } catch (e) { throw this._err('BADJSON', '云端 vocab.json 不是有效的词库数组，已停止同步以保护本地词库'); }
+          let parsed = this._parseVocabPayload(res.text);
+          if (!parsed) {
+            await new Promise(r => setTimeout(r, 350));
+            res = await this._dav('GET', 'vocab.json');
+            if (res.status === 200) parsed = this._parseVocabPayload(res.text);
+            else if (res.status !== 404) throw this._statusError(res, '读取云端词库');
+          }
+          if (res.status === 200) {
+            if (parsed) {
+              remoteEntries = parsed;
+            } else if (localEntries.length > 0) {
+              let backed = '';
+              try {
+                const backupName = 'vocab.corrupt-backup.json';
+                await this._putText(backupName, typeof res.text === 'string' ? res.text : '');
+                backed = backupName;
+              } catch (e) { /* 备份失败不阻止用本机词库修复云端 */ }
+              remoteVocabCorrupt = true;
+              remoteEntries = [];
+              ctx.warnings.push('云端词库文件损坏，已用本机词库重新生成' + (backed ? '（原文件备份为 ' + backed + '）' : ''));
+            } else {
+              throw this._err('BADJSON', '云端 vocab.json 不是有效的词库数组，且本机词库为空无法自动修复，已停止同步以保护数据');
+            }
+          }
         } else if (res.status !== 404) {
           throw this._statusError(res, '读取云端词库');
         }
@@ -1420,7 +1459,7 @@
       const tombDiff = !this._sameTombs(remoteTombs, liveTombs);
       const now = Date.now();
       let pushedAny = false;
-      if (remoteVocabDiff) {
+      if (remoteVocabDiff || remoteVocabCorrupt) {
         await this._putJson('vocab.json', res.entries);
         manifest.vocab = { updatedAt: now };
         pushedAny = true;
@@ -1772,7 +1811,8 @@
         deletes: [],
         localBooksChanged: false,
         pushed: { settings: 0, vocab: 0, books: 0, meta: 0, deleted: 0 },
-        pulled: { settings: 0, vocab: 0, books: 0, meta: 0, deleted: 0 }
+        pulled: { settings: 0, vocab: 0, books: 0, meta: 0, deleted: 0 },
+        warnings: []
       };
     },
     _sum(obj) {
@@ -1803,6 +1843,7 @@
         pulled: ctx.pulled,
         pushedTotal: this._sum(ctx.pushed),
         pulledTotal: this._sum(ctx.pulled),
+        warnings: (ctx.warnings || []).slice(),
         requests: this._reqCount
       };
       this.state.lastSummary = summary;
@@ -1841,6 +1882,9 @@
             if (r.summary.pulled.meta) parts.push(r.summary.pulled.meta + ' 条进度');
             if (r.summary.pulled.deleted) parts.push(r.summary.pulled.deleted + ' 本删除');
             if (parts.length && IR.toast) IR.toast('云同步：已拉取 ' + parts.join(' / '), 'ok');
+          }
+          if (r.summary.warnings && r.summary.warnings.length && trigger !== 'manual' && IR.toast) {
+            IR.toast('云同步：' + r.summary.warnings[0], 'ok');
           }
           if (this._dirtyDuringSync) this._scheduleAuto(2000);
           return r;
@@ -2205,7 +2249,8 @@
             const s = r.summary;
             const p = this._sum ? this._sum(s.pushed) : 0;
             const pl = this._sum ? this._sum(s.pulled) : 0;
-            IR.toast(p + pl > 0 ? `云同步完成：上传 ${p} 项 / 拉取 ${pl} 项` : '云同步完成：云端与本机已是最新', 'ok');
+            const base = p + pl > 0 ? `云同步完成：上传 ${p} 项 / 拉取 ${pl} 项` : '云同步完成：云端与本机已是最新';
+            IR.toast(base + (s.warnings && s.warnings.length ? '；' + s.warnings[0] : ''), 'ok');
           }
         } catch (e) { /* toast 已提示 */ } finally { btnSync.disabled = false; this.refreshUI(); }
       });
@@ -2230,6 +2275,7 @@
       if (pushed) bits.push('上传 ' + pushed);
       if (pulled) bits.push('拉取 ' + pulled);
       if (!pushed && !pulled) bits.push('已是最新');
+      if (sum && sum.warnings && sum.warnings.length) bits.push(sum.warnings[0]);
       return bits.join(' · ');
     },
     refreshUI() {

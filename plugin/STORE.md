@@ -127,8 +127,8 @@ PRIVACY
 | 含广告 | 否 |
 | 账号要求 | 无 |
 | 远程代码 | **无**（全部 JS 随包分发；不加载任何远程脚本） |
-| 主页 / 支持 URL | `https://github.com/<you>/inkread`（换成你的仓库地址） |
-| 隐私政策 URL | `https://<you>.github.io/inkread/privacy.html`（见 §6） |
+| 主页 / 支持 URL | `https://github.com/nailao946/inkread-english-vocabulary-reader` · 支持联系人：`https://github.com/nailao946/inkread-english-vocabulary-reader/issues` |
+| 隐私政策 URL | `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html`（见 §6） |
 | 最低浏览器版本 | Chrome/Edge ≥ 109（offscreen API）；Firefox ≥ 109 |
 
 ---
@@ -172,8 +172,8 @@ PRIVACY
 | 大宣传图 1400×560 | `plugin/store/marquee-1400x560.png` ✅ 已生成 |
 | 截图（1–10 张） | **必填**；1280×800 或 640×400，推荐 1280×800 |
 | 搜索词（可选） | `生词量, 词汇量, 英语学习, YouTube, 哔哩哔哩, CEFR, 蓝思, 分级阅读, 单词` |
-| 隐私政策 URL | **必填**（Edge 强制）→ §6 |
-| 支持联系人 | 邮箱（必填） |
+| 隐私政策 URL | **必填**（Edge 强制）→ `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html` |
+| 支持联系人 | GitHub Issues URL（`https://github.com/nailao946/inkread-english-vocabulary-reader/issues`，不留邮箱） |
 | 权限理由 | §5 |
 | 数据使用 | §6 |
 | 备注给审核 | §10 |
@@ -336,12 +336,13 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
   <p>政策如有变更，会在本页更新「最后更新」日期。</p>
 
   <h2>联系方式</h2>
-  <p>如有疑问，请联系：<strong>你的邮箱</strong></p>
+  <p>如有疑问，请通过 GitHub Issues 联系：<a href="https://github.com/nailao946/inkread-english-vocabulary-reader/issues">github.com/nailao946/inkread-english-vocabulary-reader/issues</a></p>
 </body>
 </html>
 ```
 
-> 落位建议：`docs/privacy.html` → GitHub Pages → `https://<you>.github.io/inkread/privacy.html`。
+> 实际落位：`docs/privacy.html`，公开地址 `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html`。
+> 2026-12-27 已用个人开发者账号 `king` 提交 Edge 商店更新（扩展入口已存在：`InkRead 墨读` v1.4.1 Live → 更新为 `墨阶 InkLadder` v1.8.2，状态「正在审阅」，预计 7 个工作日）；评审通过后 Live 列表才会切换为新名称/版本。
 
 ---
 

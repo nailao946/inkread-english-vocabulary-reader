@@ -201,6 +201,11 @@ namespace InkLadder
                 webView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
                 webView.CoreWebView2.ProcessFailed += (s2, e2) => Log("WebView2 进程异常: " + e2.ProcessFailedKind);
 
+                /* 禁止 Ctrl+滚轮 / 触控板捏合 / 快捷键缩放整个网页界面（正文字号由阅读器 Aa 面板控制） */
+                webView.CoreWebView2.Settings.IsZoomControlEnabled = false;
+                webView.CoreWebView2.Settings.IsPinchZoomEnabled = false;
+                webView.ZoomFactor = 1.0;
+
                 Log("导航: " + url);
                 SetStatus("正在加载界面…");
                 webView.CoreWebView2.Navigate(url);

@@ -27,6 +27,11 @@ IR.reader = {
   /* ---------- 书架状态 / 分组 / 阅读统计工具 ---------- */
   shelfFilter: 'all',        /* all | __none__ | <groupId> */
   readStateText: { unread: '未读', reading: '在读', done: '已读' },
+  tocOpen: false,
+  tocTab: 'toc',
+  _tocResizeTimer: null,
+  _pageJumpEditing: false,
+  _pageNumCache: null,
   _readStart: 0,
   _readTimer: null,
   _progTimer: null,
@@ -1091,12 +1096,14 @@ IR.reader = {
     this.speech.stop();
     IR.$('#shelfView').hidden = false;
     IR.$('#readingView').hidden = true;
-    IR.$('#tocPanel').hidden = true;
-    IR.$('#tocMask').hidden = true;
+    this.tocOpen = false;
+    this._pageJumpEditing = false;
+    IR.$('#fontPanel').hidden = true;
     IR.$('#tocFab').hidden = true;
     IR.$('#tocSide').hidden = true;
-    IR.$('#fontPanel').hidden = true;
-    document.body.classList.remove('toc-open');
+    const rb0 = IR.$('#readingBody');
+    if (rb0) { rb0.classList.remove('toc-open'); rb0.classList.add('toc-closed'); }
+    document.body.classList.remove('reader-toc-open');
     /* 修复：翻页箭头 / 页码 / 划词翻译按钮 / 词组弹窗 / 剑桥抽屉都是全局 fixed 元素，
        不会随视图切换自动隐藏——「返回书架」也要一并收起，否则会浮在书架上 */
     IR.$('#pageNav').hidden = true;
@@ -1135,9 +1142,12 @@ IR.reader = {
     this.articleEl.innerHTML = '';
     this.pageEls = null;
     this.pages = [];
+    this.tocOpen = false;
+    this.tocTab = 'toc';
+    this._pageJumpEditing = false;
+    this._pageNumCache = null;
     IR.$('#shelfView').hidden = true;
     IR.$('#readingView').hidden = false;
-    IR.$('#tocPanel').hidden = true;
     IR.$('#readingTitle').textContent = book.title;
     this._renderToc();
     /* 词组索引（数据驱动词组识别）：先就位再渲染，保证全文词组线一致；失败则退回启发式 */
@@ -1157,6 +1167,9 @@ IR.reader = {
     }
     this._updateStats();
     this._updateProgress();
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
+    this._updateBookmarkBtn();
     if (!this._io) {
       this._io = new IntersectionObserver(entries => {
         if (this.mode !== 'scroll') return;          /* 翻页模式由 _extendPagesChunk 排版，不能往 article 里直接塞段落 */
@@ -1402,55 +1415,142 @@ IR.reader = {
     this._updateStats();
   },
 
-  /* ---------- 目录 ---------- */
+  /* ---------- 目录 / 书签（左侧滑出，非覆盖式） ---------- */
   _renderToc() {
-    const toc = this.currentBook.toc || [];
-    const html = toc.length
-      ? toc.map((t, i) => `<div class="toc-item" data-bi="${t.bi}">${IR.esc(t.title)}</div>`).join('')
-      : '<div class="toc-empty">本书未识别到目录</div>';
-    const bind = listEl => {
-      listEl.innerHTML = html;
+    const toc = (this.currentBook && this.currentBook.toc) || [];
+    const listEl = IR.$('#tocSideList');
+    if (listEl) {
+      listEl.innerHTML = toc.length
+        ? toc.map(t => `<div class="toc-item" data-bi="${t.bi}" role="button" tabindex="0" title="${IR.esc(t.title || '')}">
+            <span class="toc-title">${IR.esc(t.title || '未命名章节')}</span>
+            <span class="toc-page">p.${this._pageForBi(t.bi)}</span>
+          </div>`).join('')
+        : '<div class="toc-empty">本书未识别到目录。<br>仍可使用「书签」记录想回看的位置。</div>';
       listEl.onclick = e => {
-        const item = e.target.closest('.toc-item');
-        if (!item) return;
-        const bi = +item.dataset.bi;
-        this.closeToc();
-        this.jumpToBlock(bi);
+        const item = e.target.closest('.toc-item[data-bi]');
+        if (!item || e.target.closest('.bm-del')) return;
+        this._tocGo(+item.dataset.bi);
       };
-    };
-    bind(IR.$('#tocList'));
-    bind(IR.$('#tocSideList'));
+      listEl.onkeydown = e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const item = e.target.closest('.toc-item[data-bi]');
+        if (!item) return;
+        e.preventDefault();
+        this._tocGo(+item.dataset.bi);
+      };
+    }
+    this._renderBookmarks();
+    this._applyTocTab();
     this._applyTocLayout();
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
+  },
+  _tocGo(bi) {
+    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    if (narrow) this.closeToc();
+    this.jumpToBlock(bi);
+  },
+  _renderBookmarks() {
+    const marks = (this.currentBook && Array.isArray(this.currentBook.bookmarks))
+      ? this.currentBook.bookmarks.slice().sort((a, b) => a.bi - b.bi) : [];
+    const countEl = IR.$('#tocMarksCount');
+    if (countEl) countEl.textContent = String(marks.length);
+    const box = IR.$('#bookmarkList');
+    if (!box) return;
+    if (!marks.length) {
+      box.innerHTML = '<div class="toc-empty">还没有书签。<br>翻到想记住的地方，点上方「🔖 书签」即可添加；再点一次即可移除。</div>';
+    } else {
+      box.innerHTML = marks.map(m => {
+        const title = m.title || '书签';
+        const snip = m.snippet && m.snippet !== title ? `<span class="bm-snippet">${IR.esc(m.snippet)}</span>` : '';
+        return `<div class="toc-item bm-item" data-bm-bi="${m.bi}" data-bm-idx="${marks.indexOf(m)}" role="button" tabindex="0" title="跳转到此位置">
+          <span class="bm-main"><span class="toc-title">${IR.esc(title)}</span>${snip}</span>
+          <span class="toc-page">p.${this._pageForBi(m.bi)}</span>
+          <button class="bm-del" type="button" data-bm-del="${m.bi}" title="删除书签" aria-label="删除书签">✕</button>
+        </div>`;
+      }).join('');
+    }
+    box.onclick = e => {
+      const del = e.target.closest('[data-bm-del]');
+      if (del) {
+        e.stopPropagation();
+        this.removeBookmark(+del.dataset.bmDel);
+        return;
+      }
+      const item = e.target.closest('.bm-item[data-bm-bi]');
+      if (item) this._tocGo(+item.dataset.bmBi);
+    };
+    box.onkeydown = e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const item = e.target.closest('.bm-item[data-bm-bi]');
+      if (!item || e.target.closest('.bm-del')) return;
+      e.preventDefault();
+      this._tocGo(+item.dataset.bmBi);
+    };
+  },
+  _applyTocTab() {
+    const tab = this.tocTab === 'marks' ? 'marks' : 'toc';
+    const tToc = IR.$('#tocTabToc'), tMarks = IR.$('#tocTabMarks');
+    if (tToc) { tToc.classList.toggle('active', tab === 'toc'); tToc.setAttribute('aria-selected', tab === 'toc' ? 'true' : 'false'); }
+    if (tMarks) { tMarks.classList.toggle('active', tab === 'marks'); tMarks.setAttribute('aria-selected', tab === 'marks' ? 'true' : 'false'); }
+    const lToc = IR.$('#tocSideList'), lMarks = IR.$('#bookmarkList');
+    if (lToc) lToc.hidden = tab !== 'toc';
+    if (lMarks) lMarks.hidden = tab !== 'marks';
+  },
+  setTocTab(tab) {
+    this.tocTab = tab === 'marks' ? 'marks' : 'toc';
+    if (this.tocTab === 'marks') this._renderBookmarks();
+    this._applyTocTab();
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
   },
   _applyTocLayout() {
-    const hasToc = !!(this.currentBook && this.currentBook.toc && this.currentBook.toc.length);
-    /* 手机窄屏（≤760px，与 CSS 移动端断点一致）：左侧固定目录会把正文挤没，
-       即使之前固定过也改用悬浮目录按钮；桌面宽度下照旧 */
-    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
-    const pinned = !!IR.settings.data.tocPinned && !narrow;
-    const reading = !IR.$('#readingView').hidden;      /* 停在书架上时不要把目录按钮/侧栏浮到书架 */
-    IR.$('#tocSide').hidden = !(reading && pinned && hasToc);
-    IR.$('#tocFab').hidden = !(reading && hasToc && !pinned);
+    const readerActive = !!(IR.$('#page-reader') && IR.$('#page-reader').classList.contains('active'));
+    const reading = !IR.$('#readingView').hidden && readerActive;
+    const hasBook = !!(reading && this.currentBook);
+    const open = !!(hasBook && this.tocOpen);
+    const side = IR.$('#tocSide'), fab = IR.$('#tocFab'), body = IR.$('#readingBody');
+    if (side) { side.hidden = !hasBook; side.setAttribute('aria-hidden', open ? 'false' : 'true'); }
+    if (fab) {
+      fab.hidden = !hasBook;
+      fab.setAttribute('aria-expanded', open ? 'true' : 'false');
+      fab.title = open ? '收起目录 / 书签' : '目录 / 书签';
+    }
+    if (body) {
+      body.classList.toggle('toc-open', open);
+      body.classList.toggle('toc-closed', !open);
+    }
+    document.body.classList.toggle('reader-toc-open', open);
   },
-  pinToc() {
-    IR.settings.data.tocPinned = true;
-    IR.settings.save();
-    this.closeToc();
+  openToc(tab) {
+    if (IR.$('#readingView').hidden || !this.currentBook) return;
+    if (tab === 'toc' || tab === 'marks') this.tocTab = tab;
+    const was = this.tocOpen;
+    this.tocOpen = true;
+    this._renderBookmarks();
+    this._applyTocTab();
     this._applyTocLayout();
-  },
-  unpinToc() {
-    IR.settings.data.tocPinned = false;
-    IR.settings.save();
-    this._applyTocLayout();
-  },
-  openToc() {
-    IR.$('#tocPanel').hidden = false;
-    IR.$('#tocMask').hidden = false;
-    requestAnimationFrame(() => document.body.classList.add('toc-open'));
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
+    if (!was) this._afterTocResize();
   },
   closeToc() {
-    document.body.classList.remove('toc-open');
-    setTimeout(() => { IR.$('#tocPanel').hidden = true; IR.$('#tocMask').hidden = true; }, 260);
+    if (!this.tocOpen) { this._applyTocLayout(); return; }
+    this.tocOpen = false;
+    this._applyTocLayout();
+    this._afterTocResize();
+  },
+  _afterTocResize() {
+    if (this._tocResizeTimer) clearTimeout(this._tocResizeTimer);
+    this._tocResizeTimer = setTimeout(() => {
+      this._tocResizeTimer = null;
+      const readerActive = !!(IR.$('#page-reader') && IR.$('#page-reader').classList.contains('active'));
+      if (IR.$('#readingView').hidden || !readerActive || !this.currentBook) return;
+      if (this.mode === 'page') this._repaginate();
+      this._refreshTocPageNumbers();
+      this._updateTocActive();
+      this._updateBookmarkBtn();
+    }, 270);
   },
   jumpToBlock(bi) {
     if (this.mode === 'page') {
@@ -1462,6 +1562,201 @@ IR.reader = {
     this._ensureRendered(bi);
     const el = this.articleEl.querySelector(`[data-bi="${bi}"]`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
+
+  /* ---------- 页码显示 / 跳页 / 目录页数 / 当前章节高亮 ---------- */
+  _pageNumbersMap() {
+    if (this.mode !== 'page' || !this.pageEls) return null;
+    if (this._pageNumCache && this._pageNumCache.rendered === this.rendered && this._pageNumCache.n === this.pageEls.length) {
+      return this._pageNumCache.map;
+    }
+    const map = new Map();
+    (this.pages || []).forEach((els, i) => {
+      els.forEach(el => {
+        const bi = +el.dataset.bi;
+        if (!Number.isNaN(bi) && !map.has(bi)) map.set(bi, i + 1);
+      });
+    });
+    this._pageNumCache = { rendered: this.rendered, n: this.pageEls.length, map };
+    return map;
+  },
+  _pageForBi(bi) {
+    if (this.mode === 'page' && this.pageEls && this.pageEls.length) {
+      const map = this._pageNumbersMap();
+      const hit = map && map.get(bi);
+      if (hit) return hit;
+      const per = Math.max(1, this.rendered / Math.max(1, this.pageEls.length));
+      return Math.max(1, Math.min(Math.ceil((this.blocks.length || 1) / per), Math.max(this.pageEls.length, Math.ceil((bi + 1) / per))));
+    }
+    if (this.mode === 'scroll') {
+      const pageH = Math.max(260, (window.innerHeight || 800) - 190);
+      const el = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"]`);
+      if (el) return Math.max(1, Math.floor((el.getBoundingClientRect().top + window.scrollY) / pageH) + 1);
+      const renderedPages = Math.max(1, Math.ceil(((this.articleEl && this.articleEl.scrollHeight) || 0) / pageH));
+      return Math.max(1, Math.ceil(((bi + 1) / Math.max(1, this.rendered)) * renderedPages));
+    }
+    return 1;
+  },
+  _refreshTocPageNumbers() {
+    if (!this.currentBook) return;
+    const list = IR.$('#tocSideList');
+    if (list) IR.$$('.toc-item[data-bi]', list).forEach(el => {
+      const pg = IR.$('.toc-page', el);
+      if (pg) pg.textContent = 'p.' + this._pageForBi(+el.dataset.bi);
+    });
+    const box = IR.$('#bookmarkList');
+    if (box) IR.$$('.bm-item[data-bm-bi]', box).forEach(el => {
+      const pg = IR.$('.toc-page', el);
+      if (pg) pg.textContent = 'p.' + this._pageForBi(+el.dataset.bmBi);
+    });
+  },
+  _currentPosBi() {
+    if (this.mode === 'page' && this.pageEls && this.pageEls[this.pageIndex]) {
+      const first = this.pageEls[this.pageIndex].querySelector('[data-bi]');
+      if (first) return +first.dataset.bi;
+    }
+    return this._topBi();
+  },
+  _visibleBiRange() {
+    if (this.mode === 'page' && this.pageEls && this.pageEls[this.pageIndex]) {
+      const nodes = this.pageEls[this.pageIndex].querySelectorAll('[data-bi]');
+      if (nodes.length) return [+nodes[0].dataset.bi, +nodes[nodes.length - 1].dataset.bi];
+    }
+    const els = this.articleEl ? this.articleEl.querySelectorAll('[data-bi]') : [];
+    if (!els.length) return [-1, -1];
+    let lo = 0, hi = els.length - 1, first = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (els[mid].getBoundingClientRect().bottom > 90) { first = mid; hi = mid - 1; } else lo = mid + 1;
+    }
+    if (first < 0) first = els.length - 1;
+    lo = first; hi = els.length - 1;
+    let last = first;
+    const bottom = (window.innerHeight || 800) - 40;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (els[mid].getBoundingClientRect().top < bottom) { last = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return [+els[first].dataset.bi, +els[last].dataset.bi];
+  },
+  _updateTocActive() {
+    if (!this.currentBook) return;
+    const cur = this._currentPosBi();
+    const toc = this.currentBook.toc || [];
+    let active = -1;
+    const range = this._visibleBiRange();
+    /* 当前视口/当前页里出现的新章节标题优先高亮（该章从中间开始，或点击目录后标题停在视口中部） */
+    if (range[0] >= 0) {
+      for (let i = 0; i < toc.length; i++) {
+        if (toc[i].bi >= range[0] && toc[i].bi <= range[1]) {
+          if (active < 0 || toc[i].bi < toc[active].bi) active = i;
+        }
+      }
+    }
+    if (active < 0) {
+      let bestBi = -Infinity;
+      for (let i = 0; i < toc.length; i++) {
+        if (toc[i].bi <= cur && toc[i].bi >= bestBi) { active = i; bestBi = toc[i].bi; }
+      }
+    }
+    const list = IR.$('#tocSideList');
+    if (list) {
+      const items = IR.$$('.toc-item[data-bi]', list);
+      items.forEach((el, i) => {
+        const on = i === active;
+        el.classList.toggle('active', on);
+        if (on) el.setAttribute('aria-current', 'location'); else el.removeAttribute('aria-current');
+      });
+      if (active >= 0 && this.tocOpen && this.tocTab === 'toc' && items[active]) {
+        const el = items[active];
+        const er = el.getBoundingClientRect(), lr = list.getBoundingClientRect();
+        if (er.top < lr.top) list.scrollTop -= (lr.top - er.top + 6);
+        else if (er.bottom > lr.bottom) list.scrollTop += (er.bottom - lr.bottom + 6);
+      }
+    }
+    const box = IR.$('#bookmarkList');
+    if (box) {
+      const r = this._visibleBiRange();
+      IR.$$('.bm-item[data-bm-bi]', box).forEach(el => {
+        const bi = +el.dataset.bmBi;
+        el.classList.toggle('active', r[0] >= 0 && bi >= r[0] && bi <= r[1]);
+      });
+    }
+  },
+
+  /* ---------- 书签 ---------- */
+  _bookmarkInfo(bi) {
+    const toc = (this.currentBook && this.currentBook.toc) || [];
+    let chapter = '', bestBi = -Infinity;
+    for (const t of toc) {
+      if (t.bi <= bi && t.bi > bestBi) { bestBi = t.bi; chapter = t.title || ''; }
+    }
+    let snippet = '';
+    for (let i = bi; i < Math.min(this.blocks.length, bi + 3); i++) {
+      const b = this.blocks[i];
+      const s = b && (b.text || b.alt || '');
+      if (s) {
+        const clean = String(s).replace(/\s+/g, ' ').trim();
+        snippet = clean.slice(0, 46) + (clean.length > 46 ? '…' : '');
+        break;
+      }
+    }
+    return { title: chapter || snippet || ('第 ' + (bi + 1) + ' 段'), snippet: chapter ? snippet : '' };
+  },
+  _currentBookmark() {
+    const b = this.currentBook;
+    if (!b || !Array.isArray(b.bookmarks) || !b.bookmarks.length) return null;
+    const r = this._visibleBiRange();
+    if (r[0] < 0) return null;
+    return b.bookmarks.find(m => m.bi >= r[0] && m.bi <= r[1]) || null;
+  },
+  _updateBookmarkBtn() {
+    const btn = IR.$('#btnBookmark');
+    if (!btn) return;
+    const has = !!this._currentBookmark();
+    btn.classList.toggle('on', has);
+    btn.textContent = has ? '🔖 已加书签' : '🔖 书签';
+    btn.title = has ? '当前页已有书签，点击移除' : '给当前页添加书签';
+    btn.setAttribute('aria-pressed', has ? 'true' : 'false');
+  },
+  async toggleBookmark() {
+    const b = this.currentBook;
+    if (!b) return;
+    const bi = this._currentPosBi();
+    if (bi < 0) return;
+    const list = Array.isArray(b.bookmarks) ? b.bookmarks.slice() : [];
+    const r = this._visibleBiRange();
+    const idx = list.findIndex(m => r[0] >= 0 && m.bi >= r[0] && m.bi <= r[1]);
+    let msg;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      msg = '已移除书签';
+    } else {
+      const info = this._bookmarkInfo(bi);
+      list.push({ bi, title: info.title, snippet: info.snippet, createdAt: Date.now() });
+      list.sort((a, c) => a.bi - c.bi);
+      msg = '已添加书签';
+    }
+    b.bookmarks = list;
+    await IR.bookStore.put(b);
+    this._renderBookmarks();
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
+    this._updateBookmarkBtn();
+    IR.toast(msg, 'ok');
+  },
+  async removeBookmark(bi) {
+    const b = this.currentBook;
+    if (!b || !Array.isArray(b.bookmarks)) return;
+    const i = b.bookmarks.findIndex(x => +x.bi === +bi);
+    if (i < 0) return;
+    b.bookmarks.splice(i, 1);
+    await IR.bookStore.put(b);
+    this._renderBookmarks();
+    this._refreshTocPageNumbers();
+    this._updateTocActive();
+    this._updateBookmarkBtn();
+    IR.toast('已移除书签', 'ok');
   },
 
   /* ---------- 阅读模式（滚动 / 翻页） ---------- */
@@ -1513,7 +1808,7 @@ IR.reader = {
     const cs = getComputedStyle(art);
     return art.clientHeight - parseFloat(cs.paddingTop || 0) - parseFloat(cs.paddingBottom || 0) - 4;
   },
-  _toPageMode() {
+  _toPageMode(anchorBi) {
     const art = this.articleEl;
     /* 摊平（若曾分页） */
     if (this.pageEls) {
@@ -1550,7 +1845,12 @@ IR.reader = {
       art.appendChild(pg);
       return pg;
     });
+    this._pageNumCache = null;
     this.pageIndex = 0;
+    if (typeof anchorBi === 'number' && anchorBi >= 0) {
+      const idx = this.pages.findIndex(page => page.some(el => +el.dataset.bi === anchorBi));
+      if (idx >= 0) this.pageIndex = idx;
+    }
     this._updatePageUI();
     /* 剩余内容后台分片渲染、增量接页，避免打开长书时一次性卡 1–2 秒 */
     this._schedulePageRest();
@@ -1619,23 +1919,21 @@ IR.reader = {
       curPage.appendChild(x.el);
       this.pages[curIdx].push(x.el);
     }
+    this._pageNumCache = null;
   },
-  /* 窗口尺寸变化 → 按新页高重新分页，并停在同一段文字上（窗口越大每页装得越多） */
+  /* 窗口尺寸 / 字体 / 侧栏宽度变化 → 按新页高重排，并停在当前页第一段所在的新页上 */
   _repaginate() {
     if (this.mode !== 'page' || !this.pageEls || !this.pageEls.length) return;
     const cur = this.pageEls[this.pageIndex];
     const first = cur && cur.querySelector('[data-bi]');
     const anchor = first ? +first.dataset.bi : -1;
-    this._toPageMode();
-    if (anchor >= 0 && this.pages && this.pages.length) {
-      const idx = this.pages.findIndex(page => page.some(el => +el.dataset.bi === anchor));
-      if (idx >= 0) { this.pageIndex = idx; this._showPage(); }
-    }
+    this._toPageMode(anchor);
   },
 
   _toScrollMode() {
     const art = this.articleEl;
     this._stopPageRest();
+    this._pageNumCache = null;
     const totalPages = this.pages ? this.pages.length : 1;
     const pageIdx = this.pageIndex;
     if (this.pageEls) {
@@ -1656,6 +1954,7 @@ IR.reader = {
     this.pageEls.forEach((pg, i) => { pg.hidden = i !== this.pageIndex; });
     this._updatePageUI();
     this._updateProgress();
+    this._updateTocActive();
     /* 存进度（按页 + 当前页首段）：内存即时更新，落库节流 3 秒 */
     if (this.currentBook) {
       this.currentBook.progress = this.pageEls.length > 1 ? this.pageIndex / (this.pageEls.length - 1) : 0;
@@ -1668,7 +1967,56 @@ IR.reader = {
   },
   _updatePageUI() {
     const loading = this.mode === 'page' && this.pageEls && this.pageEls.length && this.rendered < this.blocks.length;
-    IR.$('#pageIndicator').textContent = `${this.pageIndex + 1} / ${this.pageEls ? this.pageEls.length : 1}${loading ? '+' : ''}`;
+    if (!this._pageJumpEditing) {
+      IR.$('#pageIndicator').textContent = `${this.pageIndex + 1} / ${this.pageEls ? this.pageEls.length : 1}${loading ? '+' : ''}`;
+    }
+    if (this.currentBook) {
+      this._refreshTocPageNumbers();
+      this._updateBookmarkBtn();
+    }
+  },
+  _startPageJump() {
+    if (this.mode !== 'page' || !this.pageEls || !this.pageEls.length) return;
+    const el = IR.$('#pageIndicator');
+    if (!el) return;
+    this._pageJumpEditing = true;
+    const total = this.pageEls.length;
+    const loading = this.rendered < this.blocks.length;
+    el.classList.add('editing');
+    el.innerHTML = `<input id="pageJumpInput" class="page-jump-input" type="number" min="1" max="${total}" step="1" inputmode="numeric" value="${this.pageIndex + 1}" aria-label="输入页码，回车跳转"> <span>/ ${total}${loading ? '+' : ''}</span>`;
+    const input = IR.$('#pageJumpInput');
+    if (!input) { this._pageJumpEditing = false; el.classList.remove('editing'); this._updatePageUI(); return; }
+    const close = () => {
+      if (!this._pageJumpEditing) return;
+      this._pageJumpEditing = false;
+      el.classList.remove('editing');
+      this._updatePageUI();
+    };
+    input.focus();
+    input.select();
+    input.addEventListener('click', e => e.stopPropagation());
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); this._updatePageUI(); }
+      else if (e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation();
+        const ok = this.jumpToPage(input.value);
+        if (ok) close();
+        else { input.focus(); input.select(); }
+      }
+    });
+    input.addEventListener('blur', () => { if (this._pageJumpEditing) close(); });
+  },
+  jumpToPage(page) {
+    if (this.mode !== 'page' || !this.pageEls || !this.pageEls.length) return false;
+    const n = parseInt(String(page == null ? '' : page).trim(), 10);
+    if (!Number.isFinite(n) || n < 1) { IR.toast('请输入正确的页码', 'err'); return false; }
+    /* 后台分页还没排到时，按需把页补到目标页，保证输入任意有效页码都能跳到 */
+    while (this.pageEls.length < n && this.rendered < this.blocks.length) this._extendPagesChunk();
+    const total = this.pageEls.length;
+    if (n > total) { IR.toast(`页码超出范围：本书共 ${total} 页`, 'err'); return false; }
+    this.pageIndex = n - 1;
+    this._showPage();
+    return true;
   },
   nextPage() { if (this.mode === 'page' && this.pageEls && this.pageIndex < this.pageEls.length - 1) { this.pageIndex++; this._showPage(); } },
   prevPage() { if (this.mode === 'page' && this.pageIndex > 0) { this.pageIndex--; this._showPage(); } },
@@ -1757,6 +2105,8 @@ IR.reader = {
     }, { passive: true });
     IR.$('#btnPrevPage').addEventListener('click', () => this.prevPage());
     IR.$('#btnNextPage').addEventListener('click', () => this.nextPage());
+    const ind = IR.$('#pageIndicator');
+    if (ind) ind.addEventListener('click', () => { if (!this._pageJumpEditing) this._startPageJump(); });
     this._syncKeyTitles();
   },
 
@@ -2459,11 +2809,11 @@ IR.reader = {
     IR.$('#btnSpeak').addEventListener('click', () => this.speech.toggle());
     IR.$('#btnWordList').addEventListener('click', () => this.openWordList());
     IR.$('#btnMode').addEventListener('click', () => this.toggleMode());
-    IR.$('#tocFab').addEventListener('click', () => this.openToc());
+    IR.$('#tocFab').addEventListener('click', () => { if (this.tocOpen) this.closeToc(); else this.openToc(); });
     IR.$('#btnTocClose').addEventListener('click', () => this.closeToc());
-    IR.$('#tocMask').addEventListener('click', () => this.closeToc());
-    IR.$('#btnTocPin').addEventListener('click', () => this.pinToc());
-    IR.$('#btnTocUnpin').addEventListener('click', () => this.unpinToc());
+    IR.$('#tocTabToc').addEventListener('click', () => this.setTocTab('toc'));
+    IR.$('#tocTabMarks').addEventListener('click', () => this.setTocTab('marks'));
+    IR.$('#btnBookmark').addEventListener('click', () => this.toggleBookmark());
     /* 剑桥词典小窗：关闭 / 刷新 / 转系统浏览器 / Esc */
     const dictPanel = IR.$('#dictPanel');
     if (dictPanel) {
@@ -2489,6 +2839,9 @@ IR.reader = {
         const bi = this._topBi();                 /* 记住视口顶部的段落，下次回到这里 */
         if (bi >= 0) this.currentBook.bi = bi;
         this._saveProgressSoon();
+        this._updateTocActive();
+        this._refreshTocPageNumbers();
+        this._updateBookmarkBtn();
       }
       this._updateProgress();
     }, 120), { passive: true });
@@ -2509,18 +2862,27 @@ IR.reader = {
         this._flushRead();          /* 离开阅读标签：先结算并停表，避免在词库/设置页继续累计阅读时长 */
         this._stopReadTimer();
         this._stopPageRest();      /* 离开阅读标签时暂停后台分页，回来再继续，避免在其他页面抢主线程 */
+        this.tocOpen = false;
+        if (this._tocResizeTimer) { clearTimeout(this._tocResizeTimer); this._tocResizeTimer = null; }
+        this._pageJumpEditing = false;
+        const pi = IR.$('#pageIndicator');
+        if (pi) pi.classList.remove('editing');
+        const rb = IR.$('#readingBody');
+        if (rb) { rb.classList.remove('toc-open'); rb.classList.add('toc-closed'); }
+        document.body.classList.remove('reader-toc-open');
         IR.$('#tocFab').hidden = true;
+        IR.$('#tocSide').hidden = true;
         IR.$('#pageNav').hidden = true;
         IR.$('#pageIndicator').hidden = true;
-        this.closeToc();
       } else {
         setTimeout(() => {
           this._applyTocLayout(); this._applyMode();
           /* 回到阅读标签且仍停留在书内：恢复计时；仍在书架则不计 */
           if (this._isReadingActive() && !this._readTimer) this._startReadTimer(this.currentBook);
-          /* 切回阅读标签：如果翻页模式后台还有没排完的内容，继续分片接页 */
-          if (this.mode === 'page' && this.pageEls && this.rendered < this.blocks.length) {
-            this._schedulePageRest();
+          /* 切回阅读标签：按当前侧栏宽度重新分页（侧栏可能在离开时已收起），并继续后台分片 */
+          if (this.mode === 'page' && this.pageEls) {
+            if (this.currentBook) this._repaginate();
+            else if (this.rendered < this.blocks.length) this._schedulePageRest();
           }
         }, 0);
       }
@@ -2538,6 +2900,16 @@ IR.reader = {
       : "Georgia,'Times New Roman',serif";
     root.style.setProperty('--article-font', fam);
   },
+  /* 字号 / 行距 / 字体变化后保持阅读位置：翻页模式停在当前页首段所在页，滚动模式停在同一段 */
+  _afterTypographyChange(scrollAnchorBi) {
+    if (!this.currentBook) return;
+    if (this.mode === 'page') { this._repaginate(); return; }
+    if (!this.articleEl) return;
+    const bi = (typeof scrollAnchorBi === 'number' && scrollAnchorBi >= 0) ? scrollAnchorBi : this._topBi();
+    if (bi < 0) return;
+    const el = this.articleEl.querySelector(`[data-bi="${bi}"]`);
+    if (el) requestAnimationFrame(() => window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 6)));
+  },
   bindFont() {
     const panel = IR.$('#fontPanel');
     const r = IR.settings.data.reader || { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif' };
@@ -2547,29 +2919,32 @@ IR.reader = {
     });
     IR.$('[data-fs-val]', panel).textContent = r.fontSize;
     IR.$$('[data-fs]', panel).forEach(b => b.addEventListener('click', () => {
+      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
       r.fontSize = Math.max(12, Math.min(30, r.fontSize + (+b.dataset.fs)));
       IR.$('[data-fs-val]', panel).textContent = r.fontSize;
       IR.settings.save();
       this._applyFont();
-      if (this.mode === 'page') this._toPageMode();
+      this._afterTypographyChange(anchor);
     }));
     const lh = IR.$('[data-lh]', panel);
     lh.value = r.lineHeight;
     IR.$('[data-lh-val]', panel).textContent = (+r.lineHeight).toFixed(1);
     lh.addEventListener('input', () => {
+      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
       r.lineHeight = +lh.value;
       IR.$('[data-lh-val]', panel).textContent = (+lh.value).toFixed(1);
       IR.settings.save();
       this._applyFont();
-      if (this.mode === 'page') this._toPageMode();
+      this._afterTypographyChange(anchor);
     });
     const ff = IR.$('[data-ff]', panel);
     ff.value = r.fontFamily;
     ff.addEventListener('change', () => {
+      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
       r.fontFamily = ff.value;
       IR.settings.save();
       this._applyFont();
-      if (this.mode === 'page') this._toPageMode();
+      this._afterTypographyChange(anchor);
     });
   },
 

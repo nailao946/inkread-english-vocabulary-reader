@@ -7,6 +7,11 @@
   'use strict';
   if (!window.chrome || !window.chrome.webview || !window.fetch) return;
 
+  /* PC 桌面版：禁止 Ctrl+滚轮缩放整页（界面字号由「Aa」排版面板单独控制） */
+  window.addEventListener('wheel', function (e) {
+    if (e.ctrlKey) e.preventDefault();
+  }, { passive: false, capture: true });
+
   var seq = 0;
   var pending = {};
 

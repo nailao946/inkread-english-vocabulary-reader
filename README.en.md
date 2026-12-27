@@ -121,7 +121,7 @@ READ/
   speech and Chinese definitions. Works even when `index.html` is opened via `file://` — shards are
   loaded with `<script>` tags, so no fetch/HTTP is required
 - 📄 **Reading modes**: continuous scroll or page-flip (WeChat-Reading style vertical pagination with
-  click / keyboard / swipe navigation); floating TOC that can be pinned to a sidebar; page mode renders the first screen incrementally and paginates the rest in the background, so long books open instantly
+  click / keyboard / swipe navigation); click the bottom page number to type a page and jump to it; a TOC that slides out from the left without covering the text (page numbers on the right, current chapter highlighted); bookmarks you can add, remove and jump to; changing font, size or line height keeps your current page; page mode renders the first screen incrementally and paginates the rest in the background, so long books open instantly
 - 🗂️ **Shelf experience**: books inside a group are ordered by reading recency (the book just opened moves to the top); a compact floating panel at the bottom-right shows your vocabulary size, CEFR-style level, words needed for the next level, and the last 7 days of reading activity; TOC and page-flip controls never leak onto the shelf when switching tabs
 - ⌨️ **Custom shortcuts**: Settings → Shortcuts. Click a key box and press the new key to record it
   (conflicts swap automatically; one-click reset). Page flip defaults to `←` / `→` and can be changed to
@@ -295,7 +295,7 @@ node tests/test-shelf.mjs       # 94/94 reading state, groups + icons, reading t
 node tests/test-ai.mjs          # 46/46 LLM import, protocols/model list, multi-select strategies, AI translation, AI find-a-book, AI book generation
 node tests/test-web.mjs         # 79/79 web completeness (assets + MIME, key scripts, proxy/archive live, page structure, merged Cloud Sync & Backup section, two backup buttons, collapsed archive folder)
 node tests/test-native-shell.mjs # 33/33 native shell adapter (Android/macOS bridge contract, native TTS shim, save callbacks, back-button unwinding, static wiring)
-node tests/test-reader-ui.mjs   # 40/40 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences, GitHub feedback buttons & QQ group)
+node tests/test-reader-ui.mjs   # 51/51 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences, GitHub feedback buttons & QQ group, page-jump input, slide-out TOC page numbers & highlight, bookmarks, font change keeps page, scroll-mode TOC & bookmarks, vocab HUD)
 node tests/test-ai-ui.mjs       # 23/23 headless Edge E2E (LLM import & strategy dialog, AI paragraph translation, AI find-a-book, AI book generation)
 node tests/test-cloud.mjs       # 113/113 cloud sync (multi-device simulation: settings / vocabulary tombstones / books with images / progress / deletions / conflict merge / failure retry / manifest alignment + serve.py proxy + Google Drive & OneDrive OAuth mocks + /__oauth staging)
 node tests/test-cloud-ui.mjs    # 33/33 headless Edge UI (Cloud Sync & Backup, 8 providers, OAuth panel/mock bind/unbind, collapsed archive folder, full-backup export + overwrite import, desktop/mobile layout)

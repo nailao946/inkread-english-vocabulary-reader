@@ -80,6 +80,7 @@ window.addEventListener('unhandledrejection', e => {
         <div class="reading-controls">
           <button id="btnFont" class="btn btn-sm" title="字体与排版">Aa</button>
           <button id="btnMode" class="btn btn-sm" title="切换阅读模式">翻页模式</button>
+          <button id="btnBookmark" class="btn btn-sm" type="button" title="给当前页添加书签">🔖 书签</button>
           <button id="btnSpeak" class="btn btn-sm" title="朗读全文（本地 TTS）">▶ 朗读全文</button>
           <button id="btnWordList" class="btn btn-sm" title="列出本文高频词（未学 · 生词本 · 在学），按出现频次排序">本篇高频词</button>
         </div>
@@ -91,12 +92,17 @@ window.addEventListener('unhandledrejection', e => {
         <span><i class="dot dot-known"></i> 已学</span>
         <span class="legend-tip">点击任意单词：释义 · 发音 · 标记 · 剑桥词典</span>
       </div>
-      <div class="reading-body">
-        <aside id="tocSide" class="toc-side" hidden>
-          <div class="toc-head">目录
-            <button id="btnTocUnpin" class="btn btn-sm btn-ghost" title="切换为悬浮目录">⇥ 悬浮</button>
+      <div class="reading-body toc-closed" id="readingBody">
+        <aside id="tocSide" class="toc-side" hidden aria-label="目录与书签">
+          <div class="toc-head">
+            <div class="toc-tabs" role="tablist" aria-label="目录与书签">
+              <button id="tocTabToc" class="toc-tab active" type="button" role="tab" aria-selected="true" aria-controls="tocSideList">目录</button>
+              <button id="tocTabMarks" class="toc-tab" type="button" role="tab" aria-selected="false" aria-controls="bookmarkList">书签 <span id="tocMarksCount" class="toc-count">0</span></button>
+            </div>
+            <button id="btnTocClose" class="toc-close" type="button" title="收起目录" aria-label="收起目录">✕</button>
           </div>
-          <div id="tocSideList" class="toc-list"></div>
+          <div id="tocSideList" class="toc-list" role="tabpanel"></div>
+          <div id="bookmarkList" class="toc-list" role="tabpanel" hidden></div>
         </aside>
         <div class="reading-scroll">
           <article id="article" class="article"></article>
@@ -124,25 +130,13 @@ window.addEventListener('unhandledrejection', e => {
   </section>
 </main>
 
-<!-- 悬浮目录按钮（三条杠） -->
-<button id="tocFab" class="toc-fab" title="目录" hidden>
+<!-- 目录与书签：从左侧滑出的非覆盖式推挤侧栏（见 #readingBody） -->
+<button id="tocFab" class="toc-fab" type="button" title="目录 / 书签" aria-controls="tocSide" aria-expanded="false" hidden>
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
 </button>
 
-<!-- 目录抽屉（悬浮，覆盖式）+ 遮罩 -->
-<div id="tocMask" class="toc-mask" hidden></div>
-<aside id="tocPanel" class="toc-panel" hidden>
-  <div class="toc-head">目录
-    <span style="display:flex;gap:.4rem;align-items:center">
-      <button id="btnTocPin" class="btn btn-sm btn-ghost" title="固定到左侧">📌 固定</button>
-      <button id="btnTocClose" class="btn btn-sm btn-ghost">✕</button>
-    </span>
-  </div>
-  <div id="tocList" class="toc-list"></div>
-</aside>
-
-<!-- 翻页控制（页码指示 + 上/下页） -->
-<div id="pageIndicator" class="page-indicator" hidden></div>
+<!-- 翻页控制（页码指示：点击输入页码跳转 + 上/下页） -->
+<button id="pageIndicator" class="page-indicator" type="button" title="点击输入页码跳转" hidden></button>
 <div class="page-nav" id="pageNav" hidden>
   <button id="btnPrevPage" class="page-nav-btn" title="上一页">‹</button>
   <button id="btnNextPage" class="page-nav-btn" title="下一页">›</button>

@@ -20,7 +20,7 @@
   const VERSION = 1;
 
   /* 这些字段随阅读高频变化，单独走 meta-<id>.json（几 KB），不重传整本书 */
-  const META_FIELDS = ['progress', 'bi', 'readState', 'finishedAt', 'lastOpenedAt', 'readSeconds', 'grpId', 'mode', 'stats'];
+  const META_FIELDS = ['progress', 'bi', 'readState', 'finishedAt', 'lastOpenedAt', 'readSeconds', 'grpId', 'mode', 'stats', 'bookmarks'];
 
   /* 翻译接口里的密钥字段：关闭「同步 API Key」时要清空，且拉取远端设置时保留本机密钥 */
   const SECRET_FIELDS = {

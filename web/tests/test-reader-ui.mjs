@@ -579,6 +579,174 @@ try {
   let pd = {}; try { pd = JSON.parse(perfDone); } catch (e) {}
   check('后台分页完成后整本内容完整且页码不再带 +', pd.pages > 10 && pd.domBlocks === 360 && pd.hiddenPages === 0 && !pd.ind.endsWith('+'), perfDone);
 
+  /* 11. 翻页模式切换字体/字号不跳回第一页 */
+  const fontFixInfo = await evl(`(async () => {
+    IR.reader.jumpToPage(6);
+    await new Promise(r => setTimeout(r, 60));
+    const beforeIdx = IR.reader.pageIndex;
+    const cur = IR.reader.pageEls[IR.reader.pageIndex];
+    const beforeBi = +cur.querySelector('[data-bi]').dataset.bi;
+    const ff = document.querySelector('[data-ff]');
+    ff.value = 'kai';
+    ff.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 220));
+    const afterIdx = IR.reader.pageIndex;
+    const afterPage = IR.reader.pageEls[IR.reader.pageIndex];
+    const afterHasBi = !!afterPage && !!afterPage.querySelector('[data-bi="' + beforeBi + '"]');
+    const afterFirst = afterPage && afterPage.querySelector('[data-bi]') ? +afterPage.querySelector('[data-bi]').dataset.bi : -1;
+    const fsBtn = document.querySelector('#fontPanel [data-fs="+1"]');
+    const beforeFsBi = afterPage ? +afterPage.querySelector('[data-bi]').dataset.bi : -1;
+    fsBtn.click();
+    await new Promise(r => setTimeout(r, 180));
+    const afterFsPage = IR.reader.pageEls[IR.reader.pageIndex];
+    const afterFsHasBi = !!afterFsPage && !!afterFsPage.querySelector('[data-bi="' + beforeFsBi + '"]');
+    const ff2 = document.querySelector('[data-ff]');
+    ff2.value = 'serif'; ff2.dispatchEvent(new Event('change', { bubbles: true }));
+    const fs2 = document.querySelector('#fontPanel [data-fs="-1"]'); fs2.click();
+    await new Promise(r => setTimeout(r, 220));
+    return JSON.stringify({ beforeIdx, beforeBi, afterIdx, afterHasBi, afterFirst, afterFsHasBi, pages: IR.reader.pageEls.length });
+  })()`);
+  let ffx = {}; try { ffx = JSON.parse(fontFixInfo); } catch (e) {}
+  check('翻页模式切换字体/字号保持当前页位置（不跳回第一页）',
+    ffx.beforeIdx > 0 && ffx.afterIdx > 0 && ffx.afterHasBi === true && ffx.afterFsHasBi === true, fontFixInfo);
+
+  /* 12. 底部页码点击可输入数字并跳转到指定页 */
+  const pageJumpInfo = await evl(`(async () => {
+    await new Promise(r => setTimeout(r, 150));
+    while (IR.reader.rendered < IR.reader.blocks.length) IR.reader._extendPagesChunk();
+    IR.reader.jumpToPage(3);
+    const ind = document.querySelector('#pageIndicator');
+    ind.click();
+    await new Promise(r => setTimeout(r, 30));
+    const input = document.querySelector('#pageJumpInput');
+    const total = IR.reader.pageEls.length;
+    const target = Math.min(7, total);
+    input.value = String(target);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise(r => setTimeout(r, 120));
+    return JSON.stringify({ total, target, pageIndex: IR.reader.pageIndex, indText: ind.textContent, editing: ind.classList.contains('editing'), hasInput: !!document.querySelector('#pageJumpInput') });
+  })()`);
+  let pjx = {}; try { pjx = JSON.parse(pageJumpInfo); } catch (e) {}
+  check('底部页码点击变为输入框，回车跳到指定页',
+    pjx.target === 7 && pjx.pageIndex === 6 && /^7 \//.test(pjx.indText) && pjx.editing === false && pjx.hasInput === false, pageJumpInfo);
+
+  /* 13. 目录：左侧滑出且不覆盖正文；右侧有页数；当前章节高亮 */
+  const tocInfo = await evl(`(async () => {
+    IR.reader.jumpToPage(2);
+    document.querySelector('#tocFab').click();
+    await new Promise(r => setTimeout(r, 420));
+    const side = document.querySelector('#tocSide');
+    const scroll = document.querySelector('.reading-scroll');
+    const sr = side.getBoundingClientRect(), cr = scroll.getBoundingClientRect();
+    const open1 = document.querySelector('#readingBody').classList.contains('toc-open');
+    const items = [...document.querySelectorAll('#tocSideList .toc-item')];
+    const pages = items.map(x => (x.querySelector('.toc-page') || {}).textContent || '');
+    const activeBeforeEl = document.querySelector('#tocSideList .toc-item.active');
+    const activeBefore = activeBeforeEl ? activeBeforeEl.dataset.bi : '';
+    const late = items.find(x => x.dataset.bi === '300');
+    const latePageText = late ? late.querySelector('.toc-page').textContent : '';
+    if (late) late.click();
+    await new Promise(r => setTimeout(r, 180));
+    const activeAfterEl = document.querySelector('#tocSideList .toc-item.active');
+    const activeAfter = activeAfterEl ? activeAfterEl.dataset.bi : '';
+    const onLatePage = !!IR.reader.pageEls[IR.reader.pageIndex].querySelector('[data-bi="300"]');
+    const latePageNum = parseInt((latePageText.match(/\\d+/) || [0])[0], 10);
+    return JSON.stringify({
+      open1, sideW: Math.round(sr.width), nonOverlay: sr.right <= cr.left + 1,
+      hasPageNums: pages.length >= 2 && pages.every(p => /^p\\.\\d+$/.test(p)),
+      pageList: pages, activeBefore, activeAfter, onLatePage,
+      jumpPageOk: IR.reader.pageIndex === latePageNum - 1,
+      stillOpen: document.querySelector('#readingBody').classList.contains('toc-open'),
+      btnShifted: getComputedStyle(document.querySelector('#btnPrevPage')).left
+    });
+  })()`);
+  let tix = {}; try { tix = JSON.parse(tocInfo); } catch (e) {}
+  check('目录从左侧滑出且推挤正文（不覆盖正文）', tix.open1 === true && tix.sideW >= 200 && tix.nonOverlay === true, tocInfo);
+  check('目录右侧显示页数，点击章节可跳到对应页并保持侧栏打开',
+    tix.hasPageNums === true && tix.activeAfter === '300' && tix.onLatePage === true && tix.jumpPageOk === true && tix.stillOpen === true, tocInfo);
+  check('目录高亮当前所在章节（跳转后高亮跟随更新）', tix.activeBefore === '0' && tix.activeAfter === '300', tocInfo);
+
+  /* 14. 书签：添加/移除当前页、列表跳转、删除、写入书籍存档 */
+  const bmInfo = await evl(`(async () => {
+    document.querySelector('#btnTocClose').click();
+    await new Promise(r => setTimeout(r, 340));
+    IR.reader.jumpToPage(4);
+    await new Promise(r => setTimeout(r, 80));
+    const anchorBi = +IR.reader.pageEls[IR.reader.pageIndex].querySelector('[data-bi]').dataset.bi;
+    const btn = document.querySelector('#btnBookmark');
+    btn.click();
+    await new Promise(r => setTimeout(r, 160));
+    const saved1 = await IR.bookStore.get('perfbig');
+    const addState = { n: (IR.reader.currentBook.bookmarks || []).length, text: btn.textContent, on: btn.classList.contains('on'), savedN: (saved1.bookmarks || []).length, savedBi: saved1.bookmarks && saved1.bookmarks[0] && saved1.bookmarks[0].bi };
+    IR.reader.jumpToPage(8);
+    await new Promise(r => setTimeout(r, 80));
+    const offText = btn.textContent;
+    document.querySelector('#tocFab').click();
+    await new Promise(r => setTimeout(r, 380));
+    document.querySelector('#tocTabMarks').click();
+    await new Promise(r => setTimeout(r, 80));
+    const list = document.querySelector('#bookmarkList');
+    const item = list.querySelector('.bm-item');
+    const itemPage = item ? (item.querySelector('.toc-page') || {}).textContent : '';
+    const marksHiddenBefore = document.querySelector('#tocSideList').hidden;
+    if (item) item.click();
+    await new Promise(r => setTimeout(r, 160));
+    const backOnAnchor = !!IR.reader.pageEls[IR.reader.pageIndex].querySelector('[data-bi="' + anchorBi + '"]');
+    const activeBm = !!list.querySelector('.bm-item.active');
+    const del = list.querySelector('.bm-del');
+    if (del) del.click();
+    await new Promise(r => setTimeout(r, 160));
+    const saved2 = await IR.bookStore.get('perfbig');
+    return JSON.stringify({
+      anchorBi, addState, offText, itemPage, marksHiddenBefore, backOnAnchor, activeBm,
+      afterDelN: (IR.reader.currentBook.bookmarks || []).length, savedAfterDel: (saved2.bookmarks || []).length,
+      btnAfterDel: btn.textContent, emptyText: list.textContent.includes('还没有书签')
+    });
+  })()`);
+  let bmx = {}; try { bmx = JSON.parse(bmInfo); } catch (e) {}
+  check('书签：点击书签按钮添加当前页书签并写入存档',
+    bmx.addState && bmx.addState.n === 1 && bmx.addState.savedN === 1 && bmx.addState.savedBi === bmx.anchorBi && bmx.addState.text.includes('已加书签') && bmx.addState.on === true && bmx.offText === '🔖 书签', bmInfo);
+  check('书签列表：可从目录面板切到书签页并点击跳回书签位置',
+    /^p\.\d+$/.test(bmx.itemPage || '') && bmx.marksHiddenBefore === true && bmx.backOnAnchor === true && bmx.activeBm === true, bmInfo);
+  check('书签：可删除书签并从存档移除',
+    bmx.afterDelN === 0 && bmx.savedAfterDel === 0 && bmx.btnAfterDel === '🔖 书签' && bmx.emptyText === true, bmInfo);
+
+  /* 15. 滚动模式：目录同样显示页数、跳转后高亮，书签在当前位置可用 */
+  const scrollTocInfo = await evl(`(async () => {
+    if (IR.reader.mode === 'page') IR.reader.toggleMode();
+    await new Promise(r => setTimeout(r, 320));
+    window.scrollTo(0, 0);
+    await new Promise(r => setTimeout(r, 200));
+    const body = document.querySelector('#readingBody');
+    if (!body.classList.contains('toc-open')) document.querySelector('#tocFab').click();
+    await new Promise(r => setTimeout(r, 380));
+    const items = [...document.querySelectorAll('#tocSideList .toc-item')];
+    const pages = items.map(x => (x.querySelector('.toc-page') || {}).textContent || '');
+    const late = items.find(x => x.dataset.bi === '300');
+    if (late) late.click();
+    return JSON.stringify({ mode: IR.reader.mode, pages, count: items.length, hasPageNums: pages.every(p => /^p\\.\\d+$/.test(p)) });
+  })()`);
+  let stx = {}; try { stx = JSON.parse(scrollTocInfo); } catch (e) {}
+  check('滚动模式目录右侧同样显示页数', stx.mode === 'scroll' && stx.count >= 2 && stx.hasPageNums === true, scrollTocInfo);
+  let scrollJumped = false;
+  try {
+    await waitFor("(() => { const a = document.querySelector('#tocSideList .toc-item.active'); const el = IR.reader.articleEl && IR.reader.articleEl.querySelector('[data-bi=\"300\"]'); if (!a || a.dataset.bi !== '300' || !el) return false; const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 60; })()", 6000, 'scroll toc jump+active');
+    scrollJumped = true;
+  } catch (e) { scrollJumped = false; }
+  check('滚动模式点击目录章节后跳转到该位置并高亮当前章节', scrollJumped === true, await evl("JSON.stringify({ active: (document.querySelector('#tocSideList .toc-item.active')||{dataset:{}}).dataset.bi, y: Math.round(scrollY) })"));
+  const scrollBmInfo = await evl(`(async () => {
+    const before = (IR.reader.currentBook.bookmarks || []).length;
+    document.querySelector('#btnBookmark').click();
+    await new Promise(r => setTimeout(r, 160));
+    const after = (IR.reader.currentBook.bookmarks || []).length;
+    const btnOn = document.querySelector('#btnBookmark').classList.contains('on');
+    document.querySelector('#btnTocClose').click();
+    await new Promise(r => setTimeout(r, 320));
+    return JSON.stringify({ before, after, btnOn });
+  })()`);
+  let sbx = {}; try { sbx = JSON.parse(scrollBmInfo); } catch (e) {}
+  check('滚动模式可为当前位置添加书签', sbx.after === sbx.before + 1 && sbx.btnOn === true, scrollBmInfo);
+
   const toastInfo = await evl(`(() => {
     IR.toast('已从书架删除', 'ok');
     const t = document.querySelector('#toastBox .toast');

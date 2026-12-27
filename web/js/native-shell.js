@@ -147,8 +147,8 @@
       if (pop && !pop.hidden) { if (IR.reader && IR.reader._closePopup) IR.reader._closePopup(pop); else pop.hidden = true; return true; }
       var dp = q('#dictPanel');
       if (dp && !dp.hidden) { if (IR.reader && IR.reader.dict) IR.reader.dict.close(); else dp.hidden = true; return true; }
-      var tp = q('#tocPanel');
-      if (tp && !tp.hidden) { var tc = q('#btnTocClose'); if (tc) tc.click(); else tp.hidden = true; return true; }
+      var tocBody = q('#readingBody');
+      if (tocBody && tocBody.classList.contains('toc-open')) { var tc = q('#btnTocClose'); if (tc) tc.click(); else tocBody.classList.remove('toc-open'); return true; }
       var fp = q('#fontPanel');
       if (fp && !fp.hidden) { var fb = q('#btnFont'); if (fb) fb.click(); else fp.hidden = true; return true; }
       var vp = q('#vocabHudPop');

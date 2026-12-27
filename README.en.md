@@ -15,12 +15,14 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 
 [![Web](https://img.shields.io/badge/Web-PWA-F7DF1E?style=flat-square&logo=pwa&logoColor=black)](web/)
 ![Desktop](https://img.shields.io/badge/Desktop-WPF%20%2B%20WebView2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![Android](https://img.shields.io/badge/Android-WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-WKWebView-000000?style=flat-square&logo=apple&logoColor=white)
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
 ![QQ Group](https://img.shields.io/badge/QQ%20Group-1125450213-12B7F5?style=flat-square)
 
-**▶️ [Open the web version](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF desktop app](wpf/) &nbsp;·&nbsp; 🎨 [Theme spec](THEMES.md)
+**▶️ [Open the web version](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF desktop app](wpf/) &nbsp;·&nbsp; 📱 [Android app](android/) &nbsp;·&nbsp; 🍎 [macOS app](macos/) &nbsp;·&nbsp; 🎨 [Theme spec](THEMES.md)
 
 **💬 QQ group: `1125450213`** &nbsp;·&nbsp; [🐞 Report a bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 Request a feature](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 
@@ -55,7 +57,7 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 
 ---
 
-## 📁 Repository layout (two front-ends, one codebase)
+## 📁 Repository layout (multiple front-ends, one codebase)
 
 ```
 READ/
@@ -66,12 +68,17 @@ READ/
 ├── wpf/          WPF desktop app (WPF + WebView2 shell — see wpf/构建说明.md)
 │   ├── InkLadder.slnx / InkLadder.sln   (VS 2022 17.10+ uses .slnx, older uses .sln)
 │   └── bin/Release/net8.0-windows/InkLadder.exe  (pre-built, double-click to run)
+├── android/      Android app (native WebView + embedded LocalServer Java shell — see android/README.md)
+├── macos/        macOS app (native WKWebView + embedded LocalServer Swift shell — see macos/README.md)
+├── .github/workflows/build-apps.yml   CI: builds the Android APK and the macOS .app
 ├── docs/screenshots/  README hero banner and real UI screenshots
 ├── THEMES.md     Theme spec + maintenance contract (shared by all front-ends)
 ├── HANDOVER.md   Architecture / handover notes (for developers and AI agents)
 ├── README.md     Chinese README
 └── README.en.md  This file
 ```
+
+> All four apps (WPF / Web / Android / macOS) share the same `web/` front-end. The Android and macOS shells bundle `web/` automatically at build time (excluding `tests/` and `tools/`), so front-end changes need no shell change.
 
 ---
 
@@ -180,6 +187,23 @@ READ/
 
 ---
 
+## 📱 Running the Android app
+
+- **Install directly**: grab the `InkLadder-Android-debug.apk` CI artifact (GitHub Actions “Build Android & macOS apps” builds it on every push; locally run `cd android && ./gradlew assembleDebug`), copy it to the phone and install (allow “install unknown apps”).
+- **Same features as the desktop app**: the shell starts the same local server on `127.0.0.1:17890` and serves the bundled `web/` (including the 51 MB dictionary shards) to the WebView — `/__proxy` forwarding for official translation / AI APIs and `/__store` on-disk archive (default `Android/data/com.inkladder.app/files/Documents/InkLadder`, configurable in Settings) all work.
+- **Native glue**: system TTS (`TextToSpeech` shimmed as `speechSynthesis`), JSON/Excel export saved to `Download/InkLadder`, file picker, JS dialogs, external links / `window.open` handed to the system browser, hardware Back button unwinds popups → word card → dictionary → shelf.
+- **Build**: JDK 17 + Android SDK (platform 34, build-tools 34.0.0); `cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`. A `syncWebAssets` Gradle task copies `../web` (excluding `tests/`, `tools/`) at build time.
+
+---
+
+## 🍎 Running the macOS app
+
+- **Use it**: download the `InkLadder-macOS.zip` CI artifact, unzip `InkLadder.app` and move it to Applications. It is ad-hoc signed (not notarised); on first launch right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/InkLadder.app`.
+- **Same features as the desktop app**: embedded `127.0.0.1:17890` server (static assets + `/__proxy` + `/__store`), default archive `~/Documents/InkLadder` (auto-migrates the legacy `Documents/InkRead`); system TTS via `AVSpeechSynthesizer` (shimmed as `speechSynthesis`), exports saved to `~/Downloads`, native file panel / `confirm` / `alert` / external links / new windows / `<a download>`, plus an Edit menu for ⌘C/⌘V/⌘A, ⌘R reload and ⌘+/⌘-/⌘0 zoom.
+- **Build** (macOS 12+, Xcode Command Line Tools): `bash macos/build.sh` (host architecture) or `UNIVERSAL=1 bash macos/build.sh` (arm64 + x86_64 universal binary); outputs `macos/dist/InkLadder.app` and `macos/dist/InkLadder-macOS.zip`. No Xcode project is needed — SwiftPM builds it, the script assembles the .app, copies `web/`, ad-hoc signs and zips it; the CI `macos-14` job runs exactly this script.
+
+---
+
 ## 📚 Supported formats and limitations
 
 | Format | Status |
@@ -198,8 +222,8 @@ The only outbound requests are the online translation and **LLM features (AI tra
 
 ### 💾 Automatic on-disk archive
 
-The desktop app and the web version launched via `start-server.bat` write your progress to real files
-(default: `Documents\InkLadder`, configurable under *Settings → Storage & Archive*):
+The desktop app, the Android / macOS apps and the web version launched via `start-server.bat` write your progress to real files
+(WPF default `Documents\InkLadder`, macOS default `~/Documents/InkLadder`, Android default the app's external documents folder `InkLadder`; configurable under *Settings → Storage & Archive*):
 
 | File | Contents |
 |---|---|
@@ -232,6 +256,7 @@ node tests/test-store.mjs       # 18/18 on-disk archive against a real server (C
 node tests/test-dict.mjs        # 8/8  dictionary shards, lookup, lemmatisation, file:// fallback
 node tests/test-shelf.mjs       # 46/46 reading state, groups + icons, reading time, throttling, group frames, difficulty
 node tests/test-web.mjs         # 77/77 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
+node tests/test-native-shell.mjs # 33/33 native shell adapter (Android/macOS bridge contract, native TTS shim, save callbacks, back-button unwinding, static wiring)
 node tests/test-reader-ui.mjs   # 40/40 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences, GitHub feedback buttons & QQ group)
 ```
 
@@ -247,6 +272,8 @@ See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data
 ![PWA](https://img.shields.io/badge/PWA-Service%20Worker-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
 ![.NET 8](https://img.shields.io/badge/.NET%208-WPF-512BD4?style=flat-square&logo=dotnet&logoColor=white)
 ![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
+![Android](https://img.shields.io/badge/Android-Java%20WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Swift%20WKWebView-000000?style=flat-square&logo=swift&logoColor=white)
 ![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
 

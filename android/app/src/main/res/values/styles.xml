@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深琥珀主题（与网页端默认主题 #2C2C2A 一致） -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink_bg</item>
+        <item name="android:colorPrimary">@color/ink_bg</item>
+        <item name="android:colorPrimaryDark">@color/ink_bg</item>
+        <item name="android:colorAccent">@color/ink_accent</item>
+        <item name="android:statusBarColor">@color/ink_bg</item>
+        <item name="android:navigationBarColor">@color/ink_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">@android:color/white</item>
+    </style>
+</resources>

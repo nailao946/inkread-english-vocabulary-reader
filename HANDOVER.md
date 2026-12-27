@@ -1,6 +1,6 @@
 # InkLadder 项目交接文档（HANDOVER）
 
-> 面向后续接手的人 / AI 代理。读完这份文档应能独立定位代码、改动前端、构建桌面版、跑通测试。
+> 面向后续接手的人 / AI 代理。读完这份文档应能独立定位代码、改动前端、构建 WPF / Android / macOS 版、跑通测试。
 > **English TL;DR** at the bottom of this file.
 
 ---
@@ -10,9 +10,12 @@
 **墨阶 InkLadder** 是一个本地优先的英语精读工具：把英文文本里的每个词按「你的词汇量」着色
 （生词红 / 在学蓝 / 已学黑），点词即查（离线词典 + 在线翻译 + TTS 发音），并记录阅读进度与时长。
 
-**同一套前端跑在两个壳里**：
+**同一套前端跑在四个壳里**：
 1. **Web 版**：`web/` 纯静态（HTML/CSS/JS，无构建步骤、无 node_modules）；
-2. **桌面版**：`wpf/` 的 WPF + WebView2 外壳，把 `web/` 全部**内嵌**进 exe，再通过内置本地服务喂给 WebView2。
+2. **桌面版**：`wpf/` 的 WPF + WebView2 外壳，把 `web/` 全部**内嵌**进 exe，再通过内置本地服务喂给 WebView2；
+3. **Android 版**：`android/` 原生 WebView + Java 内置 LocalServer（构建时 `syncWebAssets` 把 `web/` 打进 `assets/web/`）；
+4. **macOS 版**：`macos/` 原生 WKWebView + Swift 内置 LocalServer（`build.sh` 把 `web/` 拷进 `.app/Contents/Resources/web`）。
+3、4 与 WPF 壳同一套端点与桥约定：`/__proxy`、`/__store`、固定 127.0.0.1:17890、`web/js/native-shell.js` 原生适配层。
 
 ---
 
@@ -37,6 +40,8 @@ READ/
 │  │  ├─ reader.js            书架（分组/进度/状态/详情）、阅读器、TTS(IR.tts)、朗读队列、词表弹窗
 │  │  ├─ settings.js          设置页（主题/三色/TTS/翻译接口/存储与存档/数据与配置）
 │  │  ├─ desktop-bridge.js    仅桌面版生效的兜底通道：把翻译请求转成 WebMessage 交宿主 HttpClient
+│  │  ├─ native-shell.js      Android/macOS 原生壳适配层（IR.shell）：平台识别、原生 TTS 垫片(speechSynthesis)、
+│  │  │                       导出保存桥、外链/打开存档目录、Android 返回键逐级收起；浏览器/WPF 下自动空操作
 │  │  └─ app.js               启动编排（IR.settings.load → openDB → vocab.reload → filestore.init+restore → 挂载 UI）
 │  ├─ dict/*.js|json          ECDICT 分片（27 字母分片，共 ~51MB；**必须随仓库分发**）
 │  ├─ lib/                    jszip / pdf.js / xlsx（前端依赖，全部本地）
@@ -51,9 +56,30 @@ READ/
 │  ├─ MainWindow.xaml.cs      显式初始化 WebView2、导航、诊断日志、备用 WebMessage 桥、窗口按钮
 │  ├─ LocalServer.cs          内置本地服务：静态(内嵌资源) + /__proxy 转发 + /__store 存档 + 固定端口
 │  └─ 构建说明.md             构建/发布/排障说明（含白屏排查顺序）
+├─ android/                   Android 壳（Java 17 + Android SDK 34 + WebView，无第三方 UI 依赖，仅 androidx.core 供 FileProvider）
+│  ├─ build.gradle / settings.gradle / gradle.properties / gradlew(.bat) + gradle/wrapper
+│  ├─ app/build.gradle        syncWebAssets 任务把 ../../web 同步到 build/generated/webAssets/web → APK assets/web/**
+│  │                          排除 tests/、tools/、start-server.bat
+│  └─ app/src/main/
+│     ├─ AndroidManifest.xml  仅 INTERNET；明文仅放行 127.0.0.1/localhost（network_security_config）
+│     ├─ java/com/inkladder/app/
+│     │  ├─ MainActivity.java WebView 设置（DOM storage、桌面 UA、多窗口、文件选择、JS 弹窗、外链、下载、返回键）
+│     │  ├─ LocalServer.java  127.0.0.1:17890 起：静态(assets/web) + /__proxy + /__store（与 WPF LocalServer.cs 等价）
+│     │  └─ NativeBridge.java window.InkLadderNative：系统 TTS(TextToSpeech)/保存到 下载/InkLadder/外链/存档目录/Toast
+│     └─ res/                 mipmap 图标（tools/gen-app-icons.mjs 生成）、主题（#2C2C2A）
+├─ macos/                     macOS 壳（SwiftPM 可执行目标 + build.sh 手工组装 .app；无 .xcodeproj）
+│  ├─ Package.swift           macOS 12+，executableTarget InkLadder
+│  ├─ Info.plist / AppIcon.icns / build.sh（swift build → 组装 .app → ad-hoc 签名 → zip）
+│  └─ Sources/InkLadder/
+│     ├─ main.swift           NSApplication + SIGPIPE 忽略
+│     ├─ AppDelegate.swift    WKWebView、窗口、菜单（编辑/显示/窗口）、外链/弹窗/文件选择/下载代理
+│     ├─ LocalServer.swift    POSIX socket 最小 HTTP 服务：静态(Resources/web) + /__proxy(URLSession) + /__store
+│     └─ NativeBridge.swift   WKScriptMessageHandler inkNative：AVSpeechSynthesizer TTS、保存到 ~/Downloads、WKDownloadDelegate
 ├─ tools/
 │  ├─ server-smoke/           LocalServer 的无 GUI 冒烟测试宿主（复用同一份 LocalServer.cs）
+│  ├─ gen-app-icons.mjs       生成 Android mipmap 图标与 macos/AppIcon.icns（复用 plugin/tools/icon-art.mjs 几何）
 │  └─ store-test/             （临时）存档测试目录，测试结束自动清理
+├─ .github/workflows/build-apps.yml  CI：ubuntu 构建 Android debug APK；macos-14 跑 UNIVERSAL=1 bash macos/build.sh；上传产物
 ├─ plugin/                    浏览器扩展「InkLadder Video」（Chrome/Edge/Firefox，MV3；详见其 README）
 │  ├─ manifest.json           Chrome/Edge 清单（service_worker）
 │  ├─ manifest.firefox.json   Firefox 清单（event page）
@@ -106,6 +132,35 @@ InkLadder.exe
 
 任务栏/资源管理器图标走 `Assets/InkLadder.ico`（`ApplicationIcon` + `MainWindow.Icon` 双挂），由
 `wpf/tools/gen-ico.mjs` 生成（BMP 16/24/32/48/64 + PNG 128/256，共 7 尺寸），并输出 `InkLadder-preview.png` 供肉眼核对。
+
+### Android 版（`android/`）
+```
+InkLadder APK
+ ├─ MainActivity.onCreate：NativeBridge(TextToSpeech) → LocalServer(127.0.0.1, 17890 起) → WebView
+ ├─ WebView 加载 http://127.0.0.1:17890/index.html（origin 稳定 → IndexedDB/localStorage 保留）
+ │    └─ 静态资源 = APK assets/web/**（Gradle syncWebAssets 从 ../../web 同步）；/__proxy + /__store 同 WPF 语义
+ └─ JS ↔ 原生（web/js/native-shell.js 检测 window.InkLadderNative）：
+      ttsVoices/ttsSpeak/ttsCancel/ttsPause/ttsResume  → TextToSpeech（pause=stop+resume 整句重读）
+      saveFile(name,mime,b64) → Android 10+ MediaStore「下载/InkLadder」，更早写应用外部下载目录
+      openExternal / openStoreFolder(FileProvider 失败则复制路径+Toast) / toast
+      __inkNativeBack() ← onBackPressed：弹窗→词卡→词典→目录→字体→阅读器→阅读标签
+```
+注意：系统返回键在 `onBackPressed` 里 `evaluateJavascript` 询问 `__inkNativeBack()`，返回非 true 才 `finish()`。
+文件选择走 `WebChromeClient.onShowFileChooser`（ACTION_GET_CONTENT，多选）；`window.open` 走 `onCreateWindow` 临时 WebView → 外链。
+
+### macOS 版（`macos/`）
+```
+InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
+ ├─ main.swift → AppDelegate：NSApp(.darkAqua) → 建菜单 → LocalServer(POSIX socket, 127.0.0.1:17890 起)
+ ├─ WKWebView(config: 持久 default data store；文档开始注入 window.InkLadderNative / __inkNativeVoices)
+ │    └─ 静态资源 = Bundle Resources/web（build.sh rsync ../web，排除 tests/tools）；/__proxy(URLSession, x-ink-proxy 代理字典)
+ │         + /__store（默认 ~/Documents/InkLadder，迁移旧 InkRead）
+ └─ WKScriptMessageHandler "inkNative"：ttsSpeak/… → AVSpeechSynthesizer；saveFile → ~/Downloads；
+      openExternal / openStoreFolder → NSWorkspace；回调 window.__inkNativeTTSOnEvent / __inkNativeSaveDone
+    WKUIDelegate：JS alert/confirm/prompt、NSOpenPanel 文件选择、window.open 外链；
+    WKNavigationDelegate：外链拦截、shouldPerformDownload/WKDownloadDelegate → ~/Downloads
+```
+菜单必须带「编辑」菜单（剪切/拷贝/粘贴/全选），否则 WKWebView 里 ⌘C/⌘V 不生效。
 
 ---
 
@@ -251,6 +306,16 @@ dotnet publish wpf/InkLadder.csproj -c Release -r win-x64 -p:PublishSingleFile=t
 # 无 GUI 冒烟测试内置服务（复用 LocalServer.cs）
 cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web" "port.txt"
 
+# Android 版（JDK 17 + Android SDK platform 34 / build-tools 34.0.0）
+cd android && ./gradlew assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk（自动同步 ../web）
+
+# macOS 版（需在 macOS 上执行；无需 Xcode 工程）
+bash macos/build.sh                            # 本机架构 → macos/dist/InkLadder.app + InkLadder-macOS.zip
+UNIVERSAL=1 bash macos/build.sh                # arm64 + x86_64 通用二进制（CI 用）
+
+# 重新生成 Android / macOS 应用图标
+node tools/gen-app-icons.mjs
+
 # 全部测试（见 §7）
 ```
 
@@ -274,6 +339,12 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 | 启动弹「前端启动异常」 | 自检把 `ExecuteScriptAsync` 返回值当普通字符串匹配，但它是 JSON 转义串 | 只取标记值判断（`boot`） |
 | 导入失败原因不明 | 报错信息缺上下文 | 报错自带〔文件·大小·扩展名〕/〔MOBI 头部自检〕+ 落盘日志 |
 | KF8/AZW3 无法导入 | HUFF/CDIC 压缩未实现（DRM 亦无解） | 明确提示转 EPUB；若要原生支持需先拿到样本再实现 |
+| Android 白屏 / 所有静态资源 404 | `syncWebAssets` 的 `into` 目录少了一层 `web/`，APK 里变成 `assets/index.html` 而 `LocalServer` 读 `assets/web/...` | Sync 目的目录必须是 `<assets 根>/web`（`build.gradle` 已写死并验证 APK 内 81 个 `assets/web/**` 文件） |
+| Android 打包时 `TextToSpeech.Voice` 找不到 | 音色类是 `android.speech.tts.Voice`（不是 `TextToSpeech.Voice`）；`getVoices()` 返回 `Set<Voice>` | 用 `Voice` + `Set`（已修） |
+| macOS 里 ⌘C/⌘V 没反应 | 程序化建的 NSMenu 缺少「编辑」菜单 | `AppDelegate.buildMenu()` 必须加 undo/redo/cut/copy/paste/selectAll（已加） |
+| macOS 打包后缺前端 / 白屏 | `build.sh` 忘了把 `web/` 拷到 `Contents/Resources/web`（`Bundle.main.resourceURL` 下） | `build.sh` 用 `rsync ../web/` 同步并排除 tests/tools（已有，CI 验证） |
+| 原生壳 `speechSynthesis` 不存在（Android WebView） | Android WebView 不实现 Web Speech 合成 | `native-shell.js` 在原生壳注入 `SpeechSynthesisUtterance` + `speechSynthesis` 垫片，转系统 TTS；不在浏览器里安装 |
+| Android 导出 JSON/Excel 没文件 | WebView 里 `<a download>` 的 blob: 链接不可靠 | `IR.downloadJson` / `IR.exportVocabExcel` 检测 `IR.shell.canSave` 走 `saveFile` 桥；blob 兜底 `__inkNativeDownloadBlob` |
 
 ---
 
@@ -292,6 +363,9 @@ cd tools/server-smoke && dotnet run --project server-smoke.csproj -- "..\..\web"
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、任意域名放行（取消白名单）、非法协议拒绝、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文/无白名单跨域中转站） |
 | `node web/tests/test-dict.mjs` | 词典分片、lookup、词形还原、file:// 降级 |
+| `node web/tests/test-native-shell.mjs` | **原生壳适配层**：Android/macOS 桥约定、TTS 垫片（speak/onend/cancel/pause/voices）、保存回执、Android 返回键逐级收起、浏览器空操作、index/sw/vocab/settings 静态接线 |
+| Android 构建校验（本机或 CI） | `cd android && ./gradlew assembleDebug`：Java 编译 + APK 内 `assets/web/**` 与 `web/` 逐文件一致（排除 tests/tools/start-server.bat） |
+| `bash macos/build.sh`（macOS / CI `macos-14`） | SwiftPM 编译 + 组装 `InkLadder.app` + 通用二进制 + zip 产物 |
 | `node web/tests/mobi-repro.mjs [文件]` | 用真实 MOBI 复现导入问题（诊断工具） |
 | `node plugin/tests/test-core.mjs` | **扩展核心**：分词/词形还原/覆盖率/等级档位/词频分层/站点识别/字幕解析（json3+srv3）/词表解析/三端词库合并回写 |
 | `node plugin/tests/test-integration.mjs` | **扩展集成**：两份 manifest 字段与资源存在性、import 依赖图、HTML 资源、离屏文档接线、端到端分析管线、商店资料与品牌图 |

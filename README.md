@@ -11,12 +11,14 @@
 
 [![Web](https://img.shields.io/badge/Web-PWA-F7DF1E?style=flat-square&logo=pwa&logoColor=black)](web/)
 ![Desktop](https://img.shields.io/badge/Desktop-WPF%20%2B%20WebView2-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![Android](https://img.shields.io/badge/Android-WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-WKWebView-000000?style=flat-square&logo=apple&logoColor=white)
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
 ![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-1125450213-12B7F5?style=flat-square)
 
-**▶️ [打开 Web 版](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF 桌面版](wpf/) &nbsp;·&nbsp; 🎨 [主题规范](THEMES.md)
+**▶️ [打开 Web 版](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF 桌面版](wpf/) &nbsp;·&nbsp; 📱 [Android 版](android/) &nbsp;·&nbsp; 🍎 [macOS 版](macos/) &nbsp;·&nbsp; 🎨 [主题规范](THEMES.md)
 
 **💬 QQ 交流群：`1125450213`** &nbsp;·&nbsp; [🐞 提交 Bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 提交建议](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 
@@ -51,7 +53,7 @@
 
 ---
 
-## 📁 目录结构（双端并行）
+## 📁 目录结构（多端并行）
 
 ```
 READ/
@@ -62,12 +64,17 @@ READ/
 ├── wpf/          WPF 桌面版（WPF + WebView2 壳，见 wpf/构建说明.md）
 │   ├── InkLadder.slnx / InkLadder.sln   （VS 2022 17.10+ 用 slnx，老版本用 sln）
 │   └── bin/Release/net8.0-windows/InkLadder.exe（已编译，可直接双击）
+├── android/      Android 版（原生 WebView + 内置 LocalServer Java 壳，见 android/README.md）
+├── macos/        macOS 版（原生 WKWebView + 内置 LocalServer Swift 壳，见 macos/README.md）
+├── .github/workflows/build-apps.yml   CI：构建 Android APK 与 macOS .app
 ├── docs/screenshots/  README 宣传头图与真实界面截图
 ├── THEMES.md     5 套主题规范 + 维护契约（所有端共用）
 ├── HANDOVER.md   架构 / 交接说明
 ├── README.md     本文件
 └── README.en.md  English README
 ```
+
+> 四端（WPF / Web / Android / macOS）共用同一份 `web/` 前端：Android 与 macOS 壳在构建时自动把 `web/` 全量打进安装包（排除 `tests/`、`tools/`），**改前端不用改壳**。
 
 ---
 
@@ -166,6 +173,23 @@ READ/
 
 ---
 
+## 📱 如何运行（Android 版）
+
+- **直接安装**：下载 CI 产物 `InkLadder-Android-debug.apk`（GitHub Actions「Build Android & macOS apps」每次推送自动构建；本地 `cd android && ./gradlew assembleDebug` 也可），传到手机安装即可（需允许「安装未知来源应用」）。
+- **和桌面版功能一致**：壳内同样启动 `127.0.0.1:17890` 的本机服务，把内嵌的 `web/`（含 51MB 词典分片）原样提供给 WebView；`/__proxy` 官方翻译 / AI 接口转发、`/__store` 磁盘存档（默认 `Android/data/com.inkladder.app/files/Documents/InkLadder`，可在设置里改路径或点「打开文件夹」）全部可用。
+- **原生补齐**：系统 TTS（`TextToSpeech`，垫成 `speechSynthesis`）、导出 JSON/Excel 保存到系统「下载/InkLadder」、文件选择、JS 弹窗、外链/`window.open` 交给系统浏览器、硬件返回键逐级收起（弹窗 → 词卡 → 词典 → 返回书架）。
+- **要编译**：需 JDK 17 + Android SDK（platform 34、build-tools 34.0.0）；`cd android && ./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`。构建时 `syncWebAssets` 自动同步 `../web`（排除 `tests/`、`tools/`）。
+
+---
+
+## 🍎 如何运行（macOS 版）
+
+- **直接使用**：下载 CI 产物 `InkLadder-macOS.zip` 解压得到 `InkLadder.app`，拖进「应用程序」。未做公证的 ad-hoc 签名首次打开需右键 →「打开」，或执行 `xattr -dr com.apple.quarantine /Applications/InkLadder.app`。
+- **和桌面版功能一致**：内置 `127.0.0.1:17890` 本地服务（静态资源 + `/__proxy` + `/__store`），默认存档目录 `~/Documents/InkLadder`（自动迁移旧 `Documents/InkRead`）；系统 TTS 走 `AVSpeechSynthesizer`（垫成 `speechSynthesis`），导出文件存到 `~/Downloads`，文件选择 / `confirm` / `alert` / 外链 / 新窗口 / `<a download>` 均有原生实现，编辑菜单支持 ⌘C/⌘V/⌘A、⌘R 重载、⌘+/⌘-/⌘0 缩放。
+- **要编译**（macOS 12+，Xcode Command Line Tools）：`bash macos/build.sh`（本机架构）或 `UNIVERSAL=1 bash macos/build.sh`（arm64 + x86_64 通用二进制），产物在 `macos/dist/InkLadder.app` 与 `macos/dist/InkLadder-macOS.zip`。无需 Xcode 工程文件，SwiftPM 编译后自动组装 .app、拷贝 `web/`、ad-hoc 签名并打包 zip；CI 的 `macos-14` 任务即跑此脚本。
+
+---
+
 ## 📚 支持的电子书格式与限制
 
 | 格式 | 支持情况 |
@@ -184,8 +208,8 @@ READ/
 
 ### 💾 磁盘存档（自动，重开即还原）
 
-桌面版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（默认 `我的文档\InkLadder`，
-可在「设置 → 存储与存档」改成任意目录）：
+桌面版、Android / macOS 版与 `start-server.bat` 启动的网页版都会把进度真正写到磁盘文件（WPF 默认 `我的文档\InkLadder`，
+macOS 默认 `~/Documents/InkLadder`，Android 默认应用外部文档目录 `InkLadder`，可在「设置 → 存储与存档」改成任意目录）：
 
 | 文件 | 内容 |
 |---|---|
@@ -231,6 +255,7 @@ node tests/test-store.mjs       # 38/38：磁盘存档（真实写文件）—�
 node tests/test-dict.mjs        # 8/8：词典分片、lookup、词形还原、file:// 降级
 node tests/test-shelf.mjs       # 88/88：状态推断、分组增删改与图标、阅读时长、进度节流、分组框渲染、词频难度与阶梯档位、词组
 node tests/test-web.mjs         # 77/77：web 端完整性（资源可达与 MIME、关键脚本、转发/存档可用、页面结构、三端同步入口就位）
+node tests/test-native-shell.mjs # 33/33：原生壳适配层（Android/macOS 桥约定、原生 TTS 垫片、保存回执、返回键逐级收起、静态接线）
 node tests/test-reader-ui.mjs   # 40/40：无头 Edge E2E（翻页箭头归属、设置改键 A/D 实际翻页、EPUB 插图渲染且不翻译、完整单词义项/覆盖/AI 单词翻译/例句展开、GitHub 反馈按钮与 QQ 群）
 ```
 
@@ -246,6 +271,8 @@ node tests/test-reader-ui.mjs   # 40/40：无头 Edge E2E（翻页箭头归属�
 ![PWA](https://img.shields.io/badge/PWA-Service%20Worker-5A0FC8?style=flat-square&logo=pwa&logoColor=white)
 ![.NET 8](https://img.shields.io/badge/.NET%208-WPF-512BD4?style=flat-square&logo=dotnet&logoColor=white)
 ![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
+![Android](https://img.shields.io/badge/Android-Java%20WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Swift%20WKWebView-000000?style=flat-square&logo=swift&logoColor=white)
 ![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
 

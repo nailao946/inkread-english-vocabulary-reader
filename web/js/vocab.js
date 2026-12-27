@@ -417,7 +417,8 @@ IR.downloadJson = (obj, filename) => {
   /* 原生壳（Android / macOS）：交给宿主写到系统下载目录，不走 <a download> */
   if (IR.shell && IR.shell.canSave) {
     IR.shell.saveText(filename, 'application/json', text).then(r => {
-      if (r && !r.ok) IR.toast('保存失败：' + (r.error || '未知错误'), 'err');
+      if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); }
+      else IR.toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
     });
     return;
   }
@@ -484,7 +485,8 @@ IR.exportVocabExcel = () => {
   if (IR.shell && IR.shell.canSave) {
     const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     IR.shell.saveBytes(fname, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array(buf)).then(r => {
-      if (r && !r.ok) IR.toast('保存失败：' + (r.error || '未知错误'), 'err');
+      if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); }
+      else IR.toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
     });
   } else {
     XLSX.writeFile(wb, fname);

@@ -1,0 +1,94 @@
+name: Build Android & macOS apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'android/**'
+      - 'macos/**'
+      - 'tools/gen-app-icons.mjs'
+      - '.github/workflows/build-apps.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'android/**'
+      - 'macos/**'
+      - 'tools/gen-app-icons.mjs'
+      - '.github/workflows/build-apps.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform 34 & build-tools 34.0.0
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build debug APK (syncWebAssets embeds ../web)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --console=plain
+
+      - name: Verify APK embeds web assets
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -q 'assets/web/index.html'
+          unzip -l "$APK" | grep -q 'assets/web/js/native-shell.js'
+          unzip -l "$APK" | grep -q 'assets/web/dict/a.json'
+          if unzip -l "$APK" | grep -qE 'assets/web/(tests|tools)/'; then echo 'tests/tools leaked into APK'; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkLadder-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  macos:
+    name: macOS app
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Build InkLadder.app (universal, ad-hoc signed, zipped)
+        run: |
+          chmod +x macos/build.sh
+          UNIVERSAL=1 bash macos/build.sh
+
+      - name: Verify bundle contents
+        run: |
+          APP="macos/dist/InkLadder.app"
+          ls -la "$APP/Contents"
+          test -f "$APP/Contents/Resources/web/index.html"
+          test -f "$APP/Contents/Resources/web/js/native-shell.js"
+          test -f "$APP/Contents/Resources/web/dict/a.json"
+          test ! -e "$APP/Contents/Resources/web/tests"
+          test ! -e "$APP/Contents/Resources/web/tools"
+          lipo -info "$APP/Contents/MacOS/InkLadder"
+          ls -lh macos/dist/InkLadder-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkLadder-macOS
+          path: macos/dist/InkLadder-macOS.zip
+          if-no-files-found: error

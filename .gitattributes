@@ -1,0 +1,12 @@
+# 跨平台换行符约定：保证在 Windows（core.autocrlf=true）检出时，CI 用的 shell 脚本仍是 LF
+*.sh      text eol=lf
+gradlew   text eol=lf
+*.bat     text eol=crlf
+*.java    text eol=lf
+*.swift   text eol=lf
+*.gradle  text eol=lf
+*.yml     text eol=lf
+*.plist   text eol=lf
+*.icns    binary
+*.png     binary
+*.jar     binary

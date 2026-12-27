@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+/* 与 WPF 壳同一套前端：构建时把仓库根目录的 web/ 全量同步进 APK 的 assets/web/
+   （排除 tests/ 与 tools/），改完前端重新构建即可，无需手工拷贝。 */
+def webSrcDir = file('../../web')
+def webAssetsRoot = layout.buildDirectory.dir('generated/webAssets').get().asFile
+
+android {
+    namespace 'com.inkladder.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.inkladder.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.6.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += webAssetsRoot
+        }
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+tasks.register('syncWebAssets', Sync) {
+    from(webSrcDir) {
+        exclude 'tests/**'
+        exclude 'tools/**'
+        exclude 'start-server.bat'
+    }
+    /* 目的目录 = <assets 根>/web，APK 内即 assets/web/**（与 android LocalServer 的 "web/" + rel 对应） */
+    into new File(webAssetsRoot, 'web')
+}
+
+tasks.configureEach { t ->
+    if (t.name == 'preBuild' || (t.name.startsWith('merge') && t.name.endsWith('Assets'))) {
+        t.dependsOn tasks.named('syncWebAssets')
+    }
+}
+
+dependencies {
+    /* 仅用 FileProvider 实现「打开存档文件夹」（系统文件管理器 / 兜底提示路径） */
+    implementation 'androidx.core:core:1.13.1'
+}

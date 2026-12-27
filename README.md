@@ -231,7 +231,7 @@ node tests/test-store.mjs       # 38/38：磁盘存档（真实写文件）—�
 node tests/test-dict.mjs        # 8/8：词典分片、lookup、词形还原、file:// 降级
 node tests/test-shelf.mjs       # 88/88：状态推断、分组增删改与图标、阅读时长、进度节流、分组框渲染、词频难度与阶梯档位、词组
 node tests/test-web.mjs         # 77/77：web 端完整性（资源可达与 MIME、关键脚本、转发/存档可用、页面结构、三端同步入口就位）
-node tests/test-reader-ui.mjs   # 39/39：无头 Edge E2E（翻页箭头归属、设置改键 A/D 实际翻页、EPUB 插图渲染且不翻译、完整单词义项/覆盖/AI 单词翻译/例句展开）
+node tests/test-reader-ui.mjs   # 40/40：无头 Edge E2E（翻页箭头归属、设置改键 A/D 实际翻页、EPUB 插图渲染且不翻译、完整单词义项/覆盖/AI 单词翻译/例句展开、GitHub 反馈按钮与 QQ 群）
 ```
 
 > 项目整体架构、模块职责、数据模型与接手须知见 [HANDOVER.md](./HANDOVER.md)（供后续开发者 / AI 快速接续）。

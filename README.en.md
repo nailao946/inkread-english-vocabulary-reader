@@ -232,7 +232,7 @@ node tests/test-store.mjs       # 18/18 on-disk archive against a real server (C
 node tests/test-dict.mjs        # 8/8  dictionary shards, lookup, lemmatisation, file:// fallback
 node tests/test-shelf.mjs       # 46/46 reading state, groups + icons, reading time, throttling, group frames, difficulty
 node tests/test-web.mjs         # 77/77 web completeness (assets + MIME, key scripts, proxy/archive live, page structure)
-node tests/test-reader-ui.mjs   # 39/39 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences)
+node tests/test-reader-ui.mjs   # 40/40 headless Edge E2E (page-nav ownership, rebinding to A/D flips pages, EPUB images render untranslated, full senses / overwrite / AI word translation / example sentences, GitHub feedback buttons & QQ group)
 ```
 
 See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data model and handover notes.

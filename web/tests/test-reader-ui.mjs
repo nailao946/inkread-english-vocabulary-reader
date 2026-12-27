@@ -209,16 +209,30 @@ try {
     const status = sec.querySelector('[data-gh-status]');
     const ver = sec.querySelector('[data-gh-ver]').textContent.trim();
     const orig = IR.translate.apiFetch;
-    IR.translate.apiFetch = async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'v9.9.9', html_url: 'https://github.com/nailao946/inkread-english-vocabulary-reader/releases/tag/v9.9.9' }) });
+    const atom = tag => '<feed><entry><id>tag:github.com,2008:Repository/1/' + tag + '</id><link rel="alternate" type="text/html" href="https://github.com/nailao946/inkread-english-vocabulary-reader/releases/tag/' + tag + '"/></entry></feed>';
+    IR.translate.apiFetch = async (url) => {
+      if (String(url).includes('/releases.atom')) return { ok: true, status: 200, text: async () => atom('v9.9.9') };
+      return { ok: false, status: 403, text: async () => '', json: async () => ({}) };
+    };
     btn.click();
     for (let i = 0; i < 80 && !/发现新版本/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
     const newText = status.textContent;
-    IR.translate.apiFetch = async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'v0.5.0', html_url: '' }) });
+    IR.translate.apiFetch = async (url) => {
+      if (String(url).includes('/releases.atom')) return { ok: true, status: 200, text: async () => atom('v0.5.0') };
+      return { ok: false, status: 403, text: async () => '', json: async () => ({}) };
+    };
     btn.click();
     for (let i = 0; i < 80 && !/已是最新/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
     const latestText = status.textContent;
+    IR.translate.apiFetch = async (url) => {
+      if (String(url).includes('/releases.atom')) return { ok: false, status: 500, text: async () => '' };
+      return { ok: true, status: 200, json: async () => ({ tag_name: 'v9.9.9', html_url: 'https://github.com/nailao946/inkread-english-vocabulary-reader/releases/tag/v9.9.9' }) };
+    };
+    btn.click();
+    for (let i = 0; i < 80 && !/发现新版本/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const fallbackText = status.textContent;
     IR.translate.apiFetch = orig;
-    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), bugHref: bugLink && bugLink.getAttribute('href'), bugTarget: bugLink && bugLink.getAttribute('target'), featureHref: featureLink && featureLink.getAttribute('href'), featureTarget: featureLink && featureLink.getAttribute('target'), qqText: qqEl && qqEl.textContent.trim(), hasCopyQq: !!copyQqBtn, ver, appVer: 'v' + IR.APP_VERSION, newText, latestText, btnDisabled: btn.disabled });
+    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), bugHref: bugLink && bugLink.getAttribute('href'), bugTarget: bugLink && bugLink.getAttribute('target'), featureHref: featureLink && featureLink.getAttribute('href'), featureTarget: featureLink && featureLink.getAttribute('target'), qqText: qqEl && qqEl.textContent.trim(), hasCopyQq: !!copyQqBtn, ver, appVer: 'v' + IR.APP_VERSION, newText, latestText, fallbackText, btnDisabled: btn.disabled });
   })()`);
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
@@ -228,8 +242,9 @@ try {
     gh.bugHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml' && gh.bugTarget === '_blank' &&
     gh.featureHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml' && gh.featureTarget === '_blank' &&
     gh.qqText === '1125450213' && gh.hasCopyQq === true, ghInfo);
-  check('检测更新：读取 Release 对比，新版本提示发现/最新版本提示已是最新',
-    /发现新版本/.test(gh.newText || '') && /v9\.9\.9/.test(gh.newText || '') && /已是最新/.test(gh.latestText || ''), ghInfo);
+  check('检测更新：优先读 Releases Atom（不受 API 限流），新版本/已是最新/API 兜底均正常',
+    /发现新版本/.test(gh.newText || '') && /v9\.9\.9/.test(gh.newText || '') && /已是最新/.test(gh.latestText || '') &&
+    /发现新版本/.test(gh.fallbackText || '') && /v9\.9\.9/.test(gh.fallbackText || ''), ghInfo);
 
   /* ---------- 5. 书架回归：目录按钮不浮到书架 / 分组按阅读顺序 / 右下角词汇悬浮组件 / 长书打开性能 ---------- */
   await evl("document.querySelector('[data-page=\"reader\"]').click()");

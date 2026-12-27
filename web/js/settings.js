@@ -1136,25 +1136,52 @@ IR.settingsPage = {
         ghStatus.textContent = '';
         const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const tm = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
-        try {
-          const api = 'https://api.github.com/repos/nailao946/inkread-english-vocabulary-reader/releases/latest';
-          const opts = { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined };
-          let r;
+        const req = async (url, opts) => {
           try {
-            r = IR.translate && IR.translate.apiFetch
-              ? await IR.translate.apiFetch(api, opts)
-              : await fetch(api, opts);
+            return IR.translate && IR.translate.apiFetch
+              ? await IR.translate.apiFetch(url, opts)
+              : await fetch(url, opts);
           } catch (e1) {
-            r = await fetch(api, opts);
+            return await fetch(url, opts);
           }
-          if (!r || !r.ok) throw new Error('GitHub 返回 HTTP ' + (r ? r.status : '错误'));
-          const rel = await r.json();
-          const latest = String((rel && (rel.tag_name || rel.name)) || '').trim();
-          if (!latest) throw new Error('Release 未返回版本号');
+        };
+        try {
+          const repo = 'nailao946/inkread-english-vocabulary-reader';
+          const base = 'https://github.com/' + repo;
+          const opts = { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: ctl ? ctl.signal : undefined };
+          let latest = '', link = '', found = false;
+          /* 优先读 Releases 的 Atom 订阅（github.com 网页域，不占用 api.github.com 限流额度）：
+             未登录的 REST API 每小时仅 60 次，共用出口 IP 很容易被 403 rate limit 挡住 */
+          try {
+            const fr = await req(base + '/releases.atom', { headers: { Accept: 'application/atom+xml, application/xml;q=0.9, */*;q=0.8' }, cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+            if (fr && fr.ok && typeof fr.text === 'function') {
+              const xml = await fr.text();
+              const entry = (String(xml).match(/<entry[\s>][\s\S]*?<\/entry>/i) || [''])[0];
+              const lm = entry.match(/href="([^"]*\/releases\/tag\/([^"?#]+))"/i);
+              if (lm) {
+                latest = lm[2];
+                link = lm[1];
+                try { latest = decodeURIComponent(latest); } catch (e2) {}
+                if (!/^https?:\/\//i.test(link)) link = 'https://github.com' + (link.charAt(0) === '/' ? '' : '/') + link;
+                found = !!latest;
+              }
+            }
+          } catch (eAtom) { /* 订阅失败时继续尝试 REST API */ }
+          /* 兜底：GitHub REST API（若本地网络拦截 github.com 或 Atom 解析失败） */
+          if (!found) {
+            const r = await req('https://api.github.com/repos/' + repo + '/releases/latest', opts);
+            if (!r || !r.ok) {
+              const st = r ? r.status : '错误';
+              throw new Error(st === 403 ? 'GitHub 接口限流（HTTP 403），请稍后再试' : 'GitHub 返回 HTTP ' + st);
+            }
+            const rel = await r.json();
+            latest = String((rel && (rel.tag_name || rel.name)) || '').trim();
+            link = (rel && rel.html_url) || (base + '/releases');
+            if (!latest) throw new Error('Release 未返回版本号');
+          }
           if (cmpVer(latest, curVer) > 0) {
-            const link = (rel && rel.html_url) || ((IR.GITHUB_REPO || '') + '/releases');
             ghStatus.className = 'gh-status ok';
-            ghStatus.innerHTML = `发现新版本 <b>${IR.esc(latest)}</b> · <a href="${IR.esc(link)}" target="_blank" rel="noopener">查看更新 ↗</a>`;
+            ghStatus.innerHTML = `发现新版本 <b>${IR.esc(latest)}</b> · <a href="${IR.esc(link || (base + '/releases'))}" target="_blank" rel="noopener">查看更新 ↗</a>`;
             IR.toast('发现新版本 ' + latest, 'ok');
           } else {
             ghStatus.className = 'gh-status ok';

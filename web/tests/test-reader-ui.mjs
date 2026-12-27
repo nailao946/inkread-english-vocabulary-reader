@@ -104,6 +104,37 @@ try {
   if (await evl("IR.reader.mode !== 'page'")) await evl("document.querySelector('#btnMode').click()");
   await waitFor("IR.reader.mode === 'page' && !document.querySelector('#pageNav').hidden", 5000, 'page mode');
   check('翻页模式下阅读界面的翻页箭头正常显示', await evl("document.querySelector('#pageNav').hidden === false") === true);
+  const headInfo = JSON.parse(await evl(`(() => {
+    const h = document.querySelector('.reading-head');
+    const r = h.getBoundingClientRect();
+    const kids = [...h.children].filter(e => e.offsetParent !== null);
+    const centers = kids.map(e => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.height / 2) * 10) / 10; });
+    const btns = [...document.querySelectorAll('.reading-controls .btn')].map(e => { const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), r: Math.round(b.right) }; });
+    return JSON.stringify({ h: Math.round(r.height), centers, btns, sw: h.scrollWidth, cw: h.clientWidth });
+  })()`));
+  check('PC 阅读页顶部操作栏保持一行（不换行、不压出容器）',
+    headInfo.h < 60 && headInfo.sw <= headInfo.cw + 1 && Math.max(...headInfo.centers) - Math.min(...headInfo.centers) <= 4 && headInfo.btns.every(b => Math.abs(b.t - headInfo.btns[0].t) <= 1 && Math.abs(b.b - headInfo.btns[0].b) <= 1),
+    JSON.stringify(headInfo));
+  const wlRows = JSON.parse(await evl(`(async () => {
+    document.querySelector('#btnWordList').click();
+    await new Promise(r => setTimeout(r, 80));
+    const rows = [...document.querySelectorAll('.wordlist .wl-row')];
+    const out = rows.slice(0, 15).map(row => {
+      const box = e => { const b = e.getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, r: Math.round(b.right) }; };
+      const chip = row.querySelector(':scope > .chip');
+      const btns = [...row.querySelectorAll('.v-ops .btn')];
+      const wr = box(row);
+      return { wordLen: row.querySelector('.wl-word').textContent.length, chip: chip && box(chip), btns: btns.map(box), rowR: wr.r };
+    });
+    const close = document.querySelector('.modal-close'); if (close) close.click();
+    await new Promise(r => setTimeout(r, 40));
+    return JSON.stringify(out);
+  })()`));
+  const wlSizes = new Set(wlRows.map(x => [x.chip && x.chip.w, x.chip && x.chip.h, x.btns.map(b => b.w + 'x' + b.h).join(',')].join('|')));
+  const wlRights = new Set(wlRows.map(x => x.chip && x.chip.r));
+  check('本篇高频词后三个状态/操作按钮同高同宽且不随单词长度变形',
+    wlRows.length >= 3 && wlSizes.size === 1 && wlRights.size === 1 && wlRows.every(x => x.chip && x.chip.h === 24 && x.btns.length === 2 && x.btns.every(b => b.h === 24 && b.r > x.chip.r)),
+    JSON.stringify({ rows: wlRows.length, sizes: [...wlSizes], chipRights: [...wlRights], sample: wlRows.slice(0, 3) }));
   await evl("document.querySelector('#btnBackShelf').click()");
   await sleep(300);
   await evl("document.querySelector('[data-page=\"vocab\"]').click()");

@@ -991,6 +991,97 @@
       Array.from(tombs.keys()).sort().forEach(id => { groupTombs[id] = tombs.get(id); });
       return { groups, groupTombs };
     },
+    _isBlankCfg(v) {
+      if (v == null) return true;
+      if (typeof v === 'string') return v.trim() === '';
+      if (Array.isArray(v)) return v.length === 0;
+      if (typeof v === 'object') return Object.keys(v).length === 0;
+      return false;
+    },
+    /* 翻译接口配置按 provider + 字段合并：优先侧的非空值优先，优先侧为空时用另一侧补齐，避免手机空配置把 PC 的接口覆盖掉 */
+    _mergeApi(localApi, remoteApi, preferLocal) {
+      const la = localApi && typeof localApi === 'object' ? localApi : {};
+      const ra = remoteApi && typeof remoteApi === 'object' ? remoteApi : {};
+      const out = {};
+      const keys = new Set(Object.keys(la).concat(Object.keys(ra)));
+      keys.forEach(k => {
+        const lv = la[k], rv = ra[k];
+        const lObj = lv && typeof lv === 'object' && !Array.isArray(lv);
+        const rObj = rv && typeof rv === 'object' && !Array.isArray(rv);
+        if (lObj && rObj) {
+          const merged = {};
+          const fields = new Set(Object.keys(lv).concat(Object.keys(rv)));
+          fields.forEach(f => {
+            const first = preferLocal ? lv[f] : rv[f];
+            const second = preferLocal ? rv[f] : lv[f];
+            merged[f] = !this._isBlankCfg(first) ? clone(first) : clone(second);
+          });
+          out[k] = merged;
+        } else {
+          const first = preferLocal ? lv : rv;
+          const second = preferLocal ? rv : lv;
+          if (!this._isBlankCfg(first)) out[k] = clone(first);
+          else if (k in la || k in ra) out[k] = clone(second);
+        }
+      });
+      return out;
+    },
+    /* 大模型配置按 model id 合并：保留两端模型，远端密钥为空时不覆盖本机已有 Key */
+    _mergeAi(localAi, remoteAi, preferLocal) {
+      const la = localAi && typeof localAi === 'object' ? localAi : {};
+      const ra = remoteAi && typeof remoteAi === 'object' ? remoteAi : {};
+      const out = preferLocal ? Object.assign({}, ra, la) : Object.assign({}, la, ra);
+      const prefModels = Array.isArray(preferLocal ? la.models : ra.models) ? (preferLocal ? la.models : ra.models) : [];
+      const otherModels = Array.isArray(preferLocal ? ra.models : la.models) ? (preferLocal ? ra.models : la.models) : [];
+      const map = new Map();
+      const add = (m, isPref) => {
+        if (!m || typeof m !== 'object' || !m.id) return;
+        const cur = map.get(m.id) || {};
+        if (isPref) cur.pref = clone(m); else cur.other = clone(m);
+        map.set(m.id, cur);
+      };
+      prefModels.forEach(m => add(m, true));
+      otherModels.forEach(m => add(m, false));
+      const models = [];
+      map.forEach(({ pref, other }) => {
+        if (!pref && !other) return;
+        const merged = clone(pref || other) || {};
+        if (pref && other) {
+          Object.keys(other).forEach(f => {
+            if ((!(f in merged) || this._isBlankCfg(merged[f])) && !this._isBlankCfg(other[f])) merged[f] = clone(other[f]);
+          });
+        }
+        models.push(merged);
+      });
+      const ids = new Set(models.map(m => m.id));
+      const prefAi = preferLocal ? la : ra;
+      const otherAi = preferLocal ? ra : la;
+      let activeId = prefAi.activeId || '';
+      if (!ids.has(activeId)) activeId = otherAi.activeId || '';
+      if (!ids.has(activeId)) activeId = models[0] ? models[0].id : '';
+      out.models = models;
+      out.activeId = activeId;
+      /* 创作策略自定义/编辑按 id 合并，避免一端新增被另一端覆盖 */
+      if (Array.isArray(la.customStrategies) || Array.isArray(ra.customStrategies)) {
+        const m = new Map();
+        (Array.isArray(preferLocal ? ra.customStrategies : la.customStrategies) ? (preferLocal ? ra.customStrategies : la.customStrategies) : []).forEach(x => { if (x && x.id) m.set(x.id, clone(x)); });
+        (Array.isArray(preferLocal ? la.customStrategies : ra.customStrategies) ? (preferLocal ? la.customStrategies : ra.customStrategies) : []).forEach(x => { if (x && x.id) m.set(x.id, clone(x)); });
+        out.customStrategies = Array.from(m.values());
+      } else {
+        delete out.customStrategies;
+      }
+      if (la.strategyEdits || ra.strategyEdits) {
+        const se = {};
+        const eOther = (preferLocal ? ra.strategyEdits : la.strategyEdits) || {};
+        const ePref = (preferLocal ? la.strategyEdits : ra.strategyEdits) || {};
+        Object.keys(eOther).forEach(k => { se[k] = clone(eOther[k]); });
+        Object.keys(ePref).forEach(k => { se[k] = clone(ePref[k]); });
+        out.strategyEdits = se;
+      } else {
+        delete out.strategyEdits;
+      }
+      return out;
+    },
     _shelfSig(shelf) {
       const s = shelf && typeof shelf === 'object' ? shelf : {};
       const gs = (Array.isArray(s.groups) ? s.groups : []).filter(g => g && g.id)
@@ -1000,48 +1091,33 @@
         .map(k => [k, num(s.groupTombs[k])]).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
       return JSON.stringify({ g: gs, t: ts });
     },
-    _mergeSettings(remote, cfg) {
+    _mergeSettings(remote, cfg, preferLocal) {
       const c = cfg || this.cfg || this._loadCfg();
       const local = (IR.settings && IR.settings.data) || {};
       const r = clone(remote || {}) || {};
-      const out = Object.assign({}, local, r);
+      const out = preferLocal ? Object.assign({}, r, local) : Object.assign({}, local, r);
       out.storageDir = local.storageDir || '';
-      out.tts = Object.assign({}, local.tts || {}, r.tts || {});
-      out.reader = Object.assign({}, local.reader || {}, r.reader || {}, {
-        keys: Object.assign({}, (local.reader && local.reader.keys) || {}, (r.reader && r.reader.keys) || {})
-      });
+      out.tts = preferLocal ? Object.assign({}, r.tts || {}, local.tts || {}) : Object.assign({}, local.tts || {}, r.tts || {});
+      out.reader = preferLocal ? Object.assign({}, r.reader || {}, local.reader || {}) : Object.assign({}, local.reader || {}, r.reader || {});
+      const lKeys = (local.reader && local.reader.keys) || {};
+      const rKeys = (r.reader && r.reader.keys) || {};
+      out.reader.keys = preferLocal ? Object.assign({}, rKeys, lKeys) : Object.assign({}, lKeys, rKeys);
       out.shelf = this._mergeShelf(local.shelf, r.shelf);
-      out.ai = Object.assign({}, local.ai || {}, r.ai || {});
-      if (!Array.isArray(out.ai.models)) out.ai.models = [];
-      out.ai.models = out.ai.models.map(m => Object.assign({}, m));
-      if (!out.ai.activeId && local.ai && local.ai.activeId) out.ai.activeId = local.ai.activeId;
-      const localApi = local.api || {};
-      const remoteApi = r.api || {};
-      const mergedApi = Object.assign({}, localApi);
-      Object.keys(remoteApi).forEach(k => {
-        const lv = localApi[k], rv = remoteApi[k];
-        mergedApi[k] = (lv && typeof lv === 'object' && !Array.isArray(lv) && rv && typeof rv === 'object' && !Array.isArray(rv))
-          ? Object.assign({}, lv, rv) : rv;
-      });
+      out.api = this._mergeApi(local.api, r.api, preferLocal);
+      out.ai = this._mergeAi(local.ai, r.ai, preferLocal);
       if (!c.syncKeys) {
-        /* 关闭同步密钥：远端被清空的密钥字段保留本机值 */
+        /* 关闭同步密钥：密钥永远保留本机值，远端旧密钥也不覆盖本机 */
         Object.keys(SECRET_FIELDS).forEach(prov => {
-          const lv = localApi[prov], mv = mergedApi[prov];
-          if (!lv || !mv || typeof mv !== 'object') return;
-          SECRET_FIELDS[prov].forEach(f => {
-            const rv = remoteApi[prov] && remoteApi[prov][f];
-            if (!trimStr(rv)) mv[f] = lv[f] || '';
-          });
+          const lv = local.api && local.api[prov], mv = out.api && out.api[prov];
+          if (!lv || !mv || typeof lv !== 'object' || typeof mv !== 'object') return;
+          SECRET_FIELDS[prov].forEach(f => { mv[f] = lv[f] || ''; });
         });
         const lm = new Map(((local.ai && local.ai.models) || []).map(x => [x.id, x]));
         out.ai.models.forEach(m => {
-          if (!trimStr(m.apiKey)) {
-            const old = lm.get(m.id);
-            if (old && old.apiKey) m.apiKey = old.apiKey;
-          }
+          const old = lm.get(m.id);
+          m.apiKey = old ? (old.apiKey || '') : '';
         });
       }
-      out.api = mergedApi;
       const localLog = local.reader && local.reader.readLog;
       const remoteLog = r.reader && r.reader.readLog;
       if (localLog || remoteLog) {
@@ -1050,8 +1126,32 @@
       }
       return out;
     },
-    async _applyRemoteSettings(settings) {
-      const merged = this._mergeSettings(settings, this.cfg);
+    _settingsMergedNeedsPush(merged, remoteSettings, cfg) {
+      const c = cfg || this.cfg || this._loadCfg();
+      const norm = s => {
+        const x = this._sanitizeSettings(s || {}, c.syncKeys) || {};
+        const sh = x.shelf || {};
+        const hasShelf = (Array.isArray(sh.groups) && sh.groups.length > 0) || (sh.groupTombs && Object.keys(sh.groupTombs).length > 0);
+        const pick = {
+          api: x.api || {},
+          ai: x.ai || {},
+          shelf: hasShelf ? sh : {}
+        };
+        const stable = v => {
+          if (Array.isArray(v)) return v.map(stable);
+          if (v && typeof v === 'object') {
+            const o = {};
+            Object.keys(v).sort().forEach(k => { o[k] = stable(v[k]); });
+            return o;
+          }
+          return v;
+        };
+        return JSON.stringify(stable(pick));
+      };
+      return norm(merged) !== norm(remoteSettings);
+    },
+    async _applyRemoteSettings(settings, preferLocal) {
+      const merged = this._mergeSettings(settings, this.cfg, preferLocal);
       this._applying = true;
       try {
         IR.settings.data = merged;
@@ -1141,43 +1241,32 @@
 
       if (!localChanged && remoteChanged) {
         const merged = await this._applyRemoteSettings(remoteSettings);
-        markSynced(rAt, rAt);
         ctx.pulled.settings++;
-        /* 若本机自带的分组被合并保留，补传回云端，让其他设备也能拿到 */
-        if (merged && this._shelfSig(merged.shelf) !== this._shelfSig(remoteSettings.shelf)) {
+        /* 若本机配置/分组/日志补全了远端缺失内容，回传云端让其他设备也能拿到 */
+        if (this._settingsMergedNeedsPush(merged, remoteSettings)) {
           const pushAt = Math.max(Date.now(), rAt + 1);
           await this._pushSettings(manifest, ctx, pushAt);
           markSynced(pushAt, pushAt);
+        } else {
+          markSynced(rAt, rAt);
         }
         return;
       }
 
-      /* 两端都改了：非 readLog 字段较新者胜；阅读日志按天合并、取较大时长并集 */
+      /* 两端都改了：普通偏好字段较新者胜；阅读日志、字段级接口/大模型配置、分组始终合并 */
       if (localAt >= rAt) {
-        const localLog = (IR.settings.data.reader && IR.settings.data.reader.readLog) || {};
-        const remoteLog = (remoteSettings.reader && remoteSettings.reader.readLog) || {};
-        const mergedShelf = this._mergeShelf(IR.settings.data.shelf, remoteSettings.shelf);
-        this._applying = true;
-        try {
-          if (!IR.settings.data.reader) IR.settings.data.reader = {};
-          IR.settings.data.reader.readLog = this._mergeReadLog(localLog, remoteLog);
-          IR.settings.data.shelf = mergedShelf;
-          if (typeof IR.settings.save === 'function') IR.settings.save();
-        } finally { this._applying = false; }
+        await this._applyRemoteSettings(remoteSettings, true);
         const pushAt = Math.max(localAt, rAt + 1);
         await this._pushSettings(manifest, ctx, pushAt);
         markSynced(pushAt, pushAt);
       } else {
-        const copy = clone(remoteSettings) || {};
         const localLog = (IR.settings.data.reader && IR.settings.data.reader.readLog) || {};
-        const remoteLog = (copy.reader && copy.reader.readLog) || {};
-        copy.reader = copy.reader || {};
-        copy.reader.readLog = this._mergeReadLog(localLog, remoteLog);
-        const merged = await this._applyRemoteSettings(copy);
+        const remoteLog = (remoteSettings.reader && remoteSettings.reader.readLog) || {};
+        const merged = await this._applyRemoteSettings(remoteSettings);
         ctx.pulled.settings++;
-        /* 阅读日志 / 分组按合并后补传：否则本机独有的记录或分组永远到不了另一台设备 */
-        const shelfMerged = !!(merged && this._shelfSig(merged.shelf) !== this._shelfSig(remoteSettings.shelf));
-        if (this._logHasMore(localLog, remoteLog) || shelfMerged) {
+        /* 阅读日志 / 接口配置 / 大模型 / 分组合并后有本机独有内容 → 补传云端 */
+        const needPush = this._settingsMergedNeedsPush(merged, remoteSettings) || this._logHasMore(localLog, remoteLog);
+        if (needPush) {
           const pushAt = Math.max(Date.now(), rAt + 1);
           await this._pushSettings(manifest, ctx, pushAt);
           markSynced(pushAt, pushAt);

@@ -596,6 +596,53 @@ try {
     check('删除分组同步到另一台设备且不复活', !(F.IR.settings.data.shelf.groups || []).some(g => g.id === 'g_pc'), JSON.stringify(F.IR.settings.data.shelf));
   }
 
+  /* ---- 4c. 翻译接口与大模型配置：手机本地较新的空设置不能覆盖云端 Key/模型；PC 遇到空云端自动补回 ---- */
+  {
+    const PApi = '/dav/InkLadderApi';
+    const P = newDevice('P', defaultSettings('P', {
+      api: { engine: 'youdao', youdao: { key: 'pc-app', apiKeys: 'pc-keys', secret: 'pc-secret' } },
+      ai: { activeId: 'm_pc', models: [{ id: 'm_pc', name: 'PC Model', baseUrl: 'https://api.pc/v1', apiKey: 'sk-pc', model: 'deepseek' }] }
+    }));
+    await P.init();
+    P.config({ url: BASE, dir: 'InkLadderApi', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    P.saveSettings();
+    await P.sync();
+    const pm = dav.json(PApi + '/settings.json');
+    check('P 上传云端包含翻译接口 Key 与大模型 Key', pm.settings.api.youdao.secret === 'pc-secret' && pm.settings.api.youdao.apiKeys === 'pc-keys' && pm.settings.ai.models.some(m => m.id === 'm_pc' && m.apiKey === 'sk-pc'), JSON.stringify(pm.settings.api.youdao));
+
+    const Q = newDevice('Q', defaultSettings('Q', {
+      api: { engine: 'auto', youdao: { key: '', apiKeys: '', secret: '' } },
+      ai: { activeId: '', models: [] }
+    }));
+    await Q.init();
+    Q.config({ url: BASE, dir: 'InkLadderApi', user: 'alice', pass: 'secret', auto: false, syncKeys: true });
+    await sleep(10);
+    Q.saveSettings(s => { s.theme = 'phone-theme'; s.reader.readLog = s.reader.readLog || {}; s.reader.readLog['2026-12-26'] = { sec: 12, books: [] }; });
+    const rQ1 = await Q.sync();
+    const q = Q.IR.settings.data;
+    check('Q 手机较新设置同步：拿到 PC 的有道 Key 与大模型配置且不覆盖云端',
+      q.api.youdao.key === 'pc-app' && q.api.youdao.apiKeys === 'pc-keys' && q.api.youdao.secret === 'pc-secret' && q.ai.models.some(m => m.id === 'm_pc' && m.name === 'PC Model' && m.apiKey === 'sk-pc') && q.ai.activeId === 'm_pc',
+      JSON.stringify({ youdao: { key: q.api.youdao.key, secret: q.api.youdao.secret }, models: (q.ai.models || []).map(m => [m.id, m.name, m.apiKey]), activeId: q.ai.activeId, summary: rQ1.summary }));
+    const pm2 = dav.json(PApi + '/settings.json');
+    check('Q 推送后云端仍保留接口 Key 与大模型', pm2.settings.api.youdao.secret === 'pc-secret' && pm2.settings.ai.models.some(m => m.id === 'm_pc' && m.apiKey === 'sk-pc'));
+
+    /* 模拟旧版手机把云端 Key/模型清空，PC 再同步应保留本机配置并补传 */
+    const blank = dav.json(PApi + '/settings.json');
+    blank.updatedAt = Date.now() + 50;
+    blank.settings.api.youdao = { key: '', apiKeys: '', secret: '' };
+    blank.settings.ai = { activeId: '', models: [] };
+    dav.putRaw(PApi + '/settings.json', JSON.stringify(blank));
+    const pmf = dav.json(PApi + '/manifest.json');
+    pmf.settings.updatedAt = blank.updatedAt;
+    dav.putRaw(PApi + '/manifest.json', JSON.stringify(pmf));
+    const rP2 = await P.sync();
+    const p2 = P.IR.settings.data;
+    const pm3 = dav.json(PApi + '/settings.json');
+    check('P 远端 Key/模型被清空：保留本机配置并自动补传云端',
+      p2.api.youdao.secret === 'pc-secret' && p2.ai.models.some(m => m.id === 'm_pc' && m.apiKey === 'sk-pc') && pm3.settings.api.youdao.secret === 'pc-secret' && pm3.settings.ai.models.some(m => m.id === 'm_pc' && m.apiKey === 'sk-pc') && rP2.summary.pushed.settings >= 1 && rP2.summary.pulled.settings === 1,
+      JSON.stringify({ pushed: rP2.summary.pushed, pulled: rP2.summary.pulled, remoteKey: pm3.settings.api.youdao.secret, remoteModels: (pm3.settings.ai.models || []).length }));
+  }
+
   /* ---- 5. 关闭「同步 API Key」：云端不存密钥，拉取不覆盖本机密钥 ---- */
   const C = newDevice('C', defaultSettings('C', {
     theme: 'c-theme',

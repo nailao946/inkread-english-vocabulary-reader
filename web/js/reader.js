@@ -416,6 +416,16 @@ IR.reader = {
   },
 
   /* ---------- 书架 ---------- */
+  /* 展示进度：优先按段落号换算，顺带修正旧版本按「当前已分页页数」存错的百分比 */
+  _bookProgress(b) {
+    if (!b) return 0;
+    const p = Math.max(0, Math.min(1, +b.progress || 0));
+    if (p >= 0.995 || b.readState === 'done') return 1;
+    if (typeof b.bi === 'number' && b.bi >= 0 && Array.isArray(b.blocks) && b.blocks.length > 1) {
+      return Math.max(0, Math.min(1, b.bi / (b.blocks.length - 1)));
+    }
+    return p;
+  },
   /* 分组文件夹卡（手机桌面式）：占一个书卡位，封面区固定 2×2 四宫格，点开进入分组。
      无论组内几本书都占满四格——不足 4 本的空位留白（这样两本书也是四宫格，不会缩成一格）。 */
   _folderCellHtml(g, books) {
@@ -424,7 +434,7 @@ IR.reader = {
       : `<span class="folder-tile">${IR.esc((b.title || '?').slice(0, 1))}</span>`);
     while (slots.length < 4) slots.push('<span class="folder-tile empty"></span>');
     const previews = slots.join('');
-    const avg = books.length ? Math.round(books.reduce((s, b) => s + (b.progress || 0), 0) / books.length * 100) : 0;
+    const avg = books.length ? Math.round(books.reduce((s, b) => s + this._bookProgress(b), 0) / books.length * 100) : 0;
     const st = !books.length ? 'unread'
       : books.some(b => this.readStateOf(b) === 'reading') ? 'reading'
       : books.every(b => this.readStateOf(b) === 'done') ? 'done' : 'unread';
@@ -445,7 +455,7 @@ IR.reader = {
   /* 封面宫格（点进分组后看到的那种） */
   _coverCellHtml(b) {
     const st = this.readStateOf(b);
-    const pct = Math.round((b.progress || 0) * 100);
+    const pct = Math.round(this._bookProgress(b) * 100);
     const cover = b.cover
       ? `<img class="sg-cover-img" src="${b.cover}" alt="">`
       : `<div class="sg-cover-img book-cover-fallback">${IR.esc((b.title || '?').slice(0, 1))}</div>`;
@@ -619,7 +629,7 @@ IR.reader = {
     if (!b) return IR.toast('书本不存在', 'err');
     const R = this;
     const st = this.readStateOf(b);
-    const pct = Math.round((b.progress || 0) * 100);
+    const pct = Math.round(this._bookProgress(b) * 100);
     const grpOpts = ['<option value="">（未分组）</option>']
       .concat(this.groups().map(g => `<option value="${g.id}"${b.grpId === g.id ? ' selected' : ''}>${g.icon ? g.icon + ' ' : ''}${IR.esc(g.name)}</option>`))
       .join('');
@@ -1114,9 +1124,8 @@ IR.reader = {
     const rb0 = IR.$('#readingBody');
     if (rb0) { rb0.classList.remove('toc-open'); rb0.classList.add('toc-closed'); }
     document.body.classList.remove('reader-toc-open');
-    /* 修复：翻页箭头 / 页码 / 划词翻译按钮 / 词组弹窗 / 剑桥抽屉都是全局 fixed 元素，
+    /* 修复：页码 / 划词翻译按钮 / 词组弹窗 / 剑桥抽屉都是全局 fixed 元素，
        不会随视图切换自动隐藏——「返回书架」也要一并收起，否则会浮在书架上 */
-    IR.$('#pageNav').hidden = true;
     IR.$('#pageIndicator').hidden = true;
     IR.$('#selTransBtn').hidden = true;
     const wp = IR.$('#wordPopup');
@@ -1199,18 +1208,27 @@ IR.reader = {
   /* ---------- 阅读进度记忆 ---------- */
   /* 滚动模式：回到上次读到的段落（用段落号精确定位；无段落号的老数据用百分比兜底） */
   _restoreScroll(book) {
-    const bi = (typeof book.bi === 'number' && book.bi >= 0) ? book.bi : -1;
+    let bi = (typeof book.bi === 'number' && book.bi >= 0) ? book.bi : -1;
+    const savedProgress = Math.max(0, Math.min(1, +book.progress || 0));
+    /* 老数据没有段落号时，用百分比反推目标段落，避免只渲染前几十段时按高度定位偏到开头 */
+    if (bi < 0 && savedProgress > 0 && this.blocks.length > 1) bi = Math.round((this.blocks.length - 1) * savedProgress);
     const place = () => {
       if (bi >= 0) {
         this._ensureRendered(bi);
         const el = this.articleEl.querySelector(`[data-bi="${bi}"]`);
-        if (el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 6)); return true; }
+        if (el) {
+          window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 6));
+          this._updateProgress();
+          return true;
+        }
       }
-      if (book.progress) {
-        window.scrollTo(0, Math.max(0, (document.body.scrollHeight - innerHeight) * book.progress));
+      if (savedProgress) {
+        window.scrollTo(0, Math.max(0, (document.body.scrollHeight - innerHeight) * savedProgress));
+        this._updateProgress();
         return true;
       }
       window.scrollTo(0, 0);
+      this._updateProgress();
       return false;
     };
     /* 首帧定位后再校准一帧：字体 / 图片可能改变文档高度 */
@@ -1232,6 +1250,31 @@ IR.reader = {
       if (els[mid].getBoundingClientRect().bottom > 90) { ans = mid; hi = mid - 1; } else lo = mid + 1;
     }
     return +els[ans].dataset.bi;
+  },
+
+  /* 阅读进度统一按「全书内容块」计算，不再按当前已渲染页数 / 已加载文档高度计算：
+     后台分片分页或懒加载会不断增大总页数 / 文档高度，按它们算会让进度从 40% 突然跌回 5%。 */
+  _progressFromBi(bi) {
+    const n = this.blocks ? this.blocks.length : 0;
+    if (n <= 1) return 0;
+    return Math.max(0, Math.min(1, (bi || 0) / (n - 1)));
+  },
+  _currentProgress() {
+    const n = this.blocks ? this.blocks.length : 0;
+    if (n <= 1) return 0;
+    if (this.mode === 'page' && this.pageEls && this.pageEls.length) {
+      if (this.pageEls.length <= 1) return 0;
+      if (this.rendered >= n && this.pageIndex >= this.pageEls.length - 1) return 1;
+      const cur = this.pageEls[this.pageIndex];
+      const els = cur ? cur.querySelectorAll('[data-bi]') : [];
+      if (!els.length) return 0;
+      return this._progressFromBi(+els[els.length - 1].dataset.bi);
+    }
+    const bi = this._topBi();
+    let p = this._progressFromBi(bi >= 0 ? bi : 0);
+    const max = Math.max(0, document.body.scrollHeight - innerHeight);
+    if (this.rendered >= n && (max <= 0 || scrollY >= max - 2)) p = 1;
+    return p;
   },
 
   _appendBlocks(target) {
@@ -1770,20 +1813,11 @@ IR.reader = {
   },
 
   /* ---------- 阅读模式（滚动 / 翻页） ---------- */
-  _syncKeyTitles() {
-    if (!IR.keys) return;
-    const kc = IR.keys.config();
-    const prev = IR.$('#btnPrevPage'), next = IR.$('#btnNextPage');
-    if (prev) prev.title = `上一页（${IR.keys.label(kc.prevPage)}）`;
-    if (next) next.title = `下一页（${IR.keys.label(kc.nextPage)}）`;
-  },
   _applyMode() {
     IR.$('#btnMode').textContent = this.mode === 'scroll' ? '翻页模式' : '滚动模式';
-    this._syncKeyTitles();
-    /* 阅读界面可能还停在书架上（readingView.hidden）：切回「阅读」标签时不能把翻页箭头/页码浮到书架上 */
+    /* 阅读界面可能还停在书架上（readingView.hidden）：切回「阅读」标签时不能把页码浮到书架上 */
     const reading = !IR.$('#readingView').hidden;
     IR.$('#pageIndicator').hidden = !(reading && this.mode === 'page');
-    IR.$('#pageNav').hidden = !(reading && this.mode === 'page');
     const art = this.articleEl;
     art.classList.toggle('paged', this.mode === 'page');
     /* 滚动模式恢复普通文档流 */
@@ -1797,8 +1831,11 @@ IR.reader = {
     }
   },
   toggleMode() {
-    if (this.mode === 'scroll') { this.mode = 'page'; this._toPageMode(); }
-    else { this.mode = 'scroll'; this._toScrollMode(); }
+    if (this.mode === 'scroll') {
+      const anchor = this._topBi();
+      this.mode = 'page';
+      this._toPageMode(anchor);
+    } else { this.mode = 'scroll'; this._toScrollMode(); }
     this._applyMode();
     /* 模式本身也要记住：下次打开这本书直接沿用这次选定的模式 */
     if (this.currentBook) {
@@ -1950,6 +1987,9 @@ IR.reader = {
     this._pageNumCache = null;
     const totalPages = this.pages ? this.pages.length : 1;
     const pageIdx = this.pageIndex;
+    const curPage = this.pageEls && this.pageEls[this.pageIndex];
+    const curFirst = curPage && curPage.querySelector('[data-bi]');
+    const anchor = curFirst ? +curFirst.dataset.bi : -1;
     if (this.pageEls) {
       const frag = document.createDocumentFragment();
       this.pageEls.forEach(pg => Array.from(pg.children).forEach(el => frag.appendChild(el)));
@@ -1959,9 +1999,17 @@ IR.reader = {
       this.pageEls = null;
       this.pages = [];
     }
-    const max = document.body.scrollHeight - innerHeight;
     const ratio = totalPages > 1 ? pageIdx / (totalPages - 1) : 0;
-    requestAnimationFrame(() => window.scrollTo(0, max * Math.min(1, ratio)));
+    const place = () => {
+      if (anchor >= 0) {
+        const el = art.querySelector(`[data-bi="${anchor}"]`);
+        if (el) { window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 6)); return true; }
+      }
+      const max = document.body.scrollHeight - innerHeight;
+      window.scrollTo(0, max * Math.min(1, ratio));
+      return false;
+    };
+    requestAnimationFrame(() => { if (!place()) requestAnimationFrame(place); });
   },
   _showPage() {
     if (!this.pageEls) return;
@@ -1971,11 +2019,11 @@ IR.reader = {
     this._updateTocActive();
     /* 存进度（按页 + 当前页首段）：内存即时更新，落库节流 3 秒 */
     if (this.currentBook) {
-      this.currentBook.progress = this.pageEls.length > 1 ? this.pageIndex / (this.pageEls.length - 1) : 0;
       this.currentBook.mode = 'page';
       const cur = this.pageEls[this.pageIndex];
       const first = cur && cur.querySelector('[data-bi]');
       if (first) this.currentBook.bi = +first.dataset.bi;
+      this.currentBook.progress = this._currentProgress();
       this._saveProgressSoon();
     }
   },
@@ -2092,7 +2140,7 @@ IR.reader = {
   },
   bindPageNav() {
     this.articleEl = IR.$('#article');
-    /* 段落「译」按钮：优先处理；页面内左右区域点击不再翻页（只保留箭头按钮与快捷键翻页），避免点词没点准误翻页 */
+    /* 段落「译」按钮：优先处理；页面内左右区域点击不再翻页，避免点词没点准误翻页 */
     this.articleEl.addEventListener('click', e => {
       const pt = e.target.closest('.para-tr');
       if (pt) { e.stopPropagation(); this.toggleParaTrans(+pt.dataset.tb, pt); return; }
@@ -2117,11 +2165,32 @@ IR.reader = {
       const dx = e.changedTouches[0].clientX - tx;
       if (Math.abs(dx) > 50) { dx < 0 ? this.nextPage() : this.prevPage(); }
     }, { passive: true });
-    IR.$('#btnPrevPage').addEventListener('click', () => this.prevPage());
-    IR.$('#btnNextPage').addEventListener('click', () => this.nextPage());
+    /* 触控板 / 鼠标滚轮滑动翻页（PC / 网页版也支持滑动换页；一次手势只翻一页，Ctrl+滚轮不拦截） */
+    let wheelAcc = 0, wheelLast = 0, wheelArmed = true;
+    this.articleEl.addEventListener('wheel', e => {
+      if (this.mode !== 'page' || IR.$('#readingView').hidden) return;
+      if (e.ctrlKey || e.metaKey) return;
+      const modalMask = IR.$('#modalMask');
+      if (modalMask && !modalMask.hidden) return;
+      if (e.target.closest && e.target.closest('.para-trans, #fontPanel, #dictPanel')) return;
+      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!raw) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (!wheelArmed) {
+        if (now - wheelLast > 140) { wheelArmed = true; wheelAcc = 0; }
+        else { wheelLast = now; return; }
+      }
+      if (now - wheelLast > 180) wheelAcc = 0;
+      wheelLast = now;
+      wheelAcc += raw;
+      if (Math.abs(wheelAcc) < 24) return;
+      if (wheelAcc > 0) this.nextPage(); else this.prevPage();
+      wheelAcc = 0;
+      wheelArmed = false;
+    }, { passive: false });
     const ind = IR.$('#pageIndicator');
     if (ind) ind.addEventListener('click', () => { if (!this._pageJumpEditing) this._startPageJump(); });
-    this._syncKeyTitles();
   },
 
   /* ---------- 点词弹窗 ---------- */
@@ -2847,11 +2916,10 @@ IR.reader = {
     window.addEventListener('scroll', IR.debounce(() => {
       if (!this.currentBook || IR.$('#readingView').hidden) return;
       if (this.mode === 'scroll') {
-        const max = document.body.scrollHeight - innerHeight;
-        this.currentBook.progress = max > 0 ? Math.min(1, scrollY / max) : 0;
         this.currentBook.mode = 'scroll';
         const bi = this._topBi();                 /* 记住视口顶部的段落，下次回到这里 */
         if (bi >= 0) this.currentBook.bi = bi;
+        this.currentBook.progress = this._currentProgress();
         this._saveProgressSoon();
         this._updateTocActive();
         this._refreshTocPageNumbers();
@@ -2871,7 +2939,7 @@ IR.reader = {
     IR.$$('.nav-btn').forEach(b => b.addEventListener('click', () => {
       const isReader = b.dataset.page === 'reader';
       if (!isReader) this.speech.stop();
-      /* 目录按钮 / 翻页箭头 / 页码都是全局 fixed 元素，不会随页面切换自动隐藏，要手动收 */
+      /* 目录按钮 / 页码都是全局 fixed 元素，不会随页面切换自动隐藏，要手动收 */
       if (!isReader) {
         this._flushRead();          /* 离开阅读标签：先结算并停表，避免在词库/设置页继续累计阅读时长 */
         this._stopReadTimer();
@@ -2886,7 +2954,6 @@ IR.reader = {
         document.body.classList.remove('reader-toc-open');
         IR.$('#tocFab').hidden = true;
         IR.$('#tocSide').hidden = true;
-        IR.$('#pageNav').hidden = true;
         IR.$('#pageIndicator').hidden = true;
       } else {
         setTimeout(() => {
@@ -2964,13 +3031,7 @@ IR.reader = {
 
   /* ---------- 阅读进度 ---------- */
   _updateProgress() {
-    let pct = 0;
-    if (this.mode === 'page' && this.pageEls) {
-      pct = this.pageEls.length > 1 ? this.pageIndex / (this.pageEls.length - 1) : 0;
-    } else {
-      const max = document.body.scrollHeight - innerHeight;
-      pct = max > 0 ? Math.min(1, scrollY / max) : 0;
-    }
+    const pct = this._currentProgress();
     IR.$('#readingProgressBar').style.width = Math.round(pct * 100) + '%';
     IR.$('#readingProgressText').textContent = Math.round(pct * 100) + '%';
   }

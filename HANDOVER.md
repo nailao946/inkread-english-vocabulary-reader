@@ -275,8 +275,8 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
     - 本地转发不限制模型域名，自定义中转站 / 自建服务直接可用，无需同步任何白名单。
 15. **快捷键与翻页 UI（2026-12 用户要求）**：
     - 可改键定义在 `util.js` 的 `IR.KEY_ACTIONS`（目前 `prevPage` / `nextPage`，默认 `ArrowLeft` / `ArrowRight`）+ `IR.keys`（`normalize/defaults/config/label/actionFor/isTyping`），持久化在 `settings.reader.keys`。
-    - 设置 → 快捷键：点击 `[data-key-bind]` 进入捕获，document 捕获阶段 keydown 录入（Esc 取消、忽略纯修饰键、冲突自动互换），`[data-keys-reset]` 恢复默认；`reader.js` 的 `_syncKeyTitles()` 刷新翻页按钮 title。
-    - `_applyMode()` 必须同时满足 `!readingView.hidden && mode==='page'` 才显示 `#pageNav` / `#pageIndicator`——否则「词库 → 阅读」会把翻页箭头浮到书架上。
+    - 设置 → 快捷键：点击 `[data-key-bind]` 进入捕获，document 捕获阶段 keydown 录入（Esc 取消、忽略纯修饰键、冲突自动互换），`[data-keys-reset]` 恢复默认。
+    - 阅读模式左右翻页箭头按钮（原 `#pageNav` / `#btnPrevPage` / `#btnNextPage`）已取消，改用快捷键、触屏左右滑动或鼠标滚轮 / 触控板滑动翻页；`_applyMode()` 只在 `!readingView.hidden && mode==='page'` 时显示 `#pageIndicator`，避免「词库 → 阅读」把页码浮到书架上。
     - 阅读器全局 keydown 只在 `readingView` 可见、非输入框、`#modalMask` 关闭时响应。
 16. **EPUB 图片导入（`importers.js`）**：
     - 路径统一走 `normZipPath/dirOfZipPath/cleanZipHref` 折叠 `.` / `..`；`resolveImageEntry()` 依次尝试章节目录、OPF 目录、ZIP 根目录与同名兜底；8MB 上限，MIME 用 `sniffMime` 并以 `mimeFromName` 兜底，转 `data:` URL。
@@ -292,7 +292,7 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
     - 分组内排序：`sortByReading(books)` 按 `lastOpenedAt` 降序、再按 `addedAt` 降序；`openBook()` 写 `book.lastOpenedAt = Date.now()`，
       点开过的书回到分组即排第一（`initShelf` 的 folder 预览与分组视图都使用它）。
     - 全局 fixed 控件显隐：`_applyTocLayout()` / `_applyMode()` 必须同时判断 `!IR.$('#readingView').hidden`，
-      避免点「词库 → 阅读」时目录按钮/翻页箭头浮到书架。
+      避免点「词库 → 阅读」时目录按钮 / 页码浮到书架。
     - 书架右下角 `#vocabHud`：#vocabHudBtn 展示 Lv 与词汇量，点开 #vocabHudPop 显示评级（`VOCAB_LEVELS` 8 档，词汇量=已学+在学）、
       距下一等级差额与进度条、最近 7 天阅读记录。`_flushRead()` 按实际秒数写 `settings.reader.readLog`（保留 60 天），
       `recentReading(7)` **只读真实每日日志**（旧数据没有日志就显示未读，绝不用书籍累计 `readSeconds` 回填当天）；
@@ -320,6 +320,10 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
     - **左侧滑出目录（非覆盖）**：`#readingBody` 内 `aside#tocSide` 为 flex 侧栏（宽 268px，收起 `toc-closed` 宽 0）；`openToc/closeToc/_applyTocLayout` 通过 `#readingBody.toc-open/toc-closed` 与 `body.reader-toc-open` 推挤 `.reading-scroll`，过渡 270ms 后 `_afterTocResize()` 仅在翻页模式 `_repaginate()`。`#tocSide` 带「目录 / 书签」页签、`#btnTocClose` 关闭、`#tocFab` 左下角开关（打开时隐藏）。`_renderToc()` 每项含 `.toc-title` 与 `.toc-page`（`p.N`）；`_pageForBi/_refreshTocPageNumbers` 翻页取真实页码缓存、滚动按视口高度估算；`_updateTocActive()` 当前视口/页可见章节优先、否则取 `toc.bi <= _currentPosBi()` 最近章节，加 `.active`+`aria-current="location"` 并自动滚动到可见；窄屏（≤760px）点目录跳转后自动收起。离开阅读标签 / 回书架都会收侧栏与清理 `_tocResizeTimer`。
     - **书签**：每本书 `bookmarks=[{bi,title,snippet,createdAt}]` 按 `bi` 升序；阅读页头 `#btnBookmark` 调 `toggleBookmark()`（`_visibleBiRange()` 判断当前页/视口已有则移除，否则以 `_currentPosBi()` 为锚点并用 `_bookmarkInfo()` 生成章节标题+摘要），`IR.bookStore.put()` 落库并刷新按钮「🔖 已加书签」/`on`/`aria-pressed`；书签页签 `#bookmarkList` 点击 `_tocGo(bi)` 跳转、`.bm-del` 删除（`removeBookmark`）。`cloud.js` 的 `META_FIELDS` 已含 `bookmarks`，随云同步元数据同步；全量备份按整本书 JSON 自然包含。
     - **PC 版禁 Ctrl+滚轮缩放**：WPF `MainWindow.xaml.cs` 在 `EnsureCoreWebView2Async` 后设置 `Settings.IsZoomControlEnabled=false`、`IsPinchZoomEnabled=false`、`ZoomFactor=1.0`；`web/js/desktop-bridge.js` 在检测到 `window.chrome.webview` 时追加 capture 阶段 `wheel` 监听，`e.ctrlKey` 时 `preventDefault()`（`passive:false` 双保险）。纯浏览器/移动端不受影响。
+20. **翻页控件与阅读进度修复（2026-12 用户要求）**：
+    - 翻页模式取消左右悬浮箭头按钮（`web/index.html` 不再有 `#pageNav` / `#btnPrevPage` / `#btnNextPage`，对应 CSS / JS 引用移除）；翻页保留自定义快捷键、触屏左右滑动，并新增 `#article` 的 `wheel` 监听（鼠标滚轮或触控板横向/纵向滑动，一次手势只翻一页，Ctrl/Meta+滚轮不拦截，译文/翻译面板内不触发）。
+    - 进度统一按全书内容块计算：`_progressFromBi(bi) = bi / (blocks.length - 1)`；`_currentProgress()` 翻页模式取当前页最后一个 `[data-bi]`（最后一页且全部分页完成后为 1），滚动模式取 `_topBi()`（懒加载未完成时不会被增加的高度稀释，加载完滚动到底为 1）；`_updateProgress()`、`_showPage()` 落库、滚动监听落库统一调用它，后台增量分页（`_schedulePageRest()`）不再让进度从 40% 跌到 5%。
+    - `_restoreScroll()` 老数据只有 `progress` 时按全书块数反推目标 `bi` 再定位；`toggleMode()` 滚动→翻页传 `_topBi()` 锚点，`_toScrollMode()` 按当前页首段 `bi` 滚回对应段落；书架 `_bookProgress(b)` 展示时优先按 `bi` 换算，顺带修正旧版本存错的百分比。
     - **原生返回键**：`native-shell.js` `back()` 先判断 `#readingBody.toc-open` 并点击 `#btnTocClose`。
     - **设置 → GitHub → 检测更新**：优先读 `https://github.com/<repo>/releases.atom`（网页域不占 API 限流；Web/PC 走本地转发，插件版扩展后台直连），解析第一条 `<entry>` 的 `/releases/tag/<tag>` 与链接；Atom 失败/解析不到再兜底走 `api.github.com/repos/<repo>/releases/latest`（未登录 REST API 每小时 60 次，共享出口 IP 容易 403 rate limit，错误会提示「GitHub 接口限流」）。版本比较 `parseVer/cmpVer` 去掉前缀 `v` 并逐段数字比较，兼容 `v0.8.0` / `0.8.0`。
 20. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；开启云同步且勾选「同步 API Key」时，它们会随 `settings.json` 上传到用户自己的网盘（关闭该开关后上传前剔除）；OAuth token 与 WebDAV 密码只存 localStorage `ir.cloud.*`（但**全量备份 JSON 会包含它们**，UI 已提示妥善保管）。仓库与公开 Release 永不包含任何真实密钥，`.gitignore` 排除构建产物与真实电子书。
@@ -396,7 +400,7 @@ node tools/gen-app-icons.mjs
 | `node web/tests/test-engines.mjs` | 翻译引擎注册与分派、auto 链顺序、HMAC/hex/base64 与 Node crypto 对拍、多行渲染 |
 | `node web/tests/test-ai.mjs` | **大模型层**：预设/模型增删改、策略多选与编辑/自定义、三协议 listModels&chat、403/401 提示、AI 翻译、词库画像、AI 找书、公版书导入、生成书与取消（纯 mock） |
 | `node web/tests/test-ai-ui.mjs` | **AI 端到端（无头 Edge + CDP + 本地 mock 模型）**：设置导入 ⟳、策略多选/编辑/新建、保存、段落 AI 翻译、AI 找书与导入、生成书自动入架（自起 serve.py 8668 与 mock 8799，临时目录不碰真实存档） |
-| `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP，54/54）**：词库→阅读不浮翻页箭头/目录按钮、PC 顶部操作栏单行不换行、本篇高频词行内三枚状态/操作按钮统一胶囊不变形、设置改键 A/D 并实际翻页、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转、翻页模式切字体/字号保持当前页（页码与可见页同步）、重开书恢复上次页且重排后不回第 1 页、点击页码输入跳页、目录左侧滑出推挤正文/页数/高亮/跳转、书签添加/跳转/删除、滚动模式目录页数与高亮/书签（自起 serve.py 8670 + CDP 9248，临时目录） |
+| `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP，56/56）**：词库→阅读不浮目录按钮/页码、左右翻页箭头按钮已取消、PC 顶部操作栏单行不换行、本篇高频词行内三枚状态/操作按钮统一胶囊不变形、设置改键 A/D 并实际翻页、鼠标滚轮/触控板滑动翻页、后台分页完成进度不倒退、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转、翻页模式切字体/字号保持当前页（页码与可见页同步）、重开书恢复上次页且重排后不回第 1 页、点击页码输入跳页、目录左侧滑出推挤正文/页数/高亮/跳转、书签添加/跳转/删除、滚动模式目录页数与高亮/书签（自起 serve.py 8670 + CDP 9248，临时目录） |
 | `node web/tests/test-cloud.mjs` | **云同步集成（127/127）**：Node vm 模拟多设备跑真实 `filestore.js` + `cloud.js` + 本地 mock WebDAV（409 建目录规则）：设置/阅读日志合并/分组合并与删除墓碑/翻译接口 Key 与大模型配置字段级合并且空值不覆盖已有（旧版清空后自动补传）/云端词库损坏自动备份并用本机词库修复（含包装格式兼容与空本机保护）/词库墓碑/书本图片/进度/删书与复活/manifest 对齐/失败重试/坏 manifest 与高版本保护；`serve.py` 代理 MKCOL/PUT/GET/HEAD/DELETE/Authorization/OPTIONS 与 `/__oauth` 暂存 + `oauth-callback.html`；OAuth 假服务（Google token/userinfo/Drive appDataFolder multipart 上传与 Graph approot）：PKCE 授权 URL、client ID 校验、换 token、绑定/断开、测试连接、首次同步、第二设备拉取、401 自动 refresh、过期刷新、导出/导入云同步配置、error/坏授权码错误路径 |
 | `node web/tests/test-cloud-ui.mjs` | **云同步浏览器 E2E（33/33）**：无头 Edge + CDP，设置页「云同步与备份」单一分区、卡片置顶、徽标在标题前且标题为外链、8 个服务商切换、OAuth Client ID 保存与模拟绑定/断开、存档目录 details 默认折叠且自动保存、备份只留导出/导入两个按钮、全量备份导出 + 篡改后覆盖导入（含磁盘旧书清理）、桌面/390px 手机布局不溢出、无 JS 异常（动态端口 + 临时 profile/存档目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |

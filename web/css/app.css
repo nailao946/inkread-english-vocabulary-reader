@@ -759,16 +759,6 @@ body.reader-toc-open .toc-fab { opacity: 0; pointer-events: none; transform: tra
   background: var(--bg); color: var(--text); font: inherit; text-align: center; outline: none;
 }
 .page-jump-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.page-nav-btn {
-  position: fixed; top: 50%; transform: translateY(-50%); z-index: 90;
-  width: 38px; height: 56px; border-radius: 8px; font-size: 22px;
-  background: var(--bg-raised); border: 1px solid var(--border); color: var(--text-2);
-  opacity: .55; transition: opacity .15s, left .24s, right .24s;
-}
-.page-nav-btn:hover { opacity: 1; color: var(--accent); }
-#btnPrevPage { left: 10px; }
-#btnNextPage { right: 10px; }
-body.reader-toc-open #btnPrevPage { left: 286px; }
 
 /* ---------- 翻译接口状态 ---------- */
 .api-card-foot { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; flex-wrap: wrap; }
@@ -1391,7 +1381,6 @@ body.reader-toc-open #btnPrevPage { left: 286px; }
   /* 窄屏仍用非覆盖式推挤侧栏：宽度最多 72vw，选中章节/书签后自动收起 */
   .toc-side { flex-basis: min(72vw, 260px); width: min(72vw, 260px); }
   .toc-side > * { width: calc(min(72vw, 260px) - 2px); }
-  body.reader-toc-open #btnPrevPage { left: calc(min(72vw, 260px) + 16px); }
   .shelf-actions { flex-wrap: wrap; }
   .toc-fab { left: 12px; bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
   .font-panel { min-width: 0; width: min(340px, calc(100vw - 24px)); padding: .8rem .9rem; bottom: calc(4.3rem + env(safe-area-inset-bottom)); }

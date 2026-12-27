@@ -148,9 +148,11 @@ try {
 
 /* 6d. 第 8 轮改动：返回书架收起翻页控件 / 右键分组可管理 / 设置页悬浮 tab 栏 */
 const settingsSrc = readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8');
-check('返回书架把翻页控件一并收起（翻页箭头 / 页码 / 划词按钮 / 弹窗）',
-  /showShelf\(\) \{[\s\S]{0,900}#pageNav'\)\.hidden = true[\s\S]{0,220}#pageIndicator'\)\.hidden = true[\s\S]{0,220}#selTransBtn'\)\.hidden = true/.test(readerSrc) &&
-  /showShelf\(\) \{[\s\S]{0,900}dict\.close\(\)/.test(readerSrc));
+check('返回书架把翻页控件一并收起（页码 / 划词按钮 / 弹窗），左右翻页箭头已取消',
+  /showShelf\(\) \{[\s\S]{0,900}#pageIndicator'\)\.hidden = true[\s\S]{0,220}#selTransBtn'\)\.hidden = true/.test(readerSrc) &&
+  /showShelf\(\) \{[\s\S]{0,900}dict\.close\(\)/.test(readerSrc) &&
+  html.indexOf('id="pageNav"') < 0 && html.indexOf('id="btnPrevPage"') < 0 && html.indexOf('id="btnNextPage"') < 0 &&
+  readerSrc.indexOf("querySelector('#pageNav')") < 0 && /addEventListener\('wheel'/.test(readerSrc));
 check('右键分组文件夹卡 → 打开分组管理（重命名 / 图标 / 删除）',
   /oncontextmenu[\s\S]{0,300}cell\.dataset\.goto[\s\S]{0,80}openGroupDialog\('edit', cell\.dataset\.goto\)/.test(readerSrc));
 check('设置页有左侧悬浮 tab 栏（6 个分区锚点 + 点击跳转 + 滚动高亮）',

@@ -102,8 +102,9 @@ try {
   await evl("document.querySelector('#btnDemo').click()");
   await waitFor("!document.querySelector('#readingView').hidden && document.querySelectorAll('.article p').length >= 2", 10000, 'demo open');
   if (await evl("IR.reader.mode !== 'page'")) await evl("document.querySelector('#btnMode').click()");
-  await waitFor("IR.reader.mode === 'page' && !document.querySelector('#pageNav').hidden", 5000, 'page mode');
-  check('翻页模式下阅读界面的翻页箭头正常显示', await evl("document.querySelector('#pageNav').hidden === false") === true);
+  await waitFor("IR.reader.mode === 'page' && IR.reader.pageEls && IR.reader.pageEls.length > 0", 5000, 'page mode');
+  check('翻页模式下左右翻页箭头按钮已取消（改用快捷键 / 滑动翻页）',
+    await evl("!document.querySelector('#pageNav') && !document.querySelector('#btnPrevPage') && !document.querySelector('#btnNextPage')") === true);
   const headInfo = JSON.parse(await evl(`(() => {
     const h = document.querySelector('.reading-head');
     const r = h.getBoundingClientRect();
@@ -141,9 +142,9 @@ try {
   await sleep(200);
   await evl("document.querySelector('[data-page=\"reader\"]').click()");
   await sleep(500);
-  const bugState = await evl(`JSON.stringify({ shelf: !document.querySelector('#shelfView').hidden, readingHidden: document.querySelector('#readingView').hidden, navHidden: document.querySelector('#pageNav').hidden, indHidden: document.querySelector('#pageIndicator').hidden, mode: IR.reader.mode })`);
+  const bugState = await evl(`JSON.stringify({ shelf: !document.querySelector('#shelfView').hidden, readingHidden: document.querySelector('#readingView').hidden, navGone: !document.querySelector('#pageNav') && !document.querySelector('#btnPrevPage') && !document.querySelector('#btnNextPage'), indHidden: document.querySelector('#pageIndicator').hidden, mode: IR.reader.mode })`);
   let bs = {}; try { bs = JSON.parse(bugState); } catch (e) {}
-  check('点词库再点阅读：书架上不出现翻页箭头/页码', bs.shelf === true && bs.readingHidden === true && bs.navHidden === true && bs.indHidden === true, bugState);
+  check('点词库再点阅读：书架上不出现翻页控件/页码', bs.shelf === true && bs.readingHidden === true && bs.navGone === true && bs.indHidden === true, bugState);
 
   /* ---------- 2. 设置 → 快捷键：点击按键框后按 A / D 自动录入 ---------- */
   await evl("document.querySelector('[data-page=\"settings\"]').click()");
@@ -159,7 +160,7 @@ try {
   /* ---------- 3. 用 A / D 翻页，方向键不再翻页 ---------- */
   await evl("document.querySelector('[data-page=\"reader\"]').click()");
   await sleep(250);
-  check('改键后翻页箭头提示同步显示新键', await evl("document.querySelector('#btnNextPage').title.includes('D') && document.querySelector('#btnPrevPage').title.includes('A')") === true);
+  check('阅读模式不再渲染左右翻页箭头按钮', await evl("!document.querySelector('#btnNextPage') && !document.querySelector('#btnPrevPage') && !document.querySelector('#pageNav')") === true);
   const longOpen = await evl(`(async () => {
     await IR.bookStore.put({ id: 'longkeytest', title: 'Long Key Test', author: '', fmt: 'TXT', cover: '', description: '',
       blocks: Array.from({ length: 140 }, (_, i) => ({ t: 'p', text: 'The quiet village lay beneath a wide grey sky and every narrow path carried a small secret. '.repeat(2) + ' Paragraph ' + i })),
@@ -184,7 +185,38 @@ try {
     return true;
   })()`);
   await sleep(200);
-  check('页面内点击左右空白不再翻页（只保留箭头按钮与快捷键）', await evl("IR.reader.pageIndex") === 1, 'index=' + await evl("IR.reader.pageIndex"));
+  check('页面内点击左右空白不再翻页（只保留快捷键 / 滑动翻页）', await evl("IR.reader.pageIndex") === 1, 'index=' + await evl("IR.reader.pageIndex"));
+  await evl(`(() => {
+    IR.reader.pageIndex = 1; IR.reader._showPage();
+    document.querySelector('#article').dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await sleep(160);
+  check('翻页模式支持鼠标滚轮 / 触控板滑动翻页', await evl("IR.reader.pageIndex") === 2, 'index=' + await evl("IR.reader.pageIndex"));
+  /* 进度回归：从书中部打开长书，后台分片把全书排完后，百分比不能因总页数变大而往下掉 */
+  const progInfo = await evl(`(async () => {
+    const n = 480;
+    await IR.bookStore.put({ id: 'progressstab', title: 'Progress Stability', author: '', fmt: 'TXT', cover: '', description: '',
+      blocks: Array.from({ length: n }, (_, i) => ({ t: 'p', text: 'Paragraph ' + i + ' ' + 'The quiet village lay beneath a wide grey sky and every narrow path carried a small secret. '.repeat(2) })),
+      text: '', toc: [], wordCount: 9600, addedAt: Date.now(), progress: 0.5, mode: 'page', bi: 240 });
+    await IR.reader.openBook('progressstab');
+    const start = IR.reader._currentProgress();
+    const startText = document.querySelector('#readingProgressText').textContent;
+    const beforePages = IR.reader.pageEls ? IR.reader.pageEls.length : 0;
+    const beforeRendered = IR.reader.rendered;
+    for (let t = 0; t < 100 && (IR.reader.rendered < n || (IR.reader.pageEls && IR.reader.pageEls.length === beforePages)); t++) await new Promise(r => setTimeout(r, 80));
+    const afterPages = IR.reader.pageEls ? IR.reader.pageEls.length : 0;
+    const after = IR.reader._currentProgress();
+    const afterText = document.querySelector('#readingProgressText').textContent;
+    const saved = +((await IR.bookStore.get('progressstab')) || {}).progress;
+    await IR.bookStore.remove('progressstab');
+    return JSON.stringify({ start, after, startText, afterText, beforePages, afterPages, beforeRendered, saved, rendered: IR.reader.rendered });
+  })()`);
+  let pg = {}; try { pg = JSON.parse(progInfo); } catch (e) {}
+  check('翻页模式后台分页完成后阅读进度保持稳定（不因总页数变大而倒退）',
+    pg.beforeRendered < 480 && pg.afterPages > pg.beforePages && pg.rendered === 480 && pg.start >= 0.48 && pg.start <= 0.56 &&
+    pg.after >= 0.48 && pg.after <= 0.56 && Math.abs(pg.after - pg.start) <= 0.03 && pg.saved >= 0.48 && pg.saved <= 0.56, progInfo);
+  await evl("IR.reader.pageIndex = 1; IR.reader._showPage(); true");
   await shoot('02-key-page-mode.png');
 
   /* ---------- 4. EPUB 图片：../images 相对路径 + <a><img> + <svg><image> 在浏览器中显示 ---------- */
@@ -706,8 +738,7 @@ try {
       hasPageNums: pages.length >= 2 && pages.every(p => /^p\\.\\d+$/.test(p)),
       pageList: pages, activeBefore, activeAfter, onLatePage,
       jumpPageOk: IR.reader.pageIndex === latePageNum - 1,
-      stillOpen: document.querySelector('#readingBody').classList.contains('toc-open'),
-      btnShifted: getComputedStyle(document.querySelector('#btnPrevPage')).left
+      stillOpen: document.querySelector('#readingBody').classList.contains('toc-open')
     });
   })()`);
   let tix = {}; try { tix = JSON.parse(tocInfo); } catch (e) {}

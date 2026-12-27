@@ -729,17 +729,39 @@ function renderAbout() {
     btn.disabled = true;
     out.textContent = '检测中…';
     try {
-      const r = await fetch('https://api.github.com/repos/nailao946/inkread-english-vocabulary-reader/releases/latest', {
-        cache: 'no-store', headers: { Accept: 'application/vnd.github+json' }
-      });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      const latest = String((j && j.tag_name) || '').trim();
-      if (!latest) throw new Error('没有读到版本号');
+      /* 优先读 Releases 的 Atom 订阅（不占用 api.github.com 未登录 60 次/小时限流额度） */
+      let latest = '', link = '', found = false;
+      try {
+        const ar = await fetch(REPO + '/releases.atom', {
+          cache: 'no-store', headers: { Accept: 'application/atom+xml, application/xml;q=0.9, */*;q=0.8' }
+        });
+        if (ar.ok) {
+          const xml = await ar.text();
+          const entry = (String(xml).match(/<entry[\s>][\s\S]*?<\/entry>/i) || [''])[0];
+          const lm = entry.match(/href="([^"]*\/releases\/tag\/([^"?#]+))"/i);
+          if (lm) {
+            latest = lm[2];
+            link = lm[1];
+            try { latest = decodeURIComponent(latest); } catch (e2) {}
+            if (!/^https?:\/\//i.test(link)) link = 'https://github.com' + (link.charAt(0) === '/' ? '' : '/') + link;
+            found = !!latest;
+          }
+        }
+      } catch (eAtom) { /* 订阅失败时继续尝试 REST API */ }
+      if (!found) {
+        const r = await fetch('https://api.github.com/repos/nailao946/inkread-english-vocabulary-reader/releases/latest', {
+          cache: 'no-store', headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!r.ok) throw new Error(r.status === 403 ? 'GitHub 接口限流（HTTP 403），请稍后再试' : 'HTTP ' + r.status);
+        const j = await r.json();
+        latest = String((j && (j.tag_name || j.name)) || '').trim();
+        link = (j && j.html_url) || (REPO + '/releases/latest');
+        if (!latest) throw new Error('没有读到版本号');
+      }
       const cur = 'v' + m.version;
       if (cmpVer(latest, cur) > 0) {
         out.textContent = `发现新版本 ${latest}（当前 ${cur}）`;
-        if (rel) rel.href = (j && j.html_url) || (REPO + '/releases/latest');
+        if (rel) rel.href = link || (REPO + '/releases/latest');
       } else {
         out.textContent = `已是最新版本（${cur}）`;
       }

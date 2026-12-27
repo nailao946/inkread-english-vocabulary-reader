@@ -1513,12 +1513,16 @@ try {
       const html = document.documentElement.innerHTML;
       const links = Array.from((sec || document).querySelectorAll('a[href]')).map(a => a.getAttribute('href') || '');
       const issue = sec ? sec.querySelector('#abIssue') : null;
+      const suggestion = sec ? sec.querySelector('#abSuggestion') : null;
+      const qq = sec ? sec.querySelector('#abQq') : null;
       return JSON.stringify({
         txt, links,
         hasHaiou: /海鸥/.test(txt) || /海鸥/.test(html),
         hasMail: /hyperola8|@gmail|mailto:/i.test(html),
         author: /nailao946/.test(txt),
-        issueHref: issue ? (issue.getAttribute('href') || '') : ''
+        issueHref: issue ? (issue.getAttribute('href') || '') : '',
+        suggestionHref: suggestion ? (suggestion.getAttribute('href') || '') : '',
+        qqText: qq ? (qq.textContent || '').trim() : ''
       });
     })()`));
     check('关于页：作者只保留 GitHub 账号，去掉所有海鸥相关字样',
@@ -1527,6 +1531,11 @@ try {
     check('关于页：反馈入口指向 GitHub Issues',
       /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues/.test(aboutUi.issueHref),
       aboutUi.issueHref || JSON.stringify(aboutUi.links));
+    check('关于页：提交 Bug / 建议分别指向中文模板，并显示 QQ 群号',
+      /issues\/new\?template=bug_report\.yml/.test(aboutUi.issueHref) &&
+      /issues\/new\?template=feature_request\.yml/.test(aboutUi.suggestionHref) &&
+      aboutUi.qqText === '1125450213',
+      JSON.stringify({ bug: aboutUi.issueHref, feature: aboutUi.suggestionHref, qq: aboutUi.qqText }));
 
     /* 模拟桌面端后来补全全部 Key / 大模型，并把配置存在自定义 storageDir 下 */
     FIXTURE_CUSTOM_ROOT = 'CUSTOM_ARCHIVE_ROOT';

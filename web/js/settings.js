@@ -129,6 +129,8 @@ IR.settingsPage = {
       return list.map(m => aiModelCard(m, act)).join('');
     };
 
+    const ghRepo = IR.GITHUB_REPO || 'https://github.com/nailao946/inkread-english-vocabulary-reader';
+
     mountEl.innerHTML = `
       <div class="settings-layout">
       <nav class="settings-tabs" data-tabs title="点击跳转到对应设置">
@@ -162,7 +164,7 @@ IR.settingsPage = {
         <div class="settings-row"><label>语速</label><input type="range" min="0.5" max="1.5" step="0.05" value="${(s.tts && s.tts.rate) || 0.9}" data-tts-rate style="width:180px"><span data-tts-rate-val>${(s.tts && s.tts.rate) || 0.9}x</span></div>
         <div class="settings-row"><label>点词自动发音</label><label class="switch"><input type="checkbox" data-tts-auto ${(s.tts && s.tts.autoSpeak !== false) ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="settings-row"><button class="btn" data-tts-test>试听：trepidation</button></div>
-        <p class="settings-note">调用 Windows 本地语音（微软 David / Zira 等）。列表为空时，先在系统「设置 → 时间和语言 → 语音」添加英语语音包。</p>
+        <p class="settings-note">${IR.esc((IR.shell && IR.shell.ttsNote) || '调用 Windows 本地语音（微软 David / Zira 等）。列表为空时，先在系统「设置 → 时间和语言 → 语音」添加英语语音包。')}</p>
       </div>
 
       <div class="panel settings-section" data-sec="keys">
@@ -383,7 +385,7 @@ IR.settingsPage = {
         <h3>存储与存档</h3>
         <div class="settings-row">
           <label>存档目录</label>
-          <input class="input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="留空 = 默认（我的文档\\InkLadder）" style="flex:1;min-width:280px">
+          <input class="input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}" style="flex:1;min-width:280px">
           <button class="btn btn-sm btn-primary" data-store-save>保存路径</button>
           <button class="btn btn-sm" data-store-open>打开文件夹</button>
         </div>
@@ -435,7 +437,25 @@ IR.settingsPage = {
             <a class="btn btn-ghost" href="${IR.esc((IR.GITHUB_REPO || '') + '/releases')}" target="_blank" rel="noopener">Release 版本记录 ↗</a>
           </div>
         </div>
-        <p class="settings-note">点「检测更新」会读取 GitHub 最新的 Release 版本号并与当前版本对比；点小星星会打开 GitHub 仓库页面，登录后点 Star 即可支持作者。</p>
+        <div class="gh-support">
+          <div class="gh-support-block">
+            <span class="gh-support-label">问题反馈</span>
+            <div class="gh-actions">
+              <a class="btn btn-sm gh-issue-bug" data-gh-issue="bug" href="${IR.esc(ghRepo + '/issues/new?template=bug_report.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文 Bug 反馈模板">🐞 提交 Bug</a>
+              <a class="btn btn-sm gh-issue-feature" data-gh-issue="feature" href="${IR.esc(ghRepo + '/issues/new?template=feature_request.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文建议模板">💡 提交建议</a>
+            </div>
+            <span class="gh-support-hint">模板已写好中文引导，按提示填写即可</span>
+          </div>
+          <div class="gh-support-block">
+            <span class="gh-support-label">QQ 交流群</span>
+            <div class="gh-actions">
+              <code class="gh-qq" data-gh-qq>1125450213</code>
+              <button type="button" class="btn btn-sm" data-gh-copy-qq>复制群号</button>
+            </div>
+            <span class="gh-support-hint">使用交流、问题反馈都欢迎</span>
+          </div>
+        </div>
+        <p class="settings-note">点「检测更新」会读取 GitHub 最新的 Release 版本号并与当前版本对比；点小星星会打开 GitHub 仓库页面，登录后点 Star 即可支持作者。遇到 Bug 或有好想法，点「提交 Bug / 提交建议」会直接打开 GitHub 的中文模板；也可以加入 QQ 群 1125450213 交流。</p>
       </div>
       </div><!-- /settings-body -->
       </div><!-- /settings-layout -->`;
@@ -719,7 +739,7 @@ IR.settingsPage = {
     });
     IR.$('[data-proxy-test]', mountEl).addEventListener('click', async () => {
       const el = proxyStatusEl();
-      const isDesktop = !!(window.chrome && window.chrome.webview);
+      const isDesktop = !!(window.chrome && window.chrome.webview) || !!(IR.shell && IR.shell.isNative);
       el.className = 'api-status';
       el.textContent = '测试中…';
       try {
@@ -1113,7 +1133,7 @@ IR.settingsPage = {
     });
     IR.$('[data-store-reveal]', mountEl).addEventListener('click', async () => {
       const ok = await IR.filestore.probe();
-      const dir = (ok && IR.filestore.root) || '(默认：我的文档\\InkLadder)';
+      const dir = (ok && IR.filestore.root) || '(默认：' + ((IR.shell && IR.shell.storeDefaultLabel) || '我的文档\\InkLadder') + ')';
       IR.modal.open(`
         <h3 style="margin-top:0">存档说明</h3>
         <p style="font-size:.86rem;line-height:1.8">目录：<code>${IR.esc(dir)}</code></p>
@@ -1206,6 +1226,35 @@ IR.settingsPage = {
           if (tm) clearTimeout(tm);
           ghCheck.disabled = false;
           ghCheck.textContent = oldLabel;
+        }
+      });
+    }
+
+    /* ---------- GitHub 反馈：复制 QQ 群号 ---------- */
+    const ghCopyQq = IR.$('[data-gh-copy-qq]', mountEl);
+    if (ghCopyQq) {
+      const qq = (IR.$('[data-gh-qq]', mountEl) && IR.$('[data-gh-qq]', mountEl).textContent.trim()) || '1125450213';
+      ghCopyQq.addEventListener('click', async () => {
+        const oldLabel = ghCopyQq.textContent;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(qq);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = qq;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            if (!ok) throw new Error('copy failed');
+          }
+          ghCopyQq.textContent = '已复制 ✓';
+          IR.toast('已复制 QQ 群号 ' + qq, 'ok');
+          setTimeout(() => { ghCopyQq.textContent = oldLabel; }, 1800);
+        } catch (e) {
+          IR.toast('复制失败，请手动记下群号 ' + qq, 'err');
         }
       });
     }

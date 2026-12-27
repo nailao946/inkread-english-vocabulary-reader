@@ -680,9 +680,40 @@ function renderAbout() {
 
   const REPO = 'https://github.com/nailao946/inkread-english-vocabulary-reader';
   const repo = $('#abRepo'), star = $('#abStar'), rel = $('#abRelease');
+  const bug = $('#abIssue'), sug = $('#abSuggestion');
   if (repo) repo.href = REPO;
   if (star) star.href = REPO;
   if (rel) rel.href = REPO + '/releases/latest';
+  if (bug) bug.href = REPO + '/issues/new?template=bug_report.yml';
+  if (sug) sug.href = REPO + '/issues/new?template=feature_request.yml';
+  const copyQq = $('#abCopyQq');
+  if (copyQq) {
+    const qqEl = $('#abQq');
+    const qq = (qqEl && qqEl.textContent.trim()) || '1125450213';
+    copyQq.addEventListener('click', async () => {
+      const oldLabel = copyQq.textContent;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(qq);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = qq;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          ta.remove();
+          if (!ok) throw new Error('copy failed');
+        }
+        copyQq.textContent = '已复制 ✓';
+        toast('已复制 QQ 群号 ' + qq, 'ok');
+        setTimeout(() => { copyQq.textContent = oldLabel; }, 1800);
+      } catch (e) {
+        toast('复制失败，请手动记下群号 ' + qq, 'err');
+      }
+    });
+  }
   const btn = $('#abCheck'), out = $('#abUpdate');
   if (!btn || !out) return;
   const cmpVer = (a, b) => {

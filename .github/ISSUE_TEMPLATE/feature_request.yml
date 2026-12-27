@@ -1,0 +1,73 @@
+name: "💡 提交建议"
+description: "新功能、体验改进或界面优化；写下你的想法，一起把墨阶做得更好用"
+title: "[建议] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 💡 提交建议
+
+        欢迎写下你的想法！不需要懂技术实现，把使用场景和期望效果讲清楚就好。
+        提交前可以先在 [Issues 列表](https://github.com/nailao946/inkread-english-vocabulary-reader/issues) 看看有没有类似建议。
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: "提交前确认"
+      options:
+        - label: "我已经搜索过现有 Issue，确认没有相同的建议"
+          required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "建议主要针对哪个版本？"
+      options:
+        - "全部版本"
+        - "PC 桌面版"
+        - "浏览器插件（Chrome / Edge / Firefox）"
+        - "网页版 / Web"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "建议类型"
+      options:
+        - "新功能"
+        - "阅读体验改进"
+        - "界面 / 交互优化"
+        - "翻译 / AI 相关"
+        - "文档或其他"
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: "使用场景 / 现在的痛点"
+      description: "在什么情况下觉得不方便？现在是怎么做的？"
+      placeholder: "例如：我经常在手机上读 EPUB，现在每次翻页后都要重新找上次看到哪里。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "希望怎么改进"
+      description: "描述你期望看到的效果即可"
+      placeholder: "例如：希望能记住每本书的最后阅读位置，下次打开直接回到那里。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: "补充想法 / 参考（可选）"
+      description: "可以附参考截图、其他软件的类似做法，或你的 QQ 群内昵称"
+      placeholder: "可选：参考截图、类似产品做法、补充说明"
+    validations:
+      required: false

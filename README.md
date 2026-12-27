@@ -14,8 +14,11 @@
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-1125450213-12B7F5?style=flat-square)
 
 **▶️ [打开 Web 版](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF 桌面版](wpf/) &nbsp;·&nbsp; 🎨 [主题规范](THEMES.md)
+
+**💬 QQ 交流群：`1125450213`** &nbsp;·&nbsp; [🐞 提交 Bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 提交建议](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 
 </div>
 
@@ -245,6 +248,15 @@ node tests/test-reader-ui.mjs   # 39/39：无头 Edge E2E（翻页箭头归属�
 ![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
 ![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+
+---
+
+## 交流与反馈
+
+- **QQ 交流群**：**`1125450213`**（使用交流、问题反馈、功能建议都欢迎）
+- **🐞 提交 Bug**：[打开中文 Bug 模板](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml)（按提示填写版本号、复现步骤、期望结果即可）
+- **💡 提交建议**：[打开中文建议模板](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)（写下使用场景和期望效果即可）
+- 也可以在 [GitHub Issues](https://github.com/nailao946/inkread-english-vocabulary-reader/issues) 搜索或查看已有问题；PC 版与浏览器插件版设置里的「GitHub · 关于 / 关于」也都有同样的快捷按钮。
 
 ---
 

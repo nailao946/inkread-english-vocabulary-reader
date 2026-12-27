@@ -413,7 +413,15 @@ IR.exportConfig = () => {
 };
 
 IR.downloadJson = (obj, filename) => {
-  const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+  const text = JSON.stringify(obj, null, 1);
+  /* 原生壳（Android / macOS）：交给宿主写到系统下载目录，不走 <a download> */
+  if (IR.shell && IR.shell.canSave) {
+    IR.shell.saveText(filename, 'application/json', text).then(r => {
+      if (r && !r.ok) IR.toast('保存失败：' + (r.error || '未知错误'), 'err');
+    });
+    return;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
   const a = IR.el('a', { href: URL.createObjectURL(blob), download: filename });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -471,7 +479,16 @@ IR.exportVocabExcel = () => {
   ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 14 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '词库');
-  XLSX.writeFile(wb, 'inkladder-词库-' + IR.fmtDate(Date.now()) + '.xlsx');
+  const fname = 'inkladder-词库-' + IR.fmtDate(Date.now()) + '.xlsx';
+  /* 原生壳（Android / macOS）：XLSX.writeFile 的 <a download> 在 WebView 里不可靠，改成字节交给宿主保存 */
+  if (IR.shell && IR.shell.canSave) {
+    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    IR.shell.saveBytes(fname, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array(buf)).then(r => {
+      if (r && !r.ok) IR.toast('保存失败：' + (r.error || '未知错误'), 'err');
+    });
+  } else {
+    XLSX.writeFile(wb, fname);
+  }
   IR.toast('已导出 ' + IR.vocab.cache.length + ' 个单词', 'ok');
 };
 

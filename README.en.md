@@ -18,8 +18,11 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![QQ Group](https://img.shields.io/badge/QQ%20Group-1125450213-12B7F5?style=flat-square)
 
 **▶️ [Open the web version](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF desktop app](wpf/) &nbsp;·&nbsp; 🎨 [Theme spec](THEMES.md)
+
+**💬 QQ group: `1125450213`** &nbsp;·&nbsp; [🐞 Report a bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 Request a feature](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 
 </div>
 
@@ -246,6 +249,15 @@ See [HANDOVER.md](./HANDOVER.md) for architecture, module responsibilities, data
 ![WebView2](https://img.shields.io/badge/WebView2-Embedded%20browser-0078D6?style=flat-square&logo=microsoftedge&logoColor=white)
 ![ECDICT](https://img.shields.io/badge/ECDICT-400k%20words-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-tests%20only-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+
+---
+
+## Contact & feedback
+
+- **QQ group**: **`1125450213`** (Chinese-speaking community for usage questions, feedback and feature ideas)
+- **🐞 Report a bug**: [open the Chinese bug template](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml)
+- **💡 Request a feature**: [open the Chinese suggestion template](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
+- You can also browse [GitHub Issues](https://github.com/nailao946/inkread-english-vocabulary-reader/issues); the PC app and browser extension both include the same quick buttons in their About sections.
 
 ---
 

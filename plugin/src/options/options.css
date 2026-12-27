@@ -217,6 +217,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .tr-pc[data-ok="0"] { border-color: rgba(217,138,25,.42); }
 .hint code { font-family: ui-monospace, Consolas, monospace; font-size: 11px;
   background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+.qq-num { font-family: ui-monospace, Consolas, monospace; font-size: 13px; letter-spacing: .06em;
+  color: #f5c451; background: rgba(245,196,81,.08); border: 1px solid rgba(245,196,81,.28);
+  border-radius: 8px; padding: 6px 10px; }
 
 .acc { margin-top: 16px; border: 1px solid var(--line2); border-radius: 12px; padding: 0 14px; background: rgba(255,255,255,.02); }
 .acc > summary { cursor: pointer; font-size: 12.5px; color: #cfd4de; font-weight: 600; outline: none; padding: 12px 2px; list-style: none; display: flex; align-items: center; gap: 8px; }

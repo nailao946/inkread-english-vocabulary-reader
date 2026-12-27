@@ -629,8 +629,12 @@ const ytInfo = {
   check('接线：设置页有翻译接口与关于两节', /data-sec="translate"/.test(ohtml) && /data-sec="about"/.test(ohtml));
   check('接线：设置页作者只保留 GitHub 账号，不含海鸥与邮箱',
     /nailao946/.test(ohtml) && !/海鸥/.test(ohtml) && !/hyperola8@gmail\.com/.test(ohtml) && !/mailto:/.test(ohtml));
-  check('接线：反馈入口只到 GitHub Issues',
-    /id="abIssue"/.test(ohtml) && /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues/.test(ohtml));
+  check('接线：反馈入口只到 GitHub Issues（提交 Bug / 提交建议）',
+    /id="abIssue"/.test(ohtml) && /id="abSuggestion"/.test(ohtml) &&
+    /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues\/new\?template=bug_report\.yml/.test(ohtml) &&
+    /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues\/new\?template=feature_request\.yml/.test(ohtml));
+  check('接线：关于页显示 QQ 交流群号 1125450213 并带复制按钮',
+    /1125450213/.test(ohtml) && /id="abCopyQq"/.test(ohtml));
   check('接线：等级口径可折叠且默认折叠',
     /<details class="acc caliber-acc"[^>]*>/.test(ohtml) && !/<details class="acc caliber-acc"[^>]*\bopen\b/.test(ohtml)
     && /等级口径说明/.test(ohtml));

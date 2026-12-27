@@ -17,6 +17,8 @@
 
 支持 **Chrome / Edge / Firefox**，同一套代码（Manifest V3）。
 
+> 💬 **QQ 交流群：`1125450213`** &nbsp;·&nbsp; 🐞 [提交 Bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; 💡 [提交建议](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
+
 ---
 
 ## 1. 安装

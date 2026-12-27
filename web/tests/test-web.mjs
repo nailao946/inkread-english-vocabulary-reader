@@ -30,7 +30,7 @@ check('引用资源全部 200 且 MIME 正确', bad.length === 0, bad.join(' ; '
 /* 2. 关键脚本都存在（含本轮新增） */
 const need = ['js/util.js', 'js/storage.js', 'js/dict.js', 'js/themes.js', 'js/importers.js',
   'js/translate.js', 'js/ai.js', 'js/vocab.js', 'js/filestore.js', 'js/phrases.js', 'js/reader.js', 'js/settings.js',
-  'js/app.js', 'js/desktop-bridge.js', 'sw.js', 'manifest.json'];
+  'js/app.js', 'js/desktop-bridge.js', 'js/native-shell.js', 'sw.js', 'manifest.json'];
 const missing = [];
 for (const f of need) {
   const r = await fetch(BASE + '/' + f);

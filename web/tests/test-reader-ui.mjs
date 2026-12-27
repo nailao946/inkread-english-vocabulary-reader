@@ -189,6 +189,10 @@ try {
     const nav = document.querySelector('.settings-tabs [data-tab="github"]');
     if (!sec) return JSON.stringify({ err: 'no github section' });
     const star = sec.querySelector('.gh-star');
+    const bugLink = sec.querySelector('[data-gh-issue="bug"]');
+    const featureLink = sec.querySelector('[data-gh-issue="feature"]');
+    const qqEl = sec.querySelector('[data-gh-qq]');
+    const copyQqBtn = sec.querySelector('[data-gh-copy-qq]');
     const btn = sec.querySelector('[data-gh-check]');
     const status = sec.querySelector('[data-gh-status]');
     const ver = sec.querySelector('[data-gh-ver]').textContent.trim();
@@ -202,12 +206,16 @@ try {
     for (let i = 0; i < 80 && !/已是最新/.test(status.textContent); i++) await new Promise(r => setTimeout(r, 50));
     const latestText = status.textContent;
     IR.translate.apiFetch = orig;
-    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), ver, appVer: 'v' + IR.APP_VERSION, newText, latestText, btnDisabled: btn.disabled });
+    return JSON.stringify({ isLast: secs[secs.length - 1] === sec, hasNav: !!nav, starHref: star && star.getAttribute('href'), starTarget: star && star.getAttribute('target'), bugHref: bugLink && bugLink.getAttribute('href'), bugTarget: bugLink && bugLink.getAttribute('target'), featureHref: featureLink && featureLink.getAttribute('href'), featureTarget: featureLink && featureLink.getAttribute('target'), qqText: qqEl && qqEl.textContent.trim(), hasCopyQq: !!copyQqBtn, ver, appVer: 'v' + IR.APP_VERSION, newText, latestText, btnDisabled: btn.disabled });
   })()`);
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
     gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
     gh.ver === gh.appVer && gh.ver === 'v0.6.0' && gh.btnDisabled === false, ghInfo);
+  check('GitHub 区有提交 Bug / 提交建议按钮与 QQ 交流群号',
+    gh.bugHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml' && gh.bugTarget === '_blank' &&
+    gh.featureHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml' && gh.featureTarget === '_blank' &&
+    gh.qqText === '1125450213' && gh.hasCopyQq === true, ghInfo);
   check('检测更新：读取 Release 对比，新版本提示发现/最新版本提示已是最新',
     /发现新版本/.test(gh.newText || '') && /v9\.9\.9/.test(gh.newText || '') && /已是最新/.test(gh.latestText || ''), ghInfo);
 

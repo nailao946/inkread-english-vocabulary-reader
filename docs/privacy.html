@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>墨阶 InkLadder 浏览器扩展 · 隐私政策</title>
+  <style>
+    body { max-width: 760px; margin: 48px auto; padding: 0 20px; font: 16px/1.75 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: #222; }
+    code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+    h2 { margin-top: 1.8em; }
+    a { color: #0b64c9; }
+  </style>
+</head>
+<body>
+  <h1>墨阶 InkLadder 浏览器扩展 · 隐私政策</h1>
+  <p>最后更新：<strong>2026-12-27</strong></p>
+
+  <h2>我们收集什么</h2>
+  <p><strong>什么也不收集。</strong>本扩展不设账号、不采集设备标识、不采集浏览记录，不含任何统计或广告 SDK，不向开发者或任何第三方传输你的个人数据。</p>
+
+  <h2>数据存在哪里</h2>
+  <ul>
+    <li>扩展设置、词标记、划线、分析缓存与词库缓存：保存在你本机的浏览器扩展存储（<code>chrome.storage.local</code> / <code>browser.storage.local</code>）中。</li>
+    <li>若你主动“绑定存档目录”，词库文件的读写仅发生在你选择的那个本地文件夹内。</li>
+    <li>若你主动导入墨阶配置，API Key 与大模型配置只保存在本机扩展存储中，不上传、不写入其它文件。</li>
+  </ul>
+
+  <h2>会发起哪些网络请求</h2>
+  <ul>
+    <li>向你正在浏览的视频站点（<code>youtube.com</code> / <code>bilibili.com</code>）请求该视频公开的字幕/CC 文件，用于统计生词量。这是扩展的核心功能。</li>
+    <li>可选的本地联动：向 <code>http://127.0.0.1</code> / <code>http://localhost</code> 上的“墨阶”本地服务读取你自己的词库与翻译配置；该服务不在你的机器上时，扩展会自动跳过，不影响使用。</li>
+    <li>可选的在线翻译：仅在你开启“在线翻译”并配置了对应引擎后，把你选中的单词、段落或文本发往你选择的翻译引擎 / 大模型（如谷歌翻译、DeepL、有道、腾讯云、阿里云、火山引擎、微软等）并取回译文；不开启或未点击翻译时不会发出相关请求。</li>
+  </ul>
+  <p>除此之外没有任何出站请求。</p>
+
+  <h2>权限用途</h2>
+  <ul>
+    <li><code>storage</code>：在本机保存设置、词库缓存、标记与划线。</li>
+    <li><code>scripting</code>：读取页面自带的播放器数据，以取得公开字幕轨地址。</li>
+    <li><code>activeTab</code>：在你点击扩展图标时分析当前标签页。</li>
+    <li><code>offscreen</code>：读写你主动指定的本地文件夹（Service Worker 无 DOM 限制的替代方案）。</li>
+    <li>站点与翻译接口主机权限：仅用于读取视频公开字幕、分析当前网页文本与在用户主动触发时调用所选翻译服务。</li>
+  </ul>
+
+  <h2>儿童隐私</h2>
+  <p>本扩展不面向 13 岁以下儿童，也不收集其任何信息。</p>
+
+  <h2>变更</h2>
+  <p>政策如有变更，会在本页更新“最后更新”日期。</p>
+
+  <h2>联系方式</h2>
+  <p>如有疑问或反馈，请通过 GitHub Issues 联系：<a href="https://github.com/nailao946/inkread-english-vocabulary-reader/issues">github.com/nailao946/inkread-english-vocabulary-reader/issues</a></p>
+</body>
+</html>

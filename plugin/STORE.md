@@ -342,7 +342,8 @@ MV3 的 Service Worker 没有 DOM，无法使用 File System Access API 获取�
 ```
 
 > 实际落位：`docs/privacy.html`，公开地址 `https://github.com/nailao946/inkread-english-vocabulary-reader/blob/main/docs/privacy.html`。
-> 2026-12-27 已用个人开发者账号 `king` 提交 Edge 商店更新（扩展入口已存在：`InkRead 墨读` v1.4.1 Live → 更新为 `墨阶 InkLadder` v1.8.2，状态「正在审阅」，预计 7 个工作日）；评审通过后 Live 列表才会切换为新名称/版本。
+> 2026-12-27 已用个人开发者账号 `king` 提交 Edge 商店更新（扩展入口已存在：`InkRead 墨读` v1.4.1 Live → 更新为 `墨阶 InkLadder` v1.8.3，状态「正在审阅」，预计 7 个工作日；此前 v1.8.2 送审已取消）；评审通过后 Live 列表才会切换为新名称/版本。
+> 2026-12-27 同版本 `inkread-chrome-v1.8.3.zip` 已通过夸克插件中心「插件开发者上架申请」提交审核（分类：学习工具）。Chrome Web Store 因收费未提交；360 创作者中心要求个人身份证实名认证，未提交；QQ/搜狗浏览器未找到公开免费投稿入口。
 
 ---
 

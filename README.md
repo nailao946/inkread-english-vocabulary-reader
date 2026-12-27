@@ -14,11 +14,14 @@
 ![Android](https://img.shields.io/badge/Android-WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-WKWebView-000000?style=flat-square&logo=apple&logoColor=white)
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge%20Add--ons-%E5%A2%A8%E9%98%B6%20InkLadder-0078D7?style=flat-square&logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/lomefkmmifdibhpcjiidijlpdjeionkj)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
 ![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-1125450213-12B7F5?style=flat-square)
 
 **▶️ [打开 Web 版](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF 桌面版](wpf/) &nbsp;·&nbsp; 📱 [Android 版](android/) &nbsp;·&nbsp; 🍎 [macOS 版](macos/) &nbsp;·&nbsp; 🎨 [主题规范](THEMES.md)
+
+**🧩 [Microsoft Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/lomefkmmifdibhpcjiidijlpdjeionkj)** &nbsp;·&nbsp; [浏览器扩展说明](plugin/README.md)
 
 **💬 QQ 交流群：`1125450213`** &nbsp;·&nbsp; [🐞 提交 Bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 提交建议](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 

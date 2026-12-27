@@ -18,11 +18,14 @@ Everything runs on your machine: no account, no cloud, no telemetry.
 ![Android](https://img.shields.io/badge/Android-WebView-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-WKWebView-000000?style=flat-square&logo=apple&logoColor=white)
 ![Extension](https://img.shields.io/badge/Extension-Browser%20plugin-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge%20Add--ons-InkLadder-0078D7?style=flat-square&logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/lomefkmmifdibhpcjiidijlpdjeionkj)
 ![Local-first](https://img.shields.io/badge/Local--first-offline%20%2B%20your%20own%20files-green?style=flat-square)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
 ![QQ Group](https://img.shields.io/badge/QQ%20Group-1125450213-12B7F5?style=flat-square)
 
 **▶️ [Open the web version](web/index.html)** &nbsp;·&nbsp; 🖥️ [WPF desktop app](wpf/) &nbsp;·&nbsp; 📱 [Android app](android/) &nbsp;·&nbsp; 🍎 [macOS app](macos/) &nbsp;·&nbsp; 🎨 [Theme spec](THEMES.md)
+
+**🧩 [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/lomefkmmifdibhpcjiidijlpdjeionkj)** &nbsp;·&nbsp; [Browser extension docs](plugin/README.md)
 
 **💬 QQ group: `1125450213`** &nbsp;·&nbsp; [🐞 Report a bug](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml) &nbsp;·&nbsp; [💡 Request a feature](https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml)
 

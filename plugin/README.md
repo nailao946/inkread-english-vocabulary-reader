@@ -30,7 +30,15 @@ node plugin/build.mjs              # 全量：dist/chrome、dist/edge、dist/fir
 node plugin/build.mjs chrome       # 只打 Chrome/Edge
 ```
 
-### Chrome / Edge
+### Microsoft Edge 加载项商店（推荐普通用户）
+
+打开发布页 → 点「获取」即可安装，无需手动加载：
+
+<https://microsoftedge.microsoft.com/addons/detail/lomefkmmifdibhpcjiidijlpdjeionkj>
+
+> 商店审核通过前页面可能仍显示旧版 `InkRead 墨读`；新版上架后自动切换为 `墨阶 InkLadder`。
+
+### Chrome / Edge（本地开发包）
 
 1. 打开 `chrome://extensions` 或 `edge://extensions`
 2. 打开右上角 **开发者模式**

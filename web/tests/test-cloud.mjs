@@ -944,14 +944,26 @@ try {
     const G = newDevice('G', defaultSettings('G'), oauthEnv());
     await G.init();
 
-    /* 9a. 未填 Client ID → 明确提示；填了才生成授权链接 */
-    G.IR.cloud.saveCfg({ provider: 'gdrive' }, { noAuto: true, noUi: true });
-    let oe = await rejectOf(G.IR.cloud.startOAuth('gdrive'));
-    check('Google Drive 未填 Client ID：拒绝发起授权并提示 CFG', !!(oe && oe.code === 'CFG'), oe && (oe.code + ' ' + oe.message));
+    /* 9a. Google Drive 内置「ink」客户端：不填 Client ID / Secret 也能直接走官方登录（PKCE） */
+    const BUILTIN_GID = '119384096865-59un5tc2pdnrm1cp3qsd1s05amn16rro.apps.googleusercontent.com';
+    G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: '', onedrive: '' }, oauthClientSecrets: { gdrive: '', onedrive: '' } }, { noAuto: true, noUi: true });
+    check('Google Drive 已内置公开客户端 ID（ink），自定义配置留空时自动回退', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.gdrive === BUILTIN_GID && G.IR.cloud._clientIdOf('gdrive') === BUILTIN_GID && G.IR.cloud._clientSecretOf('gdrive') === '');
+    const gBuiltStart = await G.IR.cloud.startOAuth('gdrive');
+    const gBuiltAuth = new URL(gBuiltStart.url);
+    check('Google Drive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + PKCE S256 + drive.appdata + 本地回调）', gBuiltStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gBuiltAuth.searchParams.get('client_id') === BUILTIN_GID && gBuiltAuth.searchParams.get('response_type') === 'code' && gBuiltAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gBuiltAuth.searchParams.get('scope') || '').includes('drive.appdata') && gBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (gBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && gBuiltAuth.searchParams.get('state') === gBuiltStart.state && gBuiltAuth.searchParams.get('access_type') === 'offline', gBuiltStart.url.slice(0, 180));
+    const gBuiltTok = await G.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { code: 'code-g-built-in', state: gBuiltStart.state } });
+    const gBuiltCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
+    check('Google Drive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(gBuiltCall && gBuiltCall.get('grant_type') === 'authorization_code' && gBuiltCall.get('code') === 'code-g-built-in' && gBuiltCall.get('client_id') === BUILTIN_GID && !gBuiltCall.has('client_secret') && (gBuiltCall.get('code_verifier') || '').length > 20 && gBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && gBuiltTok.clientId === BUILTIN_GID && gBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, gBuiltCall ? gBuiltCall.toString().slice(0, 160) : 'no call');
+    G.IR.cloud.disconnectOAuth('gdrive');
+
+    /* 9a2. 自定义 Client ID / Secret 可覆盖内置；OneDrive 未内置，未填仍拒绝并提示 CFG */
+    G.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: '' }, oauthClientSecrets: { gdrive: '', onedrive: '' } }, { noAuto: true, noUi: true });
+    let oe = await rejectOf(G.IR.cloud.startOAuth('onedrive'));
+    check('OneDrive 未填 Client ID：拒绝发起授权并提示 CFG', !!(oe && oe.code === 'CFG'), oe && (oe.code + ' ' + oe.message));
     G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
     const gStart = await G.IR.cloud.startOAuth('gdrive');
     const gAuth = new URL(gStart.url);
-    check('Google 授权 URL：accounts.google.com + PKCE S256 + drive.appdata + 本地回调', gStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gAuth.searchParams.get('client_id') === 'gid-test.apps.googleusercontent.com' && gAuth.searchParams.get('response_type') === 'code' && gAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gAuth.searchParams.get('scope') || '').includes('drive.appdata') && gAuth.searchParams.get('code_challenge_method') === 'S256' && (gAuth.searchParams.get('code_challenge') || '').length > 20 && gAuth.searchParams.get('state') === gStart.state && gAuth.searchParams.get('access_type') === 'offline', gStart.url.slice(0, 180));
+    check('Google 授权 URL（自定义客户端覆盖内置）：客户端 ID / PKCE / scope / 回调正确', gStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gAuth.searchParams.get('client_id') === 'gid-test.apps.googleusercontent.com' && gAuth.searchParams.get('response_type') === 'code' && gAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gAuth.searchParams.get('scope') || '').includes('drive.appdata') && gAuth.searchParams.get('code_challenge_method') === 'S256' && (gAuth.searchParams.get('code_challenge') || '').length > 20 && gAuth.searchParams.get('state') === gStart.state && gAuth.searchParams.get('access_type') === 'offline', gStart.url.slice(0, 180));
     check('发起授权时把 state / verifier 暂存本机（pending）', (() => { try { const p = JSON.parse(G.lsStore.get('ir.cloud.oauth.pending') || '{}'); return p.state === gStart.state && !!p.verifier && p.provider === 'gdrive'; } catch (e) { return false; } })() === true);
 
     /* 9b. 授权码换 token + 读取账号信息 + 绑定 */

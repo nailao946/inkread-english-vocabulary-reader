@@ -36,8 +36,13 @@
     libre: ['apiKey']
   };
 
-  /* OAuth 云盘配置。Client ID / Secret 由用户在设置页「Client ID / Secret 设置」里填一次，或构建时通过
-     window.IR_CLOUD_CLIENT_IDS = { gdrive: '...', onedrive: '...' } 注入；不内置任何第三方/公共 Client ID。 */
+  /* OAuth 云盘配置。Google Drive 内置桌面应用客户端（Client ID 是公开标识，桌面应用走 PKCE；
+     Google 文档中桌面客户端的 Client Secret 为可选），用户点「网页登录并绑定」直接走官方授权页即可。
+     仍支持在设置页「高级设置」里填自定义 Client ID / Secret 覆盖，或构建时通过
+     window.IR_CLOUD_CLIENT_IDS = { gdrive: '...', onedrive: '...' } 注入。 */
+  const BUILTIN_OAUTH_CLIENT_IDS = {
+    gdrive: '119384096865-59un5tc2pdnrm1cp3qsd1s05amn16rro.apps.googleusercontent.com'
+  };
   const OAUTH = {
     gdrive: {
       id: 'gdrive', name: 'Google Drive',
@@ -48,7 +53,7 @@
       consoleUrl: 'https://console.cloud.google.com/apis/credentials',
       site: 'https://drive.google.com/',
       title: 'Google Drive',
-      guide: '在 Google Cloud Console「API 和服务 → 库」启用 Google Drive API；再到「凭据」创建「OAuth 客户端 ID」，应用类型选「桌面应用」，把 Client ID 和 Client Secret 都粘贴到下方；并在「OAuth 同意屏幕」把自己加为测试用户。'
+      guide: '已内置 Google 登录客户端「ink」，直接点「网页登录并绑定」即可。如需使用自己的客户端：在 Google Cloud Console「API 和服务 → 库」启用 Google Drive API；到「凭据」创建「OAuth 客户端 ID」（桌面应用），把 Client ID / Client Secret 填到下方；并在「OAuth 同意屏幕」把登录账号加为测试用户。'
     },
     onedrive: {
       id: 'onedrive', name: 'Microsoft OneDrive',
@@ -67,7 +72,7 @@
     {
       id: 'gdrive', name: 'Google Drive', kind: 'oauth', oauth: 'gdrive',
       title: 'Google Drive', site: OAUTH.gdrive.site,
-      hint: '点击「网页登录并绑定」在浏览器完成 Google 授权；数据保存在 Google Drive 的隐藏应用文件夹（appDataFolder），不会弄乱你的网盘。'
+      hint: '已内置 Google 登录（ink）：点「网页登录并绑定」直接在 Google 官方页面登录即可，无需填写 Client ID；数据保存在 Google Drive 的隐藏应用文件夹（appDataFolder），不会弄乱你的网盘。'
     },
     {
       id: 'onedrive', name: 'Microsoft OneDrive', kind: 'oauth', oauth: 'onedrive',
@@ -191,6 +196,7 @@
     _oauthBusy: false,
     PROVIDERS: PROVIDERS,
     OAUTH: OAUTH,
+    BUILTIN_OAUTH_CLIENT_IDS: BUILTIN_OAUTH_CLIENT_IDS,
     META_FIELDS: META_FIELDS,
 
     /* ================= 配置与状态 ================= */
@@ -220,6 +226,9 @@
     _saveOAuth(o) {
       try { localStorage.setItem(LS_OAUTH, JSON.stringify(o || {})); } catch (e) { /* 忽略存储异常 */ }
     },
+    _builtInClientId(providerId) {
+      return trimStr(BUILTIN_OAUTH_CLIENT_IDS[providerId]);
+    },
     _clientIdOf(providerId, cfg) {
       const c = cfg || this.cfg || this._loadCfg();
       const ids = (c && c.oauthClientIds) || {};
@@ -228,7 +237,7 @@
       const t = this._loadOAuth()[providerId];
       if (t && trimStr(t.clientId)) return trimStr(t.clientId);
       const built = (typeof window !== 'undefined' && window.IR_CLOUD_CLIENT_IDS) || {};
-      return trimStr(built[providerId]);
+      return trimStr(built[providerId]) || this._builtInClientId(providerId);
     },
     _clientSecretOf(providerId, cfg) {
       const c = cfg || this.cfg || this._loadCfg();
@@ -542,7 +551,7 @@
       const o = OAUTH[providerId];
       if (!o) throw this._err('CFG', '该服务商不支持网页登录');
       const clientId = this._clientIdOf(providerId);
-      if (!clientId) throw this._err('CFG', o.name + ' 首次使用需要先在「Client ID / Secret 设置」里填写 OAuth Client ID');
+      if (!clientId) throw this._err('CFG', o.name + ' 首次使用需要先在「Client ID 设置」里填写 OAuth Client ID');
       const redirectUri = this.oauthRedirectUri();
       if (!redirectUri) throw this._err('CFG', '请通过本地服务（http://127.0.0.1）打开本软件后再进行网页登录');
       const pair = await this._pkcePair();
@@ -579,7 +588,11 @@
       let j = null;
       try { j = JSON.parse(res.text || '{}'); } catch (e) { j = null; }
       if (res.status < 200 || res.status >= 300 || !j || !j.access_token) {
-        const detail = (j && (j.error_description || j.error)) || ('HTTP ' + res.status);
+        let detail = (j && (j.error_description || j.error)) || ('HTTP ' + res.status);
+        if (providerId === 'gdrive') {
+          if (/client_secret/i.test(detail)) detail += '（该 Google 客户端要求 Client Secret：请在「高级设置」填写，或改用「桌面应用」类型客户端）';
+          else if (/redirect_uri_mismatch/i.test(detail)) detail += '（回调地址未登记：桌面应用类型可直接用本地回调；Web 类型需把卡片里的回调地址加入授权重定向 URI）';
+        }
         throw this._err('OAUTH', o.name + ' 授权失败：' + detail, res.status);
       }
       const tok = {
@@ -2084,9 +2097,40 @@
         `<optgroup label="海外 WebDAV 网盘">${optsFor(['infinicloud', 'koofr'])}</optgroup>` +
         `<optgroup label="其他">${optsFor(['custom'])}</optgroup>`;
       const oauthCfg = OAUTH[p.oauth] || {};
-      const clientId = isOauth ? (trimStr((c.oauthClientIds || {})[p.id]) || trimStr((this._loadOAuth()[p.id] || {}).clientId) || '') : '';
-      const clientSecret = isOauth ? (trimStr((c.oauthClientSecrets || {})[p.id]) || trimStr((this._loadOAuth()[p.id] || {}).clientSecret) || '') : '';
+      const builtInId = isOauth ? this._builtInClientId(p.id) : '';
+      const savedCid = isOauth ? trimStr((c.oauthClientIds || {})[p.id]) : '';
+      const tokOAuth = isOauth ? (this._loadOAuth()[p.id] || {}) : {};
+      const tokCid = trimStr(tokOAuth.clientId);
+      const clientId = isOauth ? (savedCid || (builtInId && tokCid === builtInId ? '' : tokCid) || '') : '';
+      const clientSecret = isOauth ? (trimStr((c.oauthClientSecrets || {})[p.id]) || trimStr(tokOAuth.clientSecret) || '') : '';
       const redirect = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';
+      const clientBox = builtInId ? `
+            <details class="cloud-client" data-cloud-client-box>
+              <summary>高级设置（自定义 Client ID / Secret，可选）</summary>
+              <div class="cloud-client-body">
+                <p class="cloud-client-note">已内置 Google 登录客户端「ink」，直接点上方「网页登录并绑定」即可，无需填写 Client ID / Secret。<a href="${esc(oauthCfg.consoleUrl || '#')}" target="_blank" rel="noopener">打开 Google Cloud 控制台 ↗</a></p>
+                <label class="cloud-client-field"><span>自定义 Client ID（留空用内置）</span>
+                  <input class="input" data-cloud-client value="${esc(clientId)}" placeholder="留空即可使用内置 Client ID" spellcheck="false" autocomplete="off">
+                </label>
+                <label class="cloud-client-field"><span>Client Secret（内置桌面应用无需填写）</span>
+                  <input class="input" type="password" data-cloud-client-secret value="${esc(clientSecret)}" placeholder="仅自定义客户端 / Web 类型需要" spellcheck="false" autocomplete="off">
+                </label>
+                <p class="cloud-client-note">若 Google 提示「应用未经验证 / 被阻止」：在 Google Cloud「OAuth 同意屏幕」把登录账号加为测试用户，或发布应用。回调地址：<code data-cloud-redirect>${esc(redirect)}</code></p>
+              </div>
+            </details>` : `
+            <details class="cloud-client" data-cloud-client-box>
+              <summary>${p.id === 'onedrive' ? 'Client ID 设置（微软暂未内置，首次使用需填一次）' : 'Client ID / Secret 设置（首次使用需填一次）'}</summary>
+              <div class="cloud-client-body">
+                <label class="cloud-client-field"><span>OAuth Client ID</span>
+                  <input class="input" data-cloud-client value="${esc(clientId)}" placeholder="粘贴 ${esc(oauthCfg.name || p.name)} 的 Client ID" spellcheck="false" autocomplete="off">
+                </label>
+                <label class="cloud-client-field"><span>OAuth Client Secret${p.id === 'gdrive' ? '（桌面应用可留空，Web 类型必填）' : '（单页应用可留空）'}</span>
+                  <input class="input" type="password" data-cloud-client-secret value="${esc(clientSecret)}" placeholder="${p.id === 'gdrive' ? '桌面应用可留空；自定义 Web 类型才需要' : 'OneDrive 单页应用无需填写，可留空'}" spellcheck="false" autocomplete="off">
+                </label>
+                <p class="cloud-client-note">${esc(oauthCfg.guide || '')} <a href="${esc(oauthCfg.consoleUrl || p.site || '#')}" target="_blank" rel="noopener">${p.id === 'onedrive' ? '打开 Azure 应用注册入口 ↗' : '打开开发者控制台 ↗'}</a><br>
+                回调地址：<code data-cloud-redirect>${esc(redirect)}</code>（已随软件本地服务内置）</p>
+              </div>
+            </details>`;
       const fields = isOauth ? `
           <div class="cloud-oauth" data-cloud-oauth>
             <div class="cloud-oauth-row">
@@ -2094,19 +2138,7 @@
               <button type="button" class="btn btn-sm btn-primary" data-cloud-login>网页登录并绑定</button>
               <button type="button" class="btn btn-sm" data-cloud-logout hidden>断开绑定</button>
             </div>
-            <details class="cloud-client" data-cloud-client-box>
-              <summary>Client ID / Secret 设置（首次使用需填一次）</summary>
-              <div class="cloud-client-body">
-                <label class="cloud-client-field"><span>OAuth Client ID</span>
-                  <input class="input" data-cloud-client value="${esc(clientId)}" placeholder="粘贴 ${esc(oauthCfg.name || p.name)} 的 Client ID" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="cloud-client-field"><span>OAuth Client Secret${p.id === 'gdrive' ? '（桌面应用必填）' : '（单页应用可留空）'}</span>
-                  <input class="input" type="password" data-cloud-client-secret value="${esc(clientSecret)}" placeholder="${p.id === 'gdrive' ? '粘贴 Google 桌面应用 Client Secret' : 'OneDrive 单页应用无需填写，可留空'}" spellcheck="false" autocomplete="off">
-                </label>
-                <p class="cloud-client-note">${esc(oauthCfg.guide || '')} <a href="${esc(oauthCfg.consoleUrl || p.site || '#')}" target="_blank" rel="noopener">打开开发者控制台 ↗</a><br>
-                回调地址：<code data-cloud-redirect>${esc(redirect)}</code>（已随软件本地服务内置）</p>
-              </div>
-            </details>
+            ${clientBox}
           </div>` : `
           <label class="cloud-field cloud-f-url"><span>服务器地址</span><input class="input" data-cloud-url value="${esc(c.url)}" placeholder="${esc(p.urlPlaceholder)}" spellcheck="false"></label>
           <label class="cloud-field cloud-f-dir"><span>远程目录</span><input class="input" data-cloud-dir value="${esc(c.dir)}" placeholder="InkLadder" spellcheck="false"></label>
@@ -2205,7 +2237,7 @@
           const inp = get('[data-cloud-client]');
           if (inp) { try { inp.focus(); } catch (e) {} }
           const redirect = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';
-          if (IR.toast) IR.toast('请先点开「Client ID / Secret 设置」填写 OAuth Client ID（回调地址 ' + redirect + '）', 'err');
+          if (IR.toast) IR.toast('请先点开「Client ID 设置」填写 OAuth Client ID（回调地址 ' + redirect + '）', 'err');
           this.refreshUI();
           return;
         }
@@ -2266,7 +2298,10 @@
       if (sum && sum.error) return '同步失败：' + sum.error;
       if (!st.lastSyncAt) {
         const p = providerOf((this.cfg || this._loadCfg()).provider);
-        if (p.kind === 'oauth') return this._configured() ? '尚未同步，点「立即同步」或等待自动同步' : '填写 Client ID 并点击「网页登录并绑定」后即可同步';
+        if (p.kind === 'oauth') {
+          if (this._configured()) return '尚未同步，点「立即同步」或等待自动同步';
+          return this._builtInClientId(p.id) ? '点击「网页登录并绑定」直接打开官方登录页，无需填写 Client ID' : '填写 Client ID 并点击「网页登录并绑定」后即可同步';
+        }
         return this._configured() ? '尚未同步，点「立即同步」或等待自动同步' : '填好网盘 WebDAV 信息后点「测试连接」';
       }
       const pushed = sum ? this._sum(sum.pushed) : 0;
@@ -2309,7 +2344,8 @@
         const bound = !!(tok && (tok.accessToken || tok.refreshToken));
         const stateEl = card.querySelector('[data-cloud-oauth-state]');
         if (stateEl) {
-          stateEl.textContent = bound ? ('已绑定' + (tok.email ? ' · ' + tok.email : (tok.displayName ? ' · ' + tok.displayName : ''))) : '未绑定 · 点右侧按钮进入网页登录';
+          const builtIn = !!this._builtInClientId(p.id);
+          stateEl.textContent = bound ? ('已绑定' + (tok.email ? ' · ' + tok.email : (tok.displayName ? ' · ' + tok.displayName : ''))) : (builtIn ? '未绑定 · 点右侧按钮直接打开 Google 登录' : '未绑定 · 点右侧按钮进入网页登录');
           stateEl.className = 'cloud-oauth-state' + (bound ? ' ok' : '');
         }
         const btnLogin = card.querySelector('[data-cloud-login]');
@@ -2321,13 +2357,18 @@
         if (btnLogout) btnLogout.hidden = !bound;
         const clientEl = card.querySelector('[data-cloud-client]');
         if (clientEl && document.activeElement !== clientEl) {
-          const cid = this._clientIdOf(p.id);
-          if (cid && clientEl.value !== cid) clientEl.value = cid;
+          const ccfg = c.oauthClientIds || {};
+          const customId = trimStr(ccfg[p.id]);
+          const tokId = trimStr(tok && tok.clientId);
+          const builtId = this._builtInClientId(p.id);
+          const cid = customId || (tokId && tokId !== builtId ? tokId : '');
+          if (clientEl.value !== cid) clientEl.value = cid;
         }
         const secretEl = card.querySelector('[data-cloud-client-secret]');
         if (secretEl && document.activeElement !== secretEl) {
-          const sec = this._clientSecretOf(p.id);
-          if (sec && secretEl.value !== sec) secretEl.value = sec;
+          const ccfg = c.oauthClientSecrets || {};
+          const sec = trimStr(ccfg[p.id]) || trimStr(tok && tok.clientSecret);
+          if (secretEl.value !== sec) secretEl.value = sec;
         }
         const redir = card.querySelector('[data-cloud-redirect]');
         if (redir) redir.textContent = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';

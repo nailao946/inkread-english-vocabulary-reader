@@ -75,3 +75,16 @@ macos/.build/
 macos/.swiftpm/
 macos/dist/
 .DS_Store
+
+# ---------- 本地凭据 / 导出备份（含密钥或隐私，严禁入库）----------
+.env
+.env.*
+*.secret
+*.secret.*
+config.local.*
+*.key
+*.pem
+*.p12
+*.pfx
+*backup*.json
+*backup*.zip

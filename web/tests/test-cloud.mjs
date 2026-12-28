@@ -946,40 +946,41 @@ try {
 
     /* 9a. Google Drive 内置「ink」客户端：不填 Client ID / Secret 也能直接走官方登录（PKCE） */
     const BUILTIN_GID = '119384096865-59un5tc2pdnrm1cp3qsd1s05amn16rro.apps.googleusercontent.com';
-    G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: '', onedrive: '' }, oauthClientSecrets: { gdrive: '', onedrive: '' } }, { noAuto: true, noUi: true });
-    check('Google Drive 已内置公开客户端 ID（ink），自定义配置留空时自动回退', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.gdrive === BUILTIN_GID && G.IR.cloud._clientIdOf('gdrive') === BUILTIN_GID && G.IR.cloud._clientSecretOf('gdrive') === '');
+    G.IR.cloud.saveCfg({ provider: 'gdrive' }, { noAuto: true, noUi: true });
+    check('Google Drive 已内置公开客户端 ID（ink），配置里不再保存 Client ID / Secret', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.gdrive === BUILTIN_GID && G.IR.cloud._clientIdOf('gdrive') === BUILTIN_GID && G.IR.cloud._clientSecretOf('gdrive') === '' && !('oauthClientIds' in G.IR.cloud._loadCfg()) && !('oauthClientSecrets' in G.IR.cloud._loadCfg()));
     const gBuiltStart = await G.IR.cloud.startOAuth('gdrive');
     const gBuiltAuth = new URL(gBuiltStart.url);
     check('Google Drive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + PKCE S256 + drive.appdata + 本地回调）', gBuiltStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gBuiltAuth.searchParams.get('client_id') === BUILTIN_GID && gBuiltAuth.searchParams.get('response_type') === 'code' && gBuiltAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gBuiltAuth.searchParams.get('scope') || '').includes('drive.appdata') && gBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (gBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && gBuiltAuth.searchParams.get('state') === gBuiltStart.state && gBuiltAuth.searchParams.get('access_type') === 'offline', gBuiltStart.url.slice(0, 180));
     const gBuiltTok = await G.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { code: 'code-g-built-in', state: gBuiltStart.state } });
     const gBuiltCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
-    check('Google Drive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(gBuiltCall && gBuiltCall.get('grant_type') === 'authorization_code' && gBuiltCall.get('code') === 'code-g-built-in' && gBuiltCall.get('client_id') === BUILTIN_GID && !gBuiltCall.has('client_secret') && (gBuiltCall.get('code_verifier') || '').length > 20 && gBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && gBuiltTok.clientId === BUILTIN_GID && gBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, gBuiltCall ? gBuiltCall.toString().slice(0, 160) : 'no call');
+    check('Google Drive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(gBuiltCall && gBuiltCall.get('grant_type') === 'authorization_code' && gBuiltCall.get('code') === 'code-g-built-in' && gBuiltCall.get('client_id') === BUILTIN_GID && !gBuiltCall.has('client_secret') && (gBuiltCall.get('code_verifier') || '').length > 20 && gBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && gBuiltTok.clientId === BUILTIN_GID && !('clientSecret' in gBuiltTok) && G.IR.cloud._configured() === true, gBuiltCall ? gBuiltCall.toString().slice(0, 160) : 'no call');
     G.IR.cloud.disconnectOAuth('gdrive');
 
     /* 9a2. OneDrive 内置客户端：不填 Client ID / Secret 也能直接走 Microsoft 官方登录（PKCE） */
     const BUILTIN_OID = '9eebbb83-0d27-404d-9d30-3e4b670c1095';
-    G.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: '' }, oauthClientSecrets: { gdrive: '', onedrive: '' } }, { noAuto: true, noUi: true });
-    check('OneDrive 已内置公开客户端 ID，自定义配置留空时自动回退', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.onedrive === BUILTIN_OID && G.IR.cloud._clientIdOf('onedrive') === BUILTIN_OID && G.IR.cloud._clientSecretOf('onedrive') === '');
+    G.IR.cloud.saveCfg({ provider: 'onedrive' }, { noAuto: true, noUi: true });
+    check('OneDrive 已内置公开客户端 ID，配置里不再保存 Client ID / Secret', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.onedrive === BUILTIN_OID && G.IR.cloud._clientIdOf('onedrive') === BUILTIN_OID && G.IR.cloud._clientSecretOf('onedrive') === '' && !('oauthClientIds' in G.IR.cloud._loadCfg()));
     const oBuiltStart = await G.IR.cloud.startOAuth('onedrive');
     const oBuiltAuth = new URL(oBuiltStart.url);
     check('OneDrive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + 个人帐户 consumers + PKCE S256 + AppFolder + localhost 回调）', oBuiltStart.url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?') && oBuiltAuth.searchParams.get('client_id') === BUILTIN_OID && oBuiltAuth.searchParams.get('response_type') === 'code' && oBuiltAuth.searchParams.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html' && (oBuiltAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oBuiltAuth.searchParams.get('scope') || '').includes('offline_access') && oBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (oBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && oBuiltAuth.searchParams.get('state') === oBuiltStart.state, oBuiltStart.url.slice(0, 180));
     const oBuiltTok = await G.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-built-in', state: oBuiltStart.state } });
     const oBuiltCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
-    check('OneDrive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(oBuiltCall && oBuiltCall.get('grant_type') === 'authorization_code' && oBuiltCall.get('code') === 'code-ms-built-in' && oBuiltCall.get('client_id') === BUILTIN_OID && !oBuiltCall.has('client_secret') && (oBuiltCall.get('code_verifier') || '').length > 20 && oBuiltCall.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html') && oBuiltTok.clientId === BUILTIN_OID && oBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, oBuiltCall ? oBuiltCall.toString().slice(0, 160) : 'no call');
+    check('OneDrive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(oBuiltCall && oBuiltCall.get('grant_type') === 'authorization_code' && oBuiltCall.get('code') === 'code-ms-built-in' && oBuiltCall.get('client_id') === BUILTIN_OID && !oBuiltCall.has('client_secret') && (oBuiltCall.get('code_verifier') || '').length > 20 && oBuiltCall.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html') && oBuiltTok.clientId === BUILTIN_OID && !('clientSecret' in oBuiltTok) && G.IR.cloud._configured() === true, oBuiltCall ? oBuiltCall.toString().slice(0, 160) : 'no call');
     G.IR.cloud.disconnectOAuth('onedrive');
 
-    /* 9a3. 自定义 Client ID / Secret 可覆盖内置（Google / OneDrive 仍可在高级设置覆盖） */
+    /* 9a3. 旧版本存下的自定义 Client ID / Secret 被忽略并清掉：始终只用内置客户端 */
     G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
     const gStart = await G.IR.cloud.startOAuth('gdrive');
     const gAuth = new URL(gStart.url);
-    check('Google 授权 URL（自定义客户端覆盖内置）：客户端 ID / PKCE / scope / 回调正确', gStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gAuth.searchParams.get('client_id') === 'gid-test.apps.googleusercontent.com' && gAuth.searchParams.get('response_type') === 'code' && gAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gAuth.searchParams.get('scope') || '').includes('drive.appdata') && gAuth.searchParams.get('code_challenge_method') === 'S256' && (gAuth.searchParams.get('code_challenge') || '').length > 20 && gAuth.searchParams.get('state') === gStart.state && gAuth.searchParams.get('access_type') === 'offline', gStart.url.slice(0, 180));
+    check('旧版自定义 Client ID / Secret 不再生效：授权 URL 仍用内置 Google 客户端', gStart.url.startsWith('https://accounts.google.com/o/oauth2/v2/auth?') && gAuth.searchParams.get('client_id') === BUILTIN_GID && gAuth.searchParams.get('response_type') === 'code' && gAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (gAuth.searchParams.get('scope') || '').includes('drive.appdata') && gAuth.searchParams.get('code_challenge_method') === 'S256' && (gAuth.searchParams.get('code_challenge') || '').length > 20 && gAuth.searchParams.get('state') === gStart.state && gAuth.searchParams.get('access_type') === 'offline', gStart.url.slice(0, 180));
+    check('保存配置时清掉旧版 OAuth 自定义字段，不把 Client ID / Secret 留在本机配置', !('oauthClientIds' in G.IR.cloud._loadCfg()) && !('oauthClientSecrets' in G.IR.cloud._loadCfg()) && G.lsStore.get('ir.cloud.cfg').indexOf('gsec-test') < 0);
     check('发起授权时把 state / verifier 暂存本机（pending）', (() => { try { const p = JSON.parse(G.lsStore.get('ir.cloud.oauth.pending') || '{}'); return p.state === gStart.state && !!p.verifier && p.provider === 'gdrive'; } catch (e) { return false; } })() === true);
 
     /* 9b. 授权码换 token + 读取账号信息 + 绑定 */
     const gTok = await G.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { code: 'code-g-ok', state: gStart.state } });
     const gCodeCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
-    check('Google 授权码换 token：携带 code_verifier / client_id / client_secret / redirect_uri', !!(gCodeCall && gCodeCall.get('grant_type') === 'authorization_code' && gCodeCall.get('code') === 'code-g-ok' && (gCodeCall.get('code_verifier') || '').length > 20 && gCodeCall.get('client_id') === 'gid-test.apps.googleusercontent.com' && gCodeCall.get('client_secret') === 'gsec-test' && gCodeCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html'), gCodeCall ? gCodeCall.toString().slice(0, 160) : 'no call');
-    check('Google 绑定成功：token 落地、账号邮箱识别、provider=gdrive、已配置', gTok.accessToken === 'g-tok-1' && gTok.refreshToken === 'g-ref-1' && gTok.email === 'guser@example.com' && G.IR.cloud._loadCfg().provider === 'gdrive' && G.IR.cloud._configured() === true, JSON.stringify({ email: gTok.email, ex: gTok.expiresAt > Date.now() }));
+    check('Google 授权码换 token：携带 code_verifier / 内置 client_id / redirect_uri，不带 client_secret', !!(gCodeCall && gCodeCall.get('grant_type') === 'authorization_code' && gCodeCall.get('code') === 'code-g-ok' && (gCodeCall.get('code_verifier') || '').length > 20 && gCodeCall.get('client_id') === BUILTIN_GID && !gCodeCall.has('client_secret') && gCodeCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html'), gCodeCall ? gCodeCall.toString().slice(0, 160) : 'no call');
+    check('Google 绑定成功：token 落地、账号邮箱识别、provider=gdrive、已配置且不保存 Secret', gTok.accessToken === 'g-tok-1' && gTok.refreshToken === 'g-ref-1' && gTok.email === 'guser@example.com' && !('clientSecret' in gTok) && G.IR.cloud._loadCfg().provider === 'gdrive' && G.IR.cloud._configured() === true, JSON.stringify({ email: gTok.email, ex: gTok.expiresAt > Date.now() }));
     check('绑定后清掉 pending、不再回退 WebDAV 字段校验', !G.lsStore.get('ir.cloud.oauth.pending') && (() => { try { G.IR.cloud._validateCfg(); return true; } catch (e) { return false; } })() === true);
 
     /* 9c. 测试连接：Google Drive appDataFolder 写探针 → 删探针 */
@@ -998,11 +999,11 @@ try {
     const gBookRemote = JSON.parse(oauth.gFiles.get('book-g-bk1.json').body);
     check('Google Drive 书正文含图片、进度独立 meta、manifest 记录哈希', gManifest.app === 'inkladder-cloud' && !!(gManifest.books && gManifest.books['g-bk1']) && gBookRemote.kind === 'book-content' && gBookRemote.content.blocks.some(b => b.type === 'image' && String(b.src).startsWith('data:image/png')) && JSON.parse(oauth.gFiles.get('meta-g-bk1.json').body).meta.progress.block === 2, JSON.stringify(gManifest.books));
 
-    /* 9e. Google Drive 第二台设备：只带同一 token / client ID，拉取全部数据 */
+    /* 9e. Google Drive 第二台设备：只带同一 token，拉取全部数据 */
     const G2 = newDevice('G2', defaultSettings('G2'), oauthEnv());
     await G2.init();
-    G2.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
-    const g2o = G2.IR.cloud._loadOAuth(); g2o.gdrive = { accessToken: 'g-tok-1', refreshToken: 'g-ref-1', expiresAt: Date.now() + 3600e3, email: 'guser@example.com', account: 'g-1', clientId: 'gid-test.apps.googleusercontent.com', clientSecret: 'gsec-test' }; G2.IR.cloud._saveOAuth(g2o);
+    G2.IR.cloud.saveCfg({ provider: 'gdrive' }, { noAuto: true, noUi: true });
+    const g2o = G2.IR.cloud._loadOAuth(); g2o.gdrive = { accessToken: 'g-tok-1', refreshToken: 'g-ref-1', expiresAt: Date.now() + 3600e3, email: 'guser@example.com', account: 'g-1', clientId: BUILTIN_GID }; G2.IR.cloud._saveOAuth(g2o);
     G2.IR.cloud.state = null; G2.IR.cloud._gdFiles = null;
     const gSync2 = await G2.sync();
     const g2Book = await G2.IR.bookStore.get('g-bk1');
@@ -1014,7 +1015,7 @@ try {
     check('Google Drive 进度更新只上传 meta 小文件，不重传整本书', !!(gSync3 && gSync3.ok) && gSync3.summary.pushed.meta === 1 && gSync3.summary.pushed.books === 0, JSON.stringify(gSync3 && gSync3.summary));
     oauth.tokens.rejectToken = 'g-tok-1';
     const gAfter401 = await G.IR.cloud._dav('GET', 'manifest.json');
-    check('Google Drive 遇 401 自动用 refresh_token 换新 token 并重试成功', gAfter401.status === 200 && oauth.tokens.refreshCount >= 1 && G.IR.cloud._loadOAuth().gdrive.accessToken === 'g-tok-2' && oauth.tokens.refreshCalls.some(f => f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'g-ref-1' && f.get('client_id') === 'gid-test.apps.googleusercontent.com' && f.get('client_secret') === 'gsec-test'), 'status=' + gAfter401.status + ' refresh=' + oauth.tokens.refreshCount + ' tok=' + G.IR.cloud._loadOAuth().gdrive.accessToken);
+    check('Google Drive 遇 401 自动用 refresh_token 换新 token 并重试成功（内置客户端，不带 client_secret）', gAfter401.status === 200 && oauth.tokens.refreshCount >= 1 && G.IR.cloud._loadOAuth().gdrive.accessToken === 'g-tok-2' && oauth.tokens.refreshCalls.some(f => f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'g-ref-1' && f.get('client_id') === BUILTIN_GID && !f.has('client_secret')), 'status=' + gAfter401.status + ' refresh=' + oauth.tokens.refreshCount + ' tok=' + G.IR.cloud._loadOAuth().gdrive.accessToken);
     oauth.tokens.rejectToken = '';
     G.IR.cloud._saveOAuth((() => { const o = G.IR.cloud._loadOAuth(); o.gdrive.accessToken = 'g-tok-1'; return o; })());
 
@@ -1031,10 +1032,10 @@ try {
     /* 9h. OneDrive：授权 URL / token / Graph approot 写入 / 读取 / 刷新 */
     const O = newDevice('O', defaultSettings('O'), oauthEnv());
     await O.init();
-    O.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: 'mid-test-azure-app' } }, { noAuto: true, noUi: true });
+    O.IR.cloud.saveCfg({ provider: 'onedrive' }, { noAuto: true, noUi: true });
     const oStart = await O.IR.cloud.startOAuth('onedrive');
     const oAuth = new URL(oStart.url);
-    check('OneDrive 授权 URL：Microsoft 个人帐户登录 + PKCE S256 + Files.ReadWrite.AppFolder + offline_access + localhost 回调', oStart.url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?') && oAuth.searchParams.get('client_id') === 'mid-test-azure-app' && oAuth.searchParams.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html' && (oAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oAuth.searchParams.get('scope') || '').includes('offline_access') && oAuth.searchParams.get('code_challenge_method') === 'S256' && oAuth.searchParams.get('response_type') === 'code', oStart.url.slice(0, 180));
+    check('OneDrive 授权 URL：Microsoft 个人帐户登录 + 内置 client_id + PKCE S256 + Files.ReadWrite.AppFolder + offline_access + localhost 回调', oStart.url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?') && oAuth.searchParams.get('client_id') === BUILTIN_OID && oAuth.searchParams.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html' && (oAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oAuth.searchParams.get('scope') || '').includes('offline_access') && oAuth.searchParams.get('code_challenge_method') === 'S256' && oAuth.searchParams.get('response_type') === 'code', oStart.url.slice(0, 180));
     const oTok = await O.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-ok', state: oStart.state } });
     check('OneDrive 绑定成功：token 落地、账号显示、provider=onedrive', oTok.accessToken === 'm-tok-1' && oTok.refreshToken === 'm-ref-1' && oTok.email === 'ms@example.com' && O.IR.cloud._loadCfg().provider === 'onedrive' && O.IR.cloud._configured() === true, JSON.stringify({ email: oTok.email }));
     const oTest = await O.IR.cloud.testConnection();
@@ -1053,7 +1054,7 @@ try {
     /* 9i. OAuth 错误路径：授权回调 error / token 端点拒绝 */
     const E = newDevice('E', defaultSettings('E'), oauthEnv());
     await E.init();
-    E.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
+    E.IR.cloud.saveCfg({ provider: 'gdrive' }, { noAuto: true, noUi: true });
     const eStart = await E.IR.cloud.startOAuth('gdrive');
     let eErr = await rejectOf(E.IR.cloud.bindOAuth('gdrive', { silentOpen: true, autoResult: { error: 'access_denied', error_description: '用户取消', state: eStart.state } }));
     check('OAuth 回调返回 error：给出明确失败原因，不写入 token', !!(eErr && eErr.code === 'OAUTH' && eErr.message.includes('用户取消')) && !E.IR.cloud._loadOAuth().gdrive, eErr && (eErr.code + ' ' + eErr.message));

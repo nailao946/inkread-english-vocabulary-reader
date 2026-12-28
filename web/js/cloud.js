@@ -37,9 +37,8 @@
   };
 
   /* OAuth 云盘配置。Google Drive 与 OneDrive 均内置公开客户端 ID（桌面/公共客户端，走 PKCE；
-     客户端 ID 本身是公开标识，不内置任何 Client Secret），用户点「网页登录并绑定」直接走官方授权页即可。
-     仍支持在设置页「高级设置」里填自定义 Client ID / Secret 覆盖，或构建时通过
-     window.IR_CLOUD_CLIENT_IDS = { gdrive: '...', onedrive: '...' } 注入。 */
+     客户端 ID 本身是公开标识，不内置也不保存任何 Client Secret），用户点「网页登录并绑定」
+     直接走官方授权页即可；设置页不再提供自定义 Client ID / Secret 入口。 */
   const BUILTIN_OAUTH_CLIENT_IDS = {
     gdrive: '119384096865-59un5tc2pdnrm1cp3qsd1s05amn16rro.apps.googleusercontent.com',
     onedrive: '9eebbb83-0d27-404d-9d30-3e4b670c1095'
@@ -143,9 +142,7 @@
     user: '',
     pass: '',
     auto: true,
-    syncKeys: true,
-    oauthClientIds: { gdrive: '', onedrive: '' },
-    oauthClientSecrets: { gdrive: '', onedrive: '' }
+    syncKeys: true
   };
 
   const clone = obj => {
@@ -213,8 +210,9 @@
       cfg.pass = String(cfg.pass == null ? '' : cfg.pass);
       cfg.auto = cfg.auto !== false;
       cfg.syncKeys = cfg.syncKeys !== false;
-      cfg.oauthClientIds = Object.assign({ gdrive: '', onedrive: '' }, cfg.oauthClientIds && typeof cfg.oauthClientIds === 'object' ? cfg.oauthClientIds : {});
-      cfg.oauthClientSecrets = Object.assign({ gdrive: '', onedrive: '' }, cfg.oauthClientSecrets && typeof cfg.oauthClientSecrets === 'object' ? cfg.oauthClientSecrets : {});
+      /* 旧版本可能把自定义 OAuth Client ID / Secret 存在本机配置里；现在只使用内置公开客户端，读取时直接清掉 */
+      delete cfg.oauthClientIds;
+      delete cfg.oauthClientSecrets;
       this.cfg = cfg;
       return cfg;
     },
@@ -222,6 +220,8 @@
       let o = null;
       try { o = JSON.parse(localStorage.getItem(LS_OAUTH) || 'null'); } catch (e) { o = null; }
       if (!o || typeof o !== 'object') o = {};
+      /* 清掉旧版本可能存下的自定义客户端密钥；现在全部使用内置公共客户端，不再保存 Secret */
+      Object.keys(o).forEach(k => { if (o[k] && typeof o[k] === 'object') delete o[k].clientSecret; });
       return o;
     },
     _saveOAuth(o) {
@@ -230,25 +230,11 @@
     _builtInClientId(providerId) {
       return trimStr(BUILTIN_OAUTH_CLIENT_IDS[providerId]);
     },
-    _clientIdOf(providerId, cfg) {
-      const c = cfg || this.cfg || this._loadCfg();
-      const ids = (c && c.oauthClientIds) || {};
-      const picked = trimStr(ids[providerId]);
-      if (picked) return picked;
-      const t = this._loadOAuth()[providerId];
-      if (t && trimStr(t.clientId)) return trimStr(t.clientId);
-      const built = (typeof window !== 'undefined' && window.IR_CLOUD_CLIENT_IDS) || {};
-      return trimStr(built[providerId]) || this._builtInClientId(providerId);
+    _clientIdOf(providerId) {
+      return this._builtInClientId(providerId);
     },
-    _clientSecretOf(providerId, cfg) {
-      const c = cfg || this.cfg || this._loadCfg();
-      const sec = (c && c.oauthClientSecrets) || {};
-      const picked = trimStr(sec[providerId]);
-      if (picked) return picked;
-      const t = this._loadOAuth()[providerId];
-      if (t && trimStr(t.clientSecret)) return trimStr(t.clientSecret);
-      const built = (typeof window !== 'undefined' && window.IR_CLOUD_CLIENT_SECRETS) || {};
-      return trimStr(built[providerId]);
+    _clientSecretOf() {
+      return '';
     },
     oauthRedirectUri(providerId) {
       if (typeof location === 'undefined' || !/^https?:$/i.test(location.protocol || '')) return '';
@@ -282,8 +268,8 @@
         cfg.url = trimStr(cfg.url);
         cfg.user = trimStr(cfg.user);
         cfg.pass = String(cfg.pass == null ? '' : cfg.pass);
-        cfg.oauthClientIds = Object.assign({ gdrive: '', onedrive: '' }, cfg.oauthClientIds && typeof cfg.oauthClientIds === 'object' ? cfg.oauthClientIds : {});
-        cfg.oauthClientSecrets = Object.assign({ gdrive: '', onedrive: '' }, cfg.oauthClientSecrets && typeof cfg.oauthClientSecrets === 'object' ? cfg.oauthClientSecrets : {});
+        delete cfg.oauthClientIds;
+        delete cfg.oauthClientSecrets;
         try { localStorage.setItem(LS_CFG, JSON.stringify(cfg)); } catch (e) { /* 忽略 */ }
         this.cfg = null;
       }
@@ -364,7 +350,7 @@
       const p = providerOf(c.provider);
       if (p.kind === 'oauth') {
         const t = this._loadOAuth()[p.id];
-        return !!(t && (t.accessToken || t.refreshToken) && this._clientIdOf(p.id, c));
+        return !!(t && (t.accessToken || t.refreshToken) && this._clientIdOf(p.id));
       }
       if (!/^https?:\/\//i.test(trimStr(c.url))) return false;
       if (p.id === 'custom') return true;
@@ -374,7 +360,7 @@
       const c = cfg || this.cfg || this._loadCfg();
       const p = providerOf(c.provider);
       if (p.kind === 'oauth') {
-        if (!this._clientIdOf(p.id, c)) throw this._err('CFG', p.name + ' 首次使用需要填写 OAuth Client ID（展开卡片里的「Client ID / Secret 设置」）');
+        if (!this._clientIdOf(p.id)) throw this._err('CFG', '内置登录配置缺失，请更新软件后重试');
         const t = this._loadOAuth()[p.id];
         if (!t || !(t.accessToken || t.refreshToken)) throw this._err('CFG', '请先点击「网页登录并绑定」完成 ' + p.name + ' 授权');
         return;
@@ -399,8 +385,8 @@
       cfg.pass = String(cfg.pass == null ? '' : cfg.pass);
       cfg.auto = cfg.auto !== false;
       cfg.syncKeys = cfg.syncKeys !== false;
-      cfg.oauthClientIds = Object.assign({ gdrive: '', onedrive: '' }, this.cfg.oauthClientIds || {}, (next && next.oauthClientIds) || {});
-      cfg.oauthClientSecrets = Object.assign({ gdrive: '', onedrive: '' }, this.cfg.oauthClientSecrets || {}, (next && next.oauthClientSecrets) || {});
+      delete cfg.oauthClientIds;
+      delete cfg.oauthClientSecrets;
       this.cfg = cfg;
       this._saveCfg();
       const nextKey = this._remoteKey(cfg);
@@ -559,7 +545,7 @@
       const o = OAUTH[providerId];
       if (!o) throw this._err('CFG', '该服务商不支持网页登录');
       const clientId = this._clientIdOf(providerId);
-      if (!clientId) throw this._err('CFG', o.name + ' 首次使用需要先在「Client ID 设置」里填写 OAuth Client ID');
+      if (!clientId) throw this._err('CFG', '内置登录配置缺失，请更新软件后重试');
       const redirectUri = this.oauthRedirectUri(providerId);
       if (!redirectUri) throw this._err('CFG', '请通过本地服务（http://127.0.0.1）打开本软件后再进行网页登录');
       const pair = await this._pkcePair();
@@ -583,13 +569,12 @@
       }
       throw this._err('OAUTH_TIMEOUT', '等待网页授权超时，请重新点击「网页登录并绑定」');
     },
-    async _exchangeOAuthCode(providerId, code, verifier, redirectUri, clientId, clientSecret) {
+    async _exchangeOAuthCode(providerId, code, verifier, redirectUri, clientId) {
       const o = OAUTH[providerId];
       const body = new URLSearchParams();
       body.set('grant_type', 'authorization_code');
       body.set('code', code);
       body.set('client_id', clientId);
-      if (clientSecret) body.set('client_secret', clientSecret);
       body.set('redirect_uri', redirectUri);
       body.set('code_verifier', verifier);
       const res = await this._rawRequest('POST', o.tokenUrl, body.toString(), { headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' } });
@@ -598,10 +583,10 @@
       if (res.status < 200 || res.status >= 300 || !j || !j.access_token) {
         let detail = (j && (j.error_description || j.error)) || ('HTTP ' + res.status);
         if (providerId === 'gdrive') {
-          if (/client_secret/i.test(detail)) detail += '（该 Google 客户端要求 Client Secret：请在「高级设置」填写，或改用「桌面应用」类型客户端）';
-          else if (/redirect_uri_mismatch/i.test(detail)) detail += '（回调地址未登记：桌面应用类型可直接用本地回调；Web 类型需把卡片里的回调地址加入授权重定向 URI）';
+          if (/client_secret/i.test(detail)) detail += '（该 Google 客户端要求 Client Secret，请确认使用的是内置桌面客户端）';
+          else if (/redirect_uri_mismatch/i.test(detail)) detail += '（回调地址未登记：内置桌面客户端可直接使用本地回调；如提示不匹配请检查浏览器登录地址）';
         } else if (providerId === 'onedrive') {
-          if (/AADSTS7000218|client_secret/i.test(detail)) detail += '（该 Azure 应用可能注册成了 Web 类型：请在「身份验证」添加「单页应用程序（SPA）」平台并登记回调地址，或在「高级设置」填写客户端机密）';
+          if (/AADSTS7000218|client_secret/i.test(detail)) detail += '（该 Azure 应用可能注册成了 Web 类型：请在「身份验证」添加「单页应用程序（SPA）」平台并登记回调地址）';
           else if (/AADSTS50011|redirect_uri/i.test(detail)) detail += '（回调地址未在 Azure 应用「身份验证 → 重定向 URI」登记）';
         }
         throw this._err('OAUTH', o.name + ' 授权失败：' + detail, res.status);
@@ -613,7 +598,6 @@
         scope: j.scope || o.scope,
         tokenType: j.token_type || 'Bearer',
         clientId: clientId,
-        clientSecret: clientSecret || '',
         at: Date.now()
       };
       /* 尝试读取账号信息，仅用于界面显示 / 区分远端，失败不影响授权 */
@@ -663,7 +647,7 @@
         const o = OAUTH[providerId];
         throw this._err('OAUTH', (o ? o.name : '') + ' 授权未完成：' + ((result && (result.error_description || result.error)) || '用户取消或回调缺少 code'));
       }
-      const tok = await this._exchangeOAuthCode(providerId, result.code, started.verifier, started.redirectUri, started.clientId || this._clientIdOf(providerId), this._clientSecretOf(providerId));
+      const tok = await this._exchangeOAuthCode(providerId, result.code, started.verifier, started.redirectUri, this._clientIdOf(providerId));
       const all = this._loadOAuth();
       all[providerId] = tok;
       this._saveOAuth(all);
@@ -694,14 +678,12 @@
       if (!t || (!t.accessToken && !t.refreshToken)) throw this._err('CFG', '请先点击「网页登录并绑定」完成 ' + (o ? o.name : '云盘') + ' 授权');
       if (!force && t.accessToken && num(t.expiresAt) > Date.now() + 30000) return t.accessToken;
       if (!t.refreshToken) throw this._err('AUTH', o.name + ' 登录已过期，请重新点击「网页登录并绑定」');
-      const clientId = trimStr(t.clientId) || this._clientIdOf(providerId);
-      if (!clientId) throw this._err('CFG', '缺少 OAuth Client ID，请重新填写后再登录');
+      const clientId = this._clientIdOf(providerId);
+      if (!clientId) throw this._err('CFG', '内置登录配置缺失，请更新软件后重试');
       const body = new URLSearchParams();
       body.set('grant_type', 'refresh_token');
       body.set('refresh_token', t.refreshToken);
       body.set('client_id', clientId);
-      const clientSecret = trimStr(t.clientSecret) || this._clientSecretOf(providerId);
-      if (clientSecret) body.set('client_secret', clientSecret);
       const res = await this._rawRequest('POST', o.tokenUrl, body.toString(), { headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' } });
       let j = null;
       try { j = JSON.parse(res.text || '{}'); } catch (e) { j = null; }
@@ -713,7 +695,7 @@
       if (j.refresh_token) t.refreshToken = j.refresh_token;
       t.expiresAt = Date.now() + (num(j.expires_in) || 3600) * 1000;
       t.clientId = clientId;
-      if (clientSecret) t.clientSecret = clientSecret;
+      delete t.clientSecret;
       all[providerId] = t;
       this._saveOAuth(all);
       return t.accessToken;
@@ -2107,49 +2089,6 @@
         `<optgroup label="国内 WebDAV 网盘">${optsFor(['nutstore', 'pan123', 'tianyi'])}</optgroup>` +
         `<optgroup label="海外 WebDAV 网盘">${optsFor(['infinicloud', 'koofr'])}</optgroup>` +
         `<optgroup label="其他">${optsFor(['custom'])}</optgroup>`;
-      const oauthCfg = OAUTH[p.oauth] || {};
-      const builtInId = isOauth ? this._builtInClientId(p.id) : '';
-      const savedCid = isOauth ? trimStr((c.oauthClientIds || {})[p.id]) : '';
-      const tokOAuth = isOauth ? (this._loadOAuth()[p.id] || {}) : {};
-      const tokCid = trimStr(tokOAuth.clientId);
-      const clientId = isOauth ? (savedCid || (builtInId && tokCid === builtInId ? '' : tokCid) || '') : '';
-      const clientSecret = isOauth ? (trimStr((c.oauthClientSecrets || {})[p.id]) || trimStr(tokOAuth.clientSecret) || '') : '';
-      const redirect = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
-      const isGoogle = p.id === 'gdrive';
-      const builtInLabel = isGoogle ? 'Google 登录客户端「ink」' : 'Microsoft 登录客户端';
-      const consoleLabel = isGoogle ? '打开 Google Cloud 控制台 ↗' : '打开 Azure 应用注册入口 ↗';
-      const secretTitle = isGoogle ? 'Client Secret（内置桌面应用无需填写）' : 'Client Secret（内置公共客户端无需填写）';
-      const secretPlaceholder = isGoogle ? '仅自定义客户端 / Web 类型需要' : '仅自定义 Web 类型 / 机密客户端需要';
-      const builtInTip = isGoogle
-        ? '若 Google 提示「应用未经验证 / 被阻止」：在 Google Cloud「OAuth 同意屏幕」把登录账号加为测试用户，或发布应用。'
-        : '如需使用自己的 Azure 应用：在「身份验证」里添加「单页应用程序（SPA）」平台并登记回调地址，数据保存在应用专属目录 special/approot。';
-      const clientBox = builtInId ? `
-            <details class="cloud-client" data-cloud-client-box>
-              <summary>高级设置（自定义 Client ID / Secret，可选）</summary>
-              <div class="cloud-client-body">
-                <p class="cloud-client-note">已内置 ${builtInLabel}，直接点上方「网页登录并绑定」即可，无需填写 Client ID / Secret。<a href="${esc(oauthCfg.consoleUrl || '#')}" target="_blank" rel="noopener">${consoleLabel}</a></p>
-                <label class="cloud-client-field"><span>自定义 Client ID（留空用内置）</span>
-                  <input class="input" data-cloud-client value="${esc(clientId)}" placeholder="留空即可使用内置 Client ID" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="cloud-client-field"><span>${secretTitle}</span>
-                  <input class="input" type="password" data-cloud-client-secret value="${esc(clientSecret)}" placeholder="${secretPlaceholder}" spellcheck="false" autocomplete="off">
-                </label>
-                <p class="cloud-client-note">${builtInTip} 回调地址：<code data-cloud-redirect>${esc(redirect)}</code></p>
-              </div>
-            </details>` : `
-            <details class="cloud-client" data-cloud-client-box>
-              <summary>Client ID / Secret 设置（首次使用需填一次）</summary>
-              <div class="cloud-client-body">
-                <label class="cloud-client-field"><span>OAuth Client ID</span>
-                  <input class="input" data-cloud-client value="${esc(clientId)}" placeholder="粘贴 ${esc(oauthCfg.name || p.name)} 的 Client ID" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="cloud-client-field"><span>OAuth Client Secret${p.id === 'gdrive' ? '（桌面应用可留空，Web 类型必填）' : '（单页应用可留空）'}</span>
-                  <input class="input" type="password" data-cloud-client-secret value="${esc(clientSecret)}" placeholder="${p.id === 'gdrive' ? '桌面应用可留空；自定义 Web 类型才需要' : 'OneDrive 单页应用无需填写，可留空'}" spellcheck="false" autocomplete="off">
-                </label>
-                <p class="cloud-client-note">${esc(oauthCfg.guide || '')} <a href="${esc(oauthCfg.consoleUrl || p.site || '#')}" target="_blank" rel="noopener">打开开发者控制台 ↗</a><br>
-                回调地址：<code data-cloud-redirect>${esc(redirect)}</code>（已随软件本地服务内置）</p>
-              </div>
-            </details>`;
       const fields = isOauth ? `
           <div class="cloud-oauth" data-cloud-oauth>
             <div class="cloud-oauth-row">
@@ -2157,7 +2096,6 @@
               <button type="button" class="btn btn-sm btn-primary" data-cloud-login>网页登录并绑定</button>
               <button type="button" class="btn btn-sm" data-cloud-logout hidden>断开绑定</button>
             </div>
-            ${clientBox}
           </div>` : `
           <label class="cloud-field cloud-f-url"><span>服务器地址</span><input class="input" data-cloud-url value="${esc(c.url)}" placeholder="${esc(p.urlPlaceholder)}" spellcheck="false"></label>
           <label class="cloud-field cloud-f-dir"><span>远程目录</span><input class="input" data-cloud-dir value="${esc(c.dir)}" placeholder="InkLadder" spellcheck="false"></label>
@@ -2182,18 +2120,11 @@
           <span class="cloud-status" data-cloud-status></span>
         </div>`;
     },
-    _readUi(card, fieldProviderId) {
+    _readUi(card) {
       const get = s => card.querySelector(s);
       const cur = this.cfg || this._loadCfg();
       const prov = get('[data-cloud-provider]');
       const p = providerOf(prov && prov.value);
-      const fp = providerOf(fieldProviderId || p.id);
-      const ids = Object.assign({ gdrive: '', onedrive: '' }, cur.oauthClientIds || {});
-      const secrets = Object.assign({ gdrive: '', onedrive: '' }, cur.oauthClientSecrets || {});
-      const clientEl = get('[data-cloud-client]');
-      if (clientEl && fp.kind === 'oauth') ids[fp.id] = trimStr(clientEl.value);
-      const secretEl = get('[data-cloud-client-secret]');
-      if (secretEl && fp.kind === 'oauth') secrets[fp.id] = trimStr(secretEl.value);
       const valOf = (sel, fallback) => { const el = get(sel); return el ? String(el.value == null ? '' : el.value) : fallback; };
       return {
         provider: p.id,
@@ -2202,9 +2133,7 @@
         user: trimStr(valOf('[data-cloud-user]', cur.user)),
         pass: valOf('[data-cloud-pass]', cur.pass || ''),
         auto: !!(get('[data-cloud-auto]') && get('[data-cloud-auto]').checked),
-        syncKeys: !!(get('[data-cloud-keys]') && get('[data-cloud-keys]').checked),
-        oauthClientIds: ids,
-        oauthClientSecrets: secrets
+        syncKeys: !!(get('[data-cloud-keys]') && get('[data-cloud-keys]').checked)
       };
     },
     _bindUi(card) {
@@ -2220,9 +2149,7 @@
       const prov = get('[data-cloud-provider]');
       if (prov) prov.addEventListener('change', () => {
         const p = providerOf(prov.value);
-        /* 下拉已切到新服务商，但卡片字段还是旧服务商的：OAuth 自定义 ID/Secret 必须记回旧服务商，避免串到新服务商 */
-        const prevId = (this.cfg || this._loadCfg()).provider;
-        const next = this._readUi(card, prevId);
+        const next = this._readUi(card);
         next.provider = p.id;
         if (p.kind === 'webdav') {
           const curUrl = trimStr(next.url);
@@ -2233,7 +2160,7 @@
         const host = this._mountEl || (card.closest && card.closest('#settingsMount')) || card.parentNode;
         this.mountInto(host);
       });
-      ['[data-cloud-url]', '[data-cloud-dir]', '[data-cloud-user]', '[data-cloud-pass]', '[data-cloud-client]', '[data-cloud-client-secret]'].forEach(sel => {
+      ['[data-cloud-url]', '[data-cloud-dir]', '[data-cloud-user]', '[data-cloud-pass]'].forEach(sel => {
         const el = get(sel);
         if (el) el.addEventListener('change', () => saveFields({ noAuto: true }));
       });
@@ -2254,13 +2181,7 @@
         if (p.kind !== 'oauth' || !p.oauth) return;
         const clientId = this._clientIdOf(p.id);
         if (!clientId) {
-          const box = get('[data-cloud-client-box]');
-          if (box) box.open = true;
-          const inp = get('[data-cloud-client]');
-          if (inp) { try { inp.focus(); } catch (e) {} }
-          const redirect = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
-          if (IR.toast) IR.toast('请先点开「Client ID 设置」填写 OAuth Client ID（回调地址 ' + redirect + '）', 'err');
-          this.refreshUI();
+          if (IR.toast) IR.toast('内置登录配置缺失，请更新软件后重试', 'err');
           return;
         }
         if (btnLogin.disabled) return;
@@ -2322,7 +2243,7 @@
         const p = providerOf((this.cfg || this._loadCfg()).provider);
         if (p.kind === 'oauth') {
           if (this._configured()) return '尚未同步，点「立即同步」或等待自动同步';
-          return this._builtInClientId(p.id) ? '点击「网页登录并绑定」直接打开官方登录页，无需填写 Client ID' : '填写 Client ID 并点击「网页登录并绑定」后即可同步';
+          return '点击「网页登录并绑定」直接打开官方登录页，无需填写 Client ID';
         }
         return this._configured() ? '尚未同步，点「立即同步」或等待自动同步' : '填好网盘 WebDAV 信息后点「测试连接」';
       }
@@ -2366,8 +2287,7 @@
         const bound = !!(tok && (tok.accessToken || tok.refreshToken));
         const stateEl = card.querySelector('[data-cloud-oauth-state]');
         if (stateEl) {
-          const builtIn = !!this._builtInClientId(p.id);
-          stateEl.textContent = bound ? ('已绑定' + (tok.email ? ' · ' + tok.email : (tok.displayName ? ' · ' + tok.displayName : ''))) : (builtIn ? ('未绑定 · 点右侧按钮直接打开 ' + (p.id === 'gdrive' ? 'Google' : 'Microsoft') + ' 登录') : '未绑定 · 点右侧按钮进入网页登录');
+          stateEl.textContent = bound ? ('已绑定' + (tok.email ? ' · ' + tok.email : (tok.displayName ? ' · ' + tok.displayName : ''))) : ('未绑定 · 点右侧按钮直接打开 ' + (p.id === 'gdrive' ? 'Google' : 'Microsoft') + ' 登录');
           stateEl.className = 'cloud-oauth-state' + (bound ? ' ok' : '');
         }
         const btnLogin = card.querySelector('[data-cloud-login]');
@@ -2377,23 +2297,6 @@
         }
         const btnLogout = card.querySelector('[data-cloud-logout]');
         if (btnLogout) btnLogout.hidden = !bound;
-        const clientEl = card.querySelector('[data-cloud-client]');
-        if (clientEl && document.activeElement !== clientEl) {
-          const ccfg = c.oauthClientIds || {};
-          const customId = trimStr(ccfg[p.id]);
-          const tokId = trimStr(tok && tok.clientId);
-          const builtId = this._builtInClientId(p.id);
-          const cid = customId || (tokId && tokId !== builtId ? tokId : '');
-          if (clientEl.value !== cid) clientEl.value = cid;
-        }
-        const secretEl = card.querySelector('[data-cloud-client-secret]');
-        if (secretEl && document.activeElement !== secretEl) {
-          const ccfg = c.oauthClientSecrets || {};
-          const sec = trimStr(ccfg[p.id]) || trimStr(tok && tok.clientSecret);
-          if (secretEl.value !== sec) secretEl.value = sec;
-        }
-        const redir = card.querySelector('[data-cloud-redirect]');
-        if (redir) redir.textContent = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
       }
       if (status) {
         let txt = this._lastStatusText || this._summaryText();

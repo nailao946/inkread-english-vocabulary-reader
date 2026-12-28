@@ -217,8 +217,8 @@ READ/
 
 | 服务商 | 接入方式 | 说明 |
 |---|---|---|
-| **Google Drive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在网盘的隐藏应用专属目录 `appDataFolder`（不占可见空间、不污染你的网盘）。已内置桌面客户端「ink」：切到 Google Drive 后直接点 **「网页登录并绑定」**，在 Google 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。如果 Google 提示授权被阻止，在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 的「OAuth 同意屏幕」把登录账号加为测试用户（或发布应用）；想用自己的客户端时，展开卡片里的「高级设置」填写自定义 Client ID / Secret 覆盖即可 |
-| **OneDrive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在 Microsoft Graph 应用专属目录 `special/approot`。已内置 Microsoft 登录客户端（**个人 Microsoft 帐户**）：切到 OneDrive 后直接点 **「网页登录并绑定」**，在 Microsoft 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。想用自己的 Azure 应用时，在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用（受支持的帐户类型需包含个人 Microsoft 帐户）→ 平台选 **单页应用（SPA）** → 添加回调地址 `http://localhost:17890/oauth-callback.html`（Azure 门户不允许在界面里填 `http://127.0.0.1` 的 HTTP 回调，所以 OneDrive 回调统一用 `localhost`）→ 把「应用程序(客户端) ID」填进卡片「高级设置」覆盖即可 |
+| **Google Drive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在网盘的隐藏应用专属目录 `appDataFolder`（不占可见空间、不污染你的网盘）。已内置桌面客户端「ink」：切到 Google Drive 后直接点 **「网页登录并绑定」**，在 Google 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**，卡片里也没有高级设置或自定义客户端入口。如果 Google 提示授权被阻止，在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 的「OAuth 同意屏幕」把登录账号加为测试用户（或发布应用） |
+| **OneDrive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在 Microsoft Graph 应用专属目录 `special/approot`。已内置 Microsoft 登录客户端（**个人 Microsoft 帐户**，回调地址 `http://localhost:17890/oauth-callback.html` 已登记）：切到 OneDrive 后直接点 **「网页登录并绑定」**，在 Microsoft 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret，也不需要自己注册 Azure 应用** |
 | **坚果云** | WebDAV | 地址已预填；密码填网页端「账户信息 → 安全选项 → 第三方应用管理」生成的**应用密码** |
 | **123云盘** | WebDAV | 先在 123云盘开通 WebDAV 服务，按卡片占位符填 `https://webdav-你的UID.pd1.123pan.cn/webdav` 与账号 / 应用密码 |
 | **天翼云盘** | WebDAV | 需先在云盘开通 WebDAV 服务，地址已带出 `https://dav.cloud.189.cn/`，填账号 / 应用密码 |
@@ -226,7 +226,7 @@ READ/
 | **Koofr** | WebDAV | 10GB 免费；地址已预填；在网页版 Preferences → Password 生成 App password |
 | **自定义 WebDAV** | WebDAV | 任何标准 WebDAV（NAS / Nextcloud / 自建），需支持 `GET / PUT / DELETE / MKCOL` |
 
-> Google Drive 与 OneDrive 内置的只是公开的 OAuth 客户端 ID（Google 为桌面客户端 `ink`，OneDrive 为公共客户端，均配合 PKCE，不内置任何 Secret）；授权码换 token 直接发生在你的设备与 Google / Microsoft 之间，回调页 `oauth-callback.html` 把结果交给本机服务的 `/__oauth` 暂存（WPF / Web / Android / macOS 四端均已内置），客户端轮询取回后完成绑定。OAuth token 只存在本机，绑定后可随时「断开绑定」；仍可在「高级设置」里用自己的 Client ID 覆盖。
+> Google Drive 与 OneDrive 内置的只是公开的 OAuth 客户端 ID（Google 为桌面客户端 `ink`，OneDrive 为公共客户端，均配合 PKCE，不内置、不保存任何 Client Secret）；授权码换 token 直接发生在你的设备与 Google / Microsoft 之间，回调页 `oauth-callback.html` 把结果交给本机服务的 `/__oauth` 暂存（WPF / Web / Android / macOS 四端均已内置），客户端轮询取回后完成绑定。OAuth token 只存在本机，绑定后可随时「断开绑定」；设置页只保留「网页登录并绑定 / 断开绑定」，不再提供自定义 Client ID / Secret 或高级设置。
 
 WebDAV 配置步骤：选服务商 → 填地址（大多已带出）→ 远程目录（默认 `InkLadder`）→ 账号 / 应用密码 → **测试连接**（写入并删除一个探针文件）→ **立即同步**（或保持「自动同步」）。首次同步把本机数据推到云端，另一台设备填同一套配置（或登录同一个 Google / OneDrive 账号）即可拉齐。取消「同步 API Key」后，云端设置里会剔除翻译接口与大模型 Key。
 
@@ -297,9 +297,9 @@ node tests/test-web.mjs         # 79/79：web 端完整性（资源可达与 MIM
 node tests/test-native-shell.mjs # 33/33：原生壳适配层（Android/macOS 桥约定、原生 TTS 垫片、保存回执、返回键逐级收起、静态接线）
 node tests/test-reader-ui.mjs   # 56/56：无头 Edge E2E（翻页箭头已取消、PC 顶部操作栏单行、本篇高频词三枚按钮统一尺寸、改键 A/D 翻页、鼠标滚轮/触控板滑动翻页、后台分页进度不倒退、EPUB 插图不翻译、完整单词义项/覆盖/AI 单词翻译/例句、GitHub 反馈按钮与 QQ 群、页码输入跳页、左侧滑出目录页数/高亮、书签、切字体保持当前页、重开书恢复上次页且可见页一致、滚动模式目录与书签、词汇悬浮组件）
 node tests/test-ai-ui.mjs       # 23/23：无头 Edge E2E（大模型导入与策略弹窗、AI 段落翻译、AI 找书、AI 生成书）
-node tests/test-cloud.mjs       # 132/132：云同步（三端模拟：设置/翻译接口 Key 与大模型字段级合并/云端词库损坏自动备份修复/词库墓碑/书本图片/进度/删书/冲突合并/分组合并与墓碑/失败重试/manifest 对齐 +
+node tests/test-cloud.mjs       # 133/133：云同步（三端模拟：设置/翻译接口 Key 与大模型字段级合并/云端词库损坏自动备份修复/词库墓碑/书本图片/进度/删书/冲突合并/分组合并与墓碑/失败重试/manifest 对齐 +
                                 #          本地代理 MKCOL/PUT/GET/DELETE/401 + Google Drive / OneDrive OAuth mock 全流程 + /__oauth 暂存）
-node tests/test-cloud-ui.mjs    # 35/35：无头 Edge UI 验收（设置页「云同步与备份」、8 个服务商、OAuth 面板/模拟绑定/断开、Google & OneDrive 内置客户端免填写、折叠存档、全量备份导出+覆盖导入、桌面/手机无溢出）
+node tests/test-cloud-ui.mjs    # 35/35：无头 Edge UI 验收（设置页「云同步与备份」、8 个服务商、OAuth 面板/模拟绑定/断开、Google & OneDrive 内置客户端免填写且无高级设置、折叠存档、全量备份导出+覆盖导入、桌面/手机无溢出）
 ```
 
 > 项目整体架构、模块职责、数据模型与接手须知见 [HANDOVER.md](./HANDOVER.md)（供后续开发者 / AI 快速接续）。

@@ -1518,7 +1518,7 @@ try {
       return JSON.stringify({
         txt, links,
         hasHaiou: /海鸥/.test(txt) || /海鸥/.test(html),
-        hasMail: /hyperola8|@gmail|mailto:/i.test(html),
+        hasMail: /mailto:|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(html),
         author: /nailao946/.test(txt),
         issueHref: issue ? (issue.getAttribute('href') || '') : '',
         suggestionHref: suggestion ? (suggestion.getAttribute('href') || '') : '',

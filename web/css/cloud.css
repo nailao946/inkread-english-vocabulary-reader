@@ -44,8 +44,7 @@
 }
 .cloud-field { display: flex; flex-direction: column; gap: .16rem; min-width: 0; }
 .cloud-field > span { font-size: .69rem; color: var(--text-3); line-height: 1.2; }
-.cloud-field .input,
-.cloud-client .input {
+.cloud-field .input {
   width: 100%; min-width: 0; max-width: 100%;
   padding: .34rem .48rem; font-size: .82rem; line-height: 1.35;
   height: auto;
@@ -74,7 +73,7 @@
 .cloud-status.err { color: var(--danger); }
 .cloud-card .btn-sm { padding: .28rem .62rem; font-size: .78rem; }
 
-/* OAuth 云盘（Google Drive / OneDrive）：网页登录绑定 + Client ID 折叠设置 */
+/* OAuth 云盘（Google Drive / OneDrive）：只保留网页登录绑定（客户端已内置） */
 .cloud-oauth { display: flex; flex-direction: column; gap: .32rem; min-width: 0; }
 .cloud-oauth-row { display: flex; align-items: center; gap: .42rem; flex-wrap: wrap; min-width: 0; }
 .cloud-oauth-state {
@@ -82,19 +81,6 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .cloud-oauth-state.ok { color: var(--success); }
-.cloud-client { font-size: .72rem; color: var(--text-3); min-width: 0; }
-.cloud-client > summary { cursor: pointer; user-select: none; width: fit-content; line-height: 1.5; }
-.cloud-client > summary:hover { color: var(--accent); }
-.cloud-client-body { margin-top: .32rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
-.cloud-client-field { display: flex; align-items: center; gap: .4rem; }
-.cloud-client-field > span { flex: none; font-size: .7rem; color: var(--text-3); }
-.cloud-client-note { margin: 0; font-size: .69rem; line-height: 1.55; color: var(--text-3); }
-.cloud-client-note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-.cloud-client-note a:hover { text-decoration: underline; }
-.cloud-client-note code {
-  font-size: .68rem; word-break: break-all; color: var(--text-2);
-  background: var(--bg-soft, transparent); padding: 0 .18rem; border-radius: 3px;
-}
 
 /* 备份：全量导出 / 导入（仅两个按钮） */
 .backup-row {
@@ -157,5 +143,4 @@
   .backup-row { align-items: stretch; padding: .5rem .58rem; }
   .backup-actions { width: 100%; }
   .backup-actions .btn { flex: 1 1 0; }
-  .cloud-client-field { flex-direction: column; align-items: stretch; gap: .16rem; }
 }

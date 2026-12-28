@@ -628,7 +628,7 @@ const ytInfo = {
   check('接线：设置页有悬浮 tab 导航', /settings-tabs/.test(ohtml) && /settings-section/.test(ohtml));
   check('接线：设置页有翻译接口与关于两节', /data-sec="translate"/.test(ohtml) && /data-sec="about"/.test(ohtml));
   check('接线：设置页作者只保留 GitHub 账号，不含海鸥与邮箱',
-    /nailao946/.test(ohtml) && !/海鸥/.test(ohtml) && !/hyperola8@gmail\.com/.test(ohtml) && !/mailto:/.test(ohtml));
+    /nailao946/.test(ohtml) && !/海鸥/.test(ohtml) && !/mailto:/.test(ohtml) && !/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(ohtml));
   check('接线：反馈入口只到 GitHub Issues（提交 Bug / 提交建议）',
     /id="abIssue"/.test(ohtml) && /id="abSuggestion"/.test(ohtml) &&
     /github\.com\/nailao946\/inkread-english-vocabulary-reader\/issues\/new\?template=bug_report\.yml/.test(ohtml) &&

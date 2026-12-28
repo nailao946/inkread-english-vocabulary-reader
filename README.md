@@ -109,7 +109,7 @@ READ/
   **双击 index.html（file://）也能用**——分片用 `<script>` 标签加载，不依赖 fetch/HTTP
 - 📄 **阅读模式**：滚动 / 翻页（微信读书式竖向分页 + **A/D 等自定义快捷键、触屏左右滑动、鼠标滚轮 / 触控板滑动翻页**，不再显示左右箭头按钮）；点击底部页码可输入页码直达；**目录**从左侧滑出不遮挡正文（右侧标注页数、当前章节高亮），**书签**可添加/删除/点击跳转；切换字体/字号/行距保持当前页；长书翻页模式首屏增量渲染（打开不卡，后台分片排版完剩余章节）；**阅读进度按全书内容块计算**，后台分页/懒加载不会让百分比从 40% 跌回 5%
 - 🗂️ **书架体验**：分组内按阅读顺序自动排列（刚打开/读过的书自动排第一）；右下角小型悬浮词汇组件，点开显示当前词汇量、等级（CEFR）、距下一等级还差多少词与最近 7 天阅读记录；书架及切换「词库 → 阅读」时不会浮出目录/页码
-- ☁️ **云同步与备份（可选，全部免费直连）**：设置 → **云同步与备份**（分区最顶部）。支持 **Google Drive / OneDrive**（OAuth 网页登录绑定到客户端，登录一次后自动同步；**Google Drive 已内置「ink」客户端，点「网页登录并绑定」直接打开 Google 官方登录页，无需填写 Client ID / Secret**；OneDrive 暂需自备 Azure 应用 ID）、**坚果云 / 123云盘 / 天翼云盘 / InfiniCLOUD / Koofr / 自定义 WebDAV**；卡片标题前是状态徽标（未配置 / 已配置）、标题如「云同步 · 免费 WebDAV」可直接点击跳到对应服务商网页；存档目录默认折叠、自动本地保存。**全部存档与配置只保留「导出备份 / 导入备份」两个按钮**：导出的一个 JSON 文件包含全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置，直接导入即可完整复原。多端同步**设置、词库（含删除）、书籍正文与图片、阅读进度/分组/统计、删书、翻译接口与大模型配置**，冲突按时间戳合并、阅读日志按天合并、书架分组按 id 合并（删除带墓碑），翻译接口 Key 与大模型按字段/模型 id 合并（空白不覆盖已有，旧设备清空后自动补回），云端词库文件损坏时自动备份原文件并用本机词库修复（不覆盖本机、不卡死书本同步），缺失分组时书仍按未分组可见；密码 / token 只存本机，默认关闭，不经过任何第三方同步服务器（数据直达你自己的网盘）
+- ☁️ **云同步与备份（可选，全部免费直连）**：设置 → **云同步与备份**（分区最顶部）。支持 **Google Drive / OneDrive**（OAuth 网页登录绑定到客户端，登录一次后自动同步；**两款均已内置公开登录客户端，点「网页登录并绑定」直接打开 Google / Microsoft 官方登录页，无需填写 Client ID / Secret**）、**坚果云 / 123云盘 / 天翼云盘 / InfiniCLOUD / Koofr / 自定义 WebDAV**；卡片标题前是状态徽标（未配置 / 已配置）、标题如「云同步 · 免费 WebDAV」可直接点击跳到对应服务商网页；存档目录默认折叠、自动本地保存。**全部存档与配置只保留「导出备份 / 导入备份」两个按钮**：导出的一个 JSON 文件包含全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置，直接导入即可完整复原。多端同步**设置、词库（含删除）、书籍正文与图片、阅读进度/分组/统计、删书、翻译接口与大模型配置**，冲突按时间戳合并、阅读日志按天合并、书架分组按 id 合并（删除带墓碑），翻译接口 Key 与大模型按字段/模型 id 合并（空白不覆盖已有，旧设备清空后自动补回），云端词库文件损坏时自动备份原文件并用本机词库修复（不覆盖本机、不卡死书本同步），缺失分组时书仍按未分组可见；密码 / token 只存本机，默认关闭，不经过任何第三方同步服务器（数据直达你自己的网盘）
 - ⌨️ **自定义快捷键**：设置 → 快捷键，点击按键框后直接按下新按键即可自动录入（支持改键、冲突自动互换、一键恢复默认）；翻页默认 `←` / `→`，可改成 `A` / `D` 等；只在阅读界面生效，输入框内不误触
 - 🔠 **字体排版**：字号 / 行距 / 字体（衬线·无衬线·楷体）实时调整；**阅读进度条**（底部百分比，双模式记忆；按全书内容块计算，后台排版/懒加载时保持稳定）
 - 🔊 **全文朗读**：句级队列 + 当前段高亮；**点词自动发音**（可设置开关）
@@ -218,7 +218,7 @@ READ/
 | 服务商 | 接入方式 | 说明 |
 |---|---|---|
 | **Google Drive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在网盘的隐藏应用专属目录 `appDataFolder`（不占可见空间、不污染你的网盘）。已内置桌面客户端「ink」：切到 Google Drive 后直接点 **「网页登录并绑定」**，在 Google 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。如果 Google 提示授权被阻止，在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 的「OAuth 同意屏幕」把登录账号加为测试用户（或发布应用）；想用自己的客户端时，展开卡片里的「高级设置」填写自定义 Client ID / Secret 覆盖即可 |
-| **OneDrive** | OAuth 网页登录（PKCE，暂需自备 Client ID） | 存在 Microsoft Graph 应用专属目录 `special/approot`。微软客户端暂未内置：在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用 → 平台选 **单页应用（SPA）** → 添加卡片里显示的回调地址（`http://127.0.0.1:17890/oauth-callback.html`），把「应用程序(客户端) ID」粘到「Client ID 设置」后点「网页登录并绑定」 |
+| **OneDrive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在 Microsoft Graph 应用专属目录 `special/approot`。已内置 Microsoft 登录客户端：切到 OneDrive 后直接点 **「网页登录并绑定」**，在 Microsoft 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。想用自己的 Azure 应用时，在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用 → 平台选 **单页应用（SPA）** → 添加回调地址 `http://127.0.0.1:17890/oauth-callback.html`，把「应用程序(客户端) ID」填进卡片「高级设置」覆盖即可 |
 | **坚果云** | WebDAV | 地址已预填；密码填网页端「账户信息 → 安全选项 → 第三方应用管理」生成的**应用密码** |
 | **123云盘** | WebDAV | 先在 123云盘开通 WebDAV 服务，按卡片占位符填 `https://webdav-你的UID.pd1.123pan.cn/webdav` 与账号 / 应用密码 |
 | **天翼云盘** | WebDAV | 需先在云盘开通 WebDAV 服务，地址已带出 `https://dav.cloud.189.cn/`，填账号 / 应用密码 |
@@ -226,7 +226,7 @@ READ/
 | **Koofr** | WebDAV | 10GB 免费；地址已预填；在网页版 Preferences → Password 生成 App password |
 | **自定义 WebDAV** | WebDAV | 任何标准 WebDAV（NAS / Nextcloud / 自建），需支持 `GET / PUT / DELETE / MKCOL` |
 
-> Google Drive 内置的只是公开的 OAuth 客户端 ID（`ink`，桌面应用公共客户端，配合 PKCE，不内置任何 Secret）；Google 授权码换 token 直接发生在你的设备与 Google 之间，回调页 `oauth-callback.html` 把结果交给本机服务的 `/__oauth` 暂存（WPF / Web / Android / macOS 四端均已内置），客户端轮询取回后完成绑定。OneDrive 仍使用你自己的 Azure 应用 Client ID；OAuth token 只存在本机。绑定后可随时「断开绑定」。
+> Google Drive 与 OneDrive 内置的只是公开的 OAuth 客户端 ID（Google 为桌面客户端 `ink`，OneDrive 为公共客户端，均配合 PKCE，不内置任何 Secret）；授权码换 token 直接发生在你的设备与 Google / Microsoft 之间，回调页 `oauth-callback.html` 把结果交给本机服务的 `/__oauth` 暂存（WPF / Web / Android / macOS 四端均已内置），客户端轮询取回后完成绑定。OAuth token 只存在本机，绑定后可随时「断开绑定」；仍可在「高级设置」里用自己的 Client ID 覆盖。
 
 WebDAV 配置步骤：选服务商 → 填地址（大多已带出）→ 远程目录（默认 `InkLadder`）→ 账号 / 应用密码 → **测试连接**（写入并删除一个探针文件）→ **立即同步**（或保持「自动同步」）。首次同步把本机数据推到云端，另一台设备填同一套配置（或登录同一个 Google / OneDrive 账号）即可拉齐。取消「同步 API Key」后，云端设置里会剔除翻译接口与大模型 Key。
 
@@ -297,9 +297,9 @@ node tests/test-web.mjs         # 79/79：web 端完整性（资源可达与 MIM
 node tests/test-native-shell.mjs # 33/33：原生壳适配层（Android/macOS 桥约定、原生 TTS 垫片、保存回执、返回键逐级收起、静态接线）
 node tests/test-reader-ui.mjs   # 56/56：无头 Edge E2E（翻页箭头已取消、PC 顶部操作栏单行、本篇高频词三枚按钮统一尺寸、改键 A/D 翻页、鼠标滚轮/触控板滑动翻页、后台分页进度不倒退、EPUB 插图不翻译、完整单词义项/覆盖/AI 单词翻译/例句、GitHub 反馈按钮与 QQ 群、页码输入跳页、左侧滑出目录页数/高亮、书签、切字体保持当前页、重开书恢复上次页且可见页一致、滚动模式目录与书签、词汇悬浮组件）
 node tests/test-ai-ui.mjs       # 23/23：无头 Edge E2E（大模型导入与策略弹窗、AI 段落翻译、AI 找书、AI 生成书）
-node tests/test-cloud.mjs       # 130/130：云同步（三端模拟：设置/翻译接口 Key 与大模型字段级合并/云端词库损坏自动备份修复/词库墓碑/书本图片/进度/删书/冲突合并/分组合并与墓碑/失败重试/manifest 对齐 +
+node tests/test-cloud.mjs       # 132/132：云同步（三端模拟：设置/翻译接口 Key 与大模型字段级合并/云端词库损坏自动备份修复/词库墓碑/书本图片/进度/删书/冲突合并/分组合并与墓碑/失败重试/manifest 对齐 +
                                 #          本地代理 MKCOL/PUT/GET/DELETE/401 + Google Drive / OneDrive OAuth mock 全流程 + /__oauth 暂存）
-node tests/test-cloud-ui.mjs    # 34/34：无头 Edge UI 验收（设置页「云同步与备份」、8 个服务商、OAuth 面板/模拟绑定/断开、Google 内置客户端免填写、折叠存档、全量备份导出+覆盖导入、桌面/手机无溢出）
+node tests/test-cloud-ui.mjs    # 35/35：无头 Edge UI 验收（设置页「云同步与备份」、8 个服务商、OAuth 面板/模拟绑定/断开、Google & OneDrive 内置客户端免填写、折叠存档、全量备份导出+覆盖导入、桌面/手机无溢出）
 ```
 
 > 项目整体架构、模块职责、数据模型与接手须知见 [HANDOVER.md](./HANDOVER.md)（供后续开发者 / AI 快速接续）。

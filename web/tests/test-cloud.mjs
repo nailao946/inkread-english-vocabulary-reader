@@ -956,10 +956,19 @@ try {
     check('Google Drive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(gBuiltCall && gBuiltCall.get('grant_type') === 'authorization_code' && gBuiltCall.get('code') === 'code-g-built-in' && gBuiltCall.get('client_id') === BUILTIN_GID && !gBuiltCall.has('client_secret') && (gBuiltCall.get('code_verifier') || '').length > 20 && gBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && gBuiltTok.clientId === BUILTIN_GID && gBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, gBuiltCall ? gBuiltCall.toString().slice(0, 160) : 'no call');
     G.IR.cloud.disconnectOAuth('gdrive');
 
-    /* 9a2. 自定义 Client ID / Secret 可覆盖内置；OneDrive 未内置，未填仍拒绝并提示 CFG */
+    /* 9a2. OneDrive 内置客户端：不填 Client ID / Secret 也能直接走 Microsoft 官方登录（PKCE） */
+    const BUILTIN_OID = '9eebbb83-0d27-404d-9d30-3e4b670c1095';
     G.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: '' }, oauthClientSecrets: { gdrive: '', onedrive: '' } }, { noAuto: true, noUi: true });
-    let oe = await rejectOf(G.IR.cloud.startOAuth('onedrive'));
-    check('OneDrive 未填 Client ID：拒绝发起授权并提示 CFG', !!(oe && oe.code === 'CFG'), oe && (oe.code + ' ' + oe.message));
+    check('OneDrive 已内置公开客户端 ID，自定义配置留空时自动回退', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.onedrive === BUILTIN_OID && G.IR.cloud._clientIdOf('onedrive') === BUILTIN_OID && G.IR.cloud._clientSecretOf('onedrive') === '');
+    const oBuiltStart = await G.IR.cloud.startOAuth('onedrive');
+    const oBuiltAuth = new URL(oBuiltStart.url);
+    check('OneDrive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + PKCE S256 + AppFolder + 本地回调）', oBuiltStart.url.startsWith('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?') && oBuiltAuth.searchParams.get('client_id') === BUILTIN_OID && oBuiltAuth.searchParams.get('response_type') === 'code' && oBuiltAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (oBuiltAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oBuiltAuth.searchParams.get('scope') || '').includes('offline_access') && oBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (oBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && oBuiltAuth.searchParams.get('state') === oBuiltStart.state, oBuiltStart.url.slice(0, 180));
+    const oBuiltTok = await G.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-built-in', state: oBuiltStart.state } });
+    const oBuiltCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
+    check('OneDrive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(oBuiltCall && oBuiltCall.get('grant_type') === 'authorization_code' && oBuiltCall.get('code') === 'code-ms-built-in' && oBuiltCall.get('client_id') === BUILTIN_OID && !oBuiltCall.has('client_secret') && (oBuiltCall.get('code_verifier') || '').length > 20 && oBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && oBuiltTok.clientId === BUILTIN_OID && oBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, oBuiltCall ? oBuiltCall.toString().slice(0, 160) : 'no call');
+    G.IR.cloud.disconnectOAuth('onedrive');
+
+    /* 9a3. 自定义 Client ID / Secret 可覆盖内置（Google / OneDrive 仍可在高级设置覆盖） */
     G.IR.cloud.saveCfg({ provider: 'gdrive', oauthClientIds: { gdrive: 'gid-test.apps.googleusercontent.com', onedrive: '' }, oauthClientSecrets: { gdrive: 'gsec-test', onedrive: '' } }, { noAuto: true, noUi: true });
     const gStart = await G.IR.cloud.startOAuth('gdrive');
     const gAuth = new URL(gStart.url);

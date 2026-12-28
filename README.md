@@ -218,7 +218,7 @@ READ/
 | 服务商 | 接入方式 | 说明 |
 |---|---|---|
 | **Google Drive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在网盘的隐藏应用专属目录 `appDataFolder`（不占可见空间、不污染你的网盘）。已内置桌面客户端「ink」：切到 Google Drive 后直接点 **「网页登录并绑定」**，在 Google 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。如果 Google 提示授权被阻止，在 [Google Cloud Console](https://console.cloud.google.com/apis/credentials) 的「OAuth 同意屏幕」把登录账号加为测试用户（或发布应用）；想用自己的客户端时，展开卡片里的「高级设置」填写自定义 Client ID / Secret 覆盖即可 |
-| **OneDrive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在 Microsoft Graph 应用专属目录 `special/approot`。已内置 Microsoft 登录客户端：切到 OneDrive 后直接点 **「网页登录并绑定」**，在 Microsoft 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。想用自己的 Azure 应用时，在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用 → 平台选 **单页应用（SPA）** → 添加回调地址 `http://127.0.0.1:17890/oauth-callback.html`，把「应用程序(客户端) ID」填进卡片「高级设置」覆盖即可 |
+| **OneDrive** | OAuth 网页登录（PKCE，**已内置登录，无需填写**） | 存在 Microsoft Graph 应用专属目录 `special/approot`。已内置 Microsoft 登录客户端（**个人 Microsoft 帐户**）：切到 OneDrive 后直接点 **「网页登录并绑定」**，在 Microsoft 官方页面登录并同意授权即可自动绑定，**不需要填写 Client ID / Secret**。想用自己的 Azure 应用时，在 [Azure 应用注册](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) 新建应用（受支持的帐户类型需包含个人 Microsoft 帐户）→ 平台选 **单页应用（SPA）** → 添加回调地址 `http://localhost:17890/oauth-callback.html`（Azure 门户不允许在界面里填 `http://127.0.0.1` 的 HTTP 回调，所以 OneDrive 回调统一用 `localhost`）→ 把「应用程序(客户端) ID」填进卡片「高级设置」覆盖即可 |
 | **坚果云** | WebDAV | 地址已预填；密码填网页端「账户信息 → 安全选项 → 第三方应用管理」生成的**应用密码** |
 | **123云盘** | WebDAV | 先在 123云盘开通 WebDAV 服务，按卡片占位符填 `https://webdav-你的UID.pd1.123pan.cn/webdav` 与账号 / 应用密码 |
 | **天翼云盘** | WebDAV | 需先在云盘开通 WebDAV 服务，地址已带出 `https://dav.cloud.189.cn/`，填账号 / 应用密码 |

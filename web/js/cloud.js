@@ -58,14 +58,14 @@
     },
     onedrive: {
       id: 'onedrive', name: 'Microsoft OneDrive',
-      authUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-      tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+      authUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
       scope: 'Files.ReadWrite.AppFolder offline_access openid profile',
       extraAuth: { prompt: 'select_account' },
       consoleUrl: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
       site: 'https://onedrive.live.com/',
       title: 'OneDrive',
-      guide: '已内置 Microsoft 登录客户端，直接点「网页登录并绑定」即可，无需填写 Client ID / Secret。如需使用自己的 Azure 应用：在 Azure 门户「应用注册」新建应用 →「身份验证」→ 添加平台选「单页应用程序（SPA）」，重定向 URI 填下方回调地址 → 复制「应用程序(客户端) ID」填到下方。OneDrive 数据保存在应用专属文件夹（special/approot）里。'
+      guide: '已内置 Microsoft 登录客户端（个人 Microsoft 帐户），直接点「网页登录并绑定」即可，无需填写 Client ID / Secret。如需使用自己的 Azure 应用：在 Azure 门户「应用注册」新建应用 →「身份验证」→ 添加平台选「单页应用程序（SPA）」，重定向 URI 填下方回调地址 → 复制「应用程序(客户端) ID」填到下方。OneDrive 数据保存在应用专属文件夹（special/approot）里。'
     }
   };
 
@@ -250,10 +250,17 @@
       const built = (typeof window !== 'undefined' && window.IR_CLOUD_CLIENT_SECRETS) || {};
       return trimStr(built[providerId]);
     },
-    oauthRedirectUri() {
+    oauthRedirectUri(providerId) {
       if (typeof location === 'undefined' || !/^https?:$/i.test(location.protocol || '')) return '';
       const dir = location.pathname.replace(/[^/]*$/, '');
-      return location.origin + dir + 'oauth-callback.html';
+      let origin = location.origin;
+      /* Microsoft 门户不允许在 UI 里登记 http://127.0.0.1 的 loopback 回调（需改 Manifest），
+         但允许 http://localhost:<port>/...；本地服务绑定 127.0.0.1，localhost 会解析到本机。
+         OneDrive 统一用 localhost 回调，Google 桌面客户端继续用 127.0.0.1。 */
+      if (providerId === 'onedrive' && /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin)) {
+        origin = origin.replace(/^http:\/\/(?:127\.0\.0\.1|localhost)/i, 'http://localhost');
+      }
+      return origin + dir + 'oauth-callback.html';
     },
     /* 将云同步配置与 OAuth 凭据打包进「全量备份」（仅本机用户主动导出时） */
     exportData() {
@@ -553,7 +560,7 @@
       if (!o) throw this._err('CFG', '该服务商不支持网页登录');
       const clientId = this._clientIdOf(providerId);
       if (!clientId) throw this._err('CFG', o.name + ' 首次使用需要先在「Client ID 设置」里填写 OAuth Client ID');
-      const redirectUri = this.oauthRedirectUri();
+      const redirectUri = this.oauthRedirectUri(providerId);
       if (!redirectUri) throw this._err('CFG', '请通过本地服务（http://127.0.0.1）打开本软件后再进行网页登录');
       const pair = await this._pkcePair();
       const state = b64url(randBytes(18));
@@ -2107,7 +2114,7 @@
       const tokCid = trimStr(tokOAuth.clientId);
       const clientId = isOauth ? (savedCid || (builtInId && tokCid === builtInId ? '' : tokCid) || '') : '';
       const clientSecret = isOauth ? (trimStr((c.oauthClientSecrets || {})[p.id]) || trimStr(tokOAuth.clientSecret) || '') : '';
-      const redirect = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';
+      const redirect = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
       const isGoogle = p.id === 'gdrive';
       const builtInLabel = isGoogle ? 'Google 登录客户端「ink」' : 'Microsoft 登录客户端';
       const consoleLabel = isGoogle ? '打开 Google Cloud 控制台 ↗' : '打开 Azure 应用注册入口 ↗';
@@ -2251,7 +2258,7 @@
           if (box) box.open = true;
           const inp = get('[data-cloud-client]');
           if (inp) { try { inp.focus(); } catch (e) {} }
-          const redirect = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';
+          const redirect = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
           if (IR.toast) IR.toast('请先点开「Client ID 设置」填写 OAuth Client ID（回调地址 ' + redirect + '）', 'err');
           this.refreshUI();
           return;
@@ -2386,7 +2393,7 @@
           if (secretEl.value !== sec) secretEl.value = sec;
         }
         const redir = card.querySelector('[data-cloud-redirect]');
-        if (redir) redir.textContent = this.oauthRedirectUri() || 'http://127.0.0.1:17890/oauth-callback.html';
+        if (redir) redir.textContent = this.oauthRedirectUri(p.id) || 'http://127.0.0.1:17890/oauth-callback.html';
       }
       if (status) {
         let txt = this._lastStatusText || this._summaryText();

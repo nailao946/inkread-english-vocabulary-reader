@@ -239,7 +239,7 @@ function createOAuthServer() {
         ['https://www.googleapis.com/oauth2/v3/userinfo', '/g-userinfo'],
         ['https://www.googleapis.com/drive/v3/files', '/g-drive/files'],
         ['https://www.googleapis.com/upload/drive/v3/files', '/g-upload/files'],
-        ['https://login.microsoftonline.com/common/oauth2/v2.0/token', '/ms-token'],
+        ['https://login.microsoftonline.com/consumers/oauth2/v2.0/token', '/ms-token'],
         ['https://graph.microsoft.com/v1.0/', '/graph/v1.0/']
       ];
       for (const [from, to] of rules) {
@@ -962,10 +962,10 @@ try {
     check('OneDrive 已内置公开客户端 ID，自定义配置留空时自动回退', G.IR.cloud.BUILTIN_OAUTH_CLIENT_IDS.onedrive === BUILTIN_OID && G.IR.cloud._clientIdOf('onedrive') === BUILTIN_OID && G.IR.cloud._clientSecretOf('onedrive') === '');
     const oBuiltStart = await G.IR.cloud.startOAuth('onedrive');
     const oBuiltAuth = new URL(oBuiltStart.url);
-    check('OneDrive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + PKCE S256 + AppFolder + 本地回调）', oBuiltStart.url.startsWith('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?') && oBuiltAuth.searchParams.get('client_id') === BUILTIN_OID && oBuiltAuth.searchParams.get('response_type') === 'code' && oBuiltAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (oBuiltAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oBuiltAuth.searchParams.get('scope') || '').includes('offline_access') && oBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (oBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && oBuiltAuth.searchParams.get('state') === oBuiltStart.state, oBuiltStart.url.slice(0, 180));
+    check('OneDrive 未填 Client ID：直接生成官方授权 URL（内置 Client ID + 个人帐户 consumers + PKCE S256 + AppFolder + localhost 回调）', oBuiltStart.url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?') && oBuiltAuth.searchParams.get('client_id') === BUILTIN_OID && oBuiltAuth.searchParams.get('response_type') === 'code' && oBuiltAuth.searchParams.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html' && (oBuiltAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oBuiltAuth.searchParams.get('scope') || '').includes('offline_access') && oBuiltAuth.searchParams.get('code_challenge_method') === 'S256' && (oBuiltAuth.searchParams.get('code_challenge') || '').length > 20 && oBuiltAuth.searchParams.get('state') === oBuiltStart.state, oBuiltStart.url.slice(0, 180));
     const oBuiltTok = await G.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-built-in', state: oBuiltStart.state } });
     const oBuiltCall = oauth.tokens.codeCalls[oauth.tokens.codeCalls.length - 1];
-    check('OneDrive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(oBuiltCall && oBuiltCall.get('grant_type') === 'authorization_code' && oBuiltCall.get('code') === 'code-ms-built-in' && oBuiltCall.get('client_id') === BUILTIN_OID && !oBuiltCall.has('client_secret') && (oBuiltCall.get('code_verifier') || '').length > 20 && oBuiltCall.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html') && oBuiltTok.clientId === BUILTIN_OID && oBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, oBuiltCall ? oBuiltCall.toString().slice(0, 160) : 'no call');
+    check('OneDrive 内置客户端换 token：无需 client_secret，仍携带 PKCE code_verifier', !!(oBuiltCall && oBuiltCall.get('grant_type') === 'authorization_code' && oBuiltCall.get('code') === 'code-ms-built-in' && oBuiltCall.get('client_id') === BUILTIN_OID && !oBuiltCall.has('client_secret') && (oBuiltCall.get('code_verifier') || '').length > 20 && oBuiltCall.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html') && oBuiltTok.clientId === BUILTIN_OID && oBuiltTok.clientSecret === '' && G.IR.cloud._configured() === true, oBuiltCall ? oBuiltCall.toString().slice(0, 160) : 'no call');
     G.IR.cloud.disconnectOAuth('onedrive');
 
     /* 9a3. 自定义 Client ID / Secret 可覆盖内置（Google / OneDrive 仍可在高级设置覆盖） */
@@ -1034,7 +1034,7 @@ try {
     O.IR.cloud.saveCfg({ provider: 'onedrive', oauthClientIds: { gdrive: '', onedrive: 'mid-test-azure-app' } }, { noAuto: true, noUi: true });
     const oStart = await O.IR.cloud.startOAuth('onedrive');
     const oAuth = new URL(oStart.url);
-    check('OneDrive 授权 URL：Microsoft 登录 + PKCE S256 + Files.ReadWrite.AppFolder + offline_access', oStart.url.startsWith('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?') && oAuth.searchParams.get('client_id') === 'mid-test-azure-app' && oAuth.searchParams.get('redirect_uri') === 'http://127.0.0.1:17890/oauth-callback.html' && (oAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oAuth.searchParams.get('scope') || '').includes('offline_access') && oAuth.searchParams.get('code_challenge_method') === 'S256' && oAuth.searchParams.get('response_type') === 'code', oStart.url.slice(0, 180));
+    check('OneDrive 授权 URL：Microsoft 个人帐户登录 + PKCE S256 + Files.ReadWrite.AppFolder + offline_access + localhost 回调', oStart.url.startsWith('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?') && oAuth.searchParams.get('client_id') === 'mid-test-azure-app' && oAuth.searchParams.get('redirect_uri') === 'http://localhost:17890/oauth-callback.html' && (oAuth.searchParams.get('scope') || '').includes('Files.ReadWrite.AppFolder') && (oAuth.searchParams.get('scope') || '').includes('offline_access') && oAuth.searchParams.get('code_challenge_method') === 'S256' && oAuth.searchParams.get('response_type') === 'code', oStart.url.slice(0, 180));
     const oTok = await O.IR.cloud.bindOAuth('onedrive', { silentOpen: true, autoResult: { code: 'code-ms-ok', state: oStart.state } });
     check('OneDrive 绑定成功：token 落地、账号显示、provider=onedrive', oTok.accessToken === 'm-tok-1' && oTok.refreshToken === 'm-ref-1' && oTok.email === 'ms@example.com' && O.IR.cloud._loadCfg().provider === 'onedrive' && O.IR.cloud._configured() === true, JSON.stringify({ email: oTok.email }));
     const oTest = await O.IR.cloud.testConnection();

@@ -2,7 +2,7 @@
    用法：node web/tests/test-cloud-ui.mjs
    依赖：Python（serve.py）、Edge；临时 profile / 临时存档目录 / 临时假 WebDAV，不碰真实数据。 */
 import { spawn, spawnSync } from 'child_process';
-import { writeFileSync, rmSync, mkdtempSync, mkdirSync } from 'fs';
+import { writeFileSync, readFileSync, readdirSync, existsSync, rmSync, mkdtempSync, mkdirSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import http from 'http';
@@ -333,6 +333,11 @@ try {
     });
   })()`));
   check('全量备份导出：含书籍/图片/词库/设置/云同步配置', backupInfo.version === 3 && backupInfo.kind === 'full' && backupInfo.books === 1 && backupInfo.hasImage && backupInfo.vocab === 2 && backupInfo.theme === 'night' && backupInfo.cloudProvider === 'custom' && backupInfo.cloudPass === DAV_PASS, JSON.stringify(Object.assign({}, backupInfo, { cloudPass: backupInfo.cloudPass ? '***' : '' })));
+  const backupDir = path.join(SANDBOX, 'backups');
+  const backupFiles = existsSync(backupDir) ? readdirSync(backupDir).filter(f => /^inkladder-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)) : [];
+  let backupOnDisk = null;
+  try { if (backupFiles.length === 1) backupOnDisk = JSON.parse(readFileSync(path.join(backupDir, backupFiles[0]), 'utf8')); } catch (e) { backupOnDisk = null; }
+  check('全量备份写入存档目录 backups/（不落到系统 Downloads）', backupFiles.length === 1 && !!backupOnDisk && backupOnDisk.kind === 'full' && backupOnDisk.books.length === 1 && backupOnDisk.vocab.length === 2 && backupOnDisk.settings.theme === 'night', backupFiles.join(','));
 
   await evl(`(async () => {
     /* 模拟导入前的一堆改动：新增书、改主题、删词、改云配置 */

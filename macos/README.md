@@ -11,7 +11,7 @@
 | 磁盘存档 | `/__store/{ping,read,write,delete,list,open}`，默认 `~/Documents/InkLadder`（首次启动自动迁移旧 `~/Documents/InkRead`；可在「设置 → 云同步与备份 → 存档目录」改路径，「打开文件夹」→ Finder） |
 | 云同步 OAuth 回调 | `/__oauth`（POST 暂存 `{state,code,error}`，GET `?state=` 取回或返回 pending），供 Google Drive / OneDrive 网页登录后 `oauth-callback.html` 回传并自动绑定客户端 |
 | 系统朗读 / 点词发音 | `NativeBridge` 用 `AVSpeechSynthesizer` + `AVSpeechSynthesisVoice.speechVoices()`；文档开始注入 `window.__inkNativeVoices`，`web/js/native-shell.js` 把 `window.speechSynthesis` 垫到原生 TTS（含原生 pause/resume） |
-| 导出 JSON / Excel | `IR.shell.saveBytes → {op:'saveFile'}` → 写 `~/Downloads`（重名自动加 ` (1)`），回执 `window.__inkNativeSaveDone`，Toast 显示实际路径；`<a download>` / blob 兜底走 `WKDownloadDelegate` 也存 `~/Downloads` |
+| 导出 JSON / Excel | 全量备份 JSON 走 `IR.filestore.writeBackup` 优先写存档目录 `backups/`（与设置、书本、词库同目录，Toast 显示实际路径）；词表 Excel 等其余导出走 `IR.shell.saveBytes → {op:'saveFile'}` → 写 `~/Downloads`（重名自动加 ` (1)`），回执 `window.__inkNativeSaveDone`；纯 `file://` 或本地服务不可用时 `<a download>` / blob 兜底走 `WKDownloadDelegate` 存 `~/Downloads` |
 | 导入文件 | `WKUIDelegate.runOpenPanelWith` → `NSOpenPanel`（支持多选） |
 | JS 弹窗 | `alert` / `confirm` / `prompt` → `NSAlert`（sheet） |
 | 外链 / `window.open` | 非本机地址交 `NSWorkspace.shared.open`；`createWebViewWith` 返回 nil 不弹新窗口 |

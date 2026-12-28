@@ -412,19 +412,60 @@ IR.exportBackup = async () => {
     app: 'inkread', version: 3, kind: 'full', exportedAt: new Date().toISOString(),
     settings: snap(IR.settings.data), vocab: snap(vocab), vocabTombstones: snap(tombs), books: snap(books || []), cloud: cloud
   };
-  IR.downloadJson(data, 'inkladder-backup-' + IR.fmtDate(Date.now()) + '.json', { compact: true });
-  IR.toast(`全量备份已导出：${(books || []).length} 本书 · ${vocab.length} 个词 · 全部设置与配置`, 'ok');
+  const filename = 'inkladder-backup-' + IR.fmtDate(Date.now()) + '.json';
+  const saved = await IR._saveBackupJson(data, filename, { compact: true });
+  if (!saved || !saved.ok) {
+    IR.toast('全量备份保存失败：' + ((saved && saved.error) || '未知错误'), 'err');
+    return null;
+  }
+  if (saved.via === 'store') {
+    IR.toast(`全量备份已保存到：${saved.path}（${(books || []).length} 本书 · ${vocab.length} 个词）`, 'ok');
+  } else {
+    IR.toast(`全量备份已导出：${(books || []).length} 本书 · ${vocab.length} 个词 · 全部设置与配置`, 'ok');
+  }
   return data;
 };
 
+/* 备份 / 配置 JSON 落盘：优先写到软件存档目录下的 backups/（与设置、书本、词库同一目录），
+   只有纯 file:// 或无本地服务时才回退到浏览器下载 / 原生下载。 */
+IR._saveBackupJson = async (obj, filename, opts) => {
+  const text = opts && opts.compact ? JSON.stringify(obj) : JSON.stringify(obj, null, 1);
+  if (IR.filestore && typeof IR.filestore.writeBackup === 'function') {
+    let r = null;
+    try { r = await IR.filestore.writeBackup(filename, text); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (r && r.ok) return { ok: true, path: r.path || ('backups/' + filename), via: 'store' };
+    /* 存档目录能用但写入失败（无权限 / 路径异常）时直接报错，不静默改存到 Downloads */
+    if (r && !r.unavailable) return { ok: false, error: r.error || '写入存档目录失败' };
+  }
+  if (IR.shell && IR.shell.canSave) {
+    try {
+      const r = await IR.shell.saveText(filename, 'application/json', text);
+      if (r && r.ok) return { ok: true, path: r.path || filename, via: 'native' };
+      return { ok: false, error: (r && r.error) || '保存失败' };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = IR.el('a', { href: URL.createObjectURL(blob), download: filename });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return { ok: true, path: filename, via: 'download' };
+};
+
 /* ---------- 仅配置（设置 + 翻译接口 Key）：换端只需替换这个文件 ---------- */
-IR.exportConfig = () => {
+IR.exportConfig = async () => {
   const data = {
     app: 'inkread', version: 2, kind: 'config', exportedAt: new Date().toISOString(),
     settings: JSON.parse(JSON.stringify(IR.settings.data))
   };
-  IR.downloadJson(data, 'inkladder-config-' + IR.fmtDate(Date.now()) + '.json');
-  IR.toast('配置已导出（含 API Key 与所有设置）', 'ok');
+  const saved = await IR._saveBackupJson(data, 'inkladder-config-' + IR.fmtDate(Date.now()) + '.json');
+  if (!saved || !saved.ok) {
+    IR.toast('配置导出失败：' + ((saved && saved.error) || '未知错误'), 'err');
+    return null;
+  }
+  if (saved.via === 'store') IR.toast(`配置已保存到：${saved.path}`, 'ok');
+  else IR.toast('配置已导出（含 API Key 与所有设置）', 'ok');
+  return data;
 };
 
 IR.downloadJson = (obj, filename, opts) => {

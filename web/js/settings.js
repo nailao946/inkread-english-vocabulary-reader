@@ -386,7 +386,7 @@ IR.settingsPage = {
         <div class="backup-row">
           <div class="backup-desc">
             <b>全量备份</b>
-            <span>一个文件导出整个软件：全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置；导入即可完整复原。请妥善保管导出的文件。</span>
+            <span>一个文件导出整个软件：全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置；导入即可完整复原。备份会存到存档目录下的 <code>backups</code> 文件夹（与设置、书本、词库同一目录，不再落到系统下载）；请妥善保管备份文件。</span>
           </div>
           <div class="backup-actions">
             <button type="button" class="btn btn-primary" data-act="export">导出备份</button>

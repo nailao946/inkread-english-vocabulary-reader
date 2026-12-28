@@ -52,6 +52,21 @@ IR.filestore = {
       return false;
     } catch (e) { return false; }
   },
+  /* 写入并返回服务端实际落盘路径（导出备份等需要告知用户保存位置的场景） */
+  async writeTo(path, text) {
+    if (!await this.probe()) return { ok: false, unavailable: true, error: '存档目录不可用' };
+    try {
+      const r = await fetch(this._q('write', 'path=' + encodeURIComponent(path)), { method: 'POST', body: text });
+      let j = null;
+      try { j = await r.json(); } catch (e) { j = null; }
+      if (r.ok && j && j.ok) { this.lastSaved = Date.now(); return { ok: true, path: j.file || path }; }
+      return { ok: false, error: (j && j.error) || ('HTTP ' + r.status) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  },
+  /* 全量备份固定存到 <存档目录>/backups/，与设置、书本、词库放在同一缓存目录下 */
+  async writeBackup(filename, text) {
+    return this.writeTo('backups/' + filename, text);
+  },
   async writeJson(path, obj) { return this.write(path, JSON.stringify(obj, null, 1)); },
   /* 删除存档文件（删除书籍时同步删掉 books/<id>.json，避免重启又被 restore 读回） */
   async removeFile(path) {

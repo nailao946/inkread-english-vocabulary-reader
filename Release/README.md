@@ -8,7 +8,7 @@
 | 网页版 | `web版/` | `InkLadder-Web-v0.8.1.zip` | 解压后双击 `start-server.bat`（官方翻译走本地转发），或直接打开 `index.html` |
 | PC 版 | `pc版/` | `InkLadder-PC-v0.8.1-win-x64.exe` | Windows x64 单文件自包含（免装 .NET 8；Win11 自带 WebView2 Runtime） |
 | 安卓版 | `安卓版/` | `InkLadder-Android-v0.8.1-debug.apk` | Android 7.0+，debug 签名，传到手机允许未知来源安装 |
-| macOS 版 | `mac版本/` | `InkLadder-macOS-v0.8.0.zip`（v0.8.1 待 macOS / GitHub Actions 构建） | 解压得到 `InkLadder.app`，macOS 12+ 通用二进制，ad-hoc 签名首次需右键打开 |
+| macOS 版 | `mac版本/` | `InkLadder-macOS-v0.8.1.zip` | 解压得到 `InkLadder.app`，macOS 12+ 通用二进制，ad-hoc 签名首次需右键打开 |
 | 插件版 | `插件版/` | `InkLadder-Plugin-Chrome-Edge-v1.8.4.zip` · `InkLadder-Plugin-Firefox-v1.8.4.zip` | 浏览器扩展；Chrome/Edge 共用同一包，Firefox 用单独包 |
 
 ## 生成方式

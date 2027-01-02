@@ -61,6 +61,12 @@ window.IR = window.IR || {};
   navBtns.forEach(btn => btn.addEventListener('click', () => {
     navBtns.forEach(b => b.classList.toggle('active', b === btn));
     IR.$$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + btn.dataset.page));
+    /* 离开阅读页时收起划词工具条 / 点词弹窗 / 字体面板，避免浮层留在设置或词库页 */
+    if (btn.dataset.page !== 'reader') {
+      const sb = IR.$('#selBar'); if (sb) sb.hidden = true;
+      const wp = IR.$('#wordPopup'); if (wp && !wp.hidden) IR.reader._closePopup(wp);
+      const fp = IR.$('#fontPanel'); if (fp) fp.hidden = true;
+    }
     if (btn.dataset.page === 'vocab') IR.vocab.reload().then(() => {
       /* 重新挂载列表（保持筛选） */
       const st = IR.$('#vocabMount')._state;

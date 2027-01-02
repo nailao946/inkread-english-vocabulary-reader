@@ -132,6 +132,10 @@ IR.settingsPage = {
     const ghRepo = IR.GITHUB_REPO || 'https://github.com/nailao946/inkread-english-vocabulary-reader';
     const tip = text => `<span class="help-tip" tabindex="0" role="img" aria-label="${IR.esc(text)}" title="${IR.esc(text)}" data-tip="${IR.esc(text)}">?</span>`;
     const tts = s.tts || {};
+    const typo = s.reader || {};
+    const fontOptionsHtml = (IR.reader && IR.reader.fontOptionsHtml)
+      ? IR.reader.fontOptionsHtml(typo.fontFamily || 'serif')
+      : '';
     const ttsApi = tts.api || {};
     const ttsProviders = (IR.tts && IR.tts.PROVIDERS) || { local: { name: '本地系统语音' } };
     const ttsProv = ttsApi.provider || 'mimo';
@@ -155,6 +159,27 @@ IR.settingsPage = {
       <div class="panel settings-section" data-sec="theme">
         <h3>主题${tip('切换后所有界面（阅读器 / 词库 / 弹窗）立即生效。')}</h3>
         <div class="theme-cards" data-role="themes"></div>
+        <div class="typo-block" data-role="typo">
+          <h4 class="settings-subhead">阅读字体与排版</h4>
+          <div class="settings-row">
+            <label>字体</label>
+            <select class="input typo-font" data-ff>${fontOptionsHtml}</select>
+          </div>
+          <div class="fp-preview typo-preview" data-ff-preview aria-hidden="true">The quick brown fox jumps over the lazy dog.<span>Read slowly, and the sentence will open itself to you.</span></div>
+          <div class="settings-row">
+            <label>字号</label>
+            <div class="typo-ctrl">
+              <button type="button" class="btn btn-sm" data-fs="-1" aria-label="减小字号">A−</button>
+              <span class="fp-val" data-fs-val>${typo.fontSize || 18}</span>
+              <button type="button" class="btn btn-sm" data-fs="+1" aria-label="增大字号">A＋</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <label>行距</label>
+            <input type="range" class="typo-lh" min="1.4" max="2.8" step="0.1" value="${typo.lineHeight || 2.0}" data-lh>
+            <span class="fp-val" data-lh-val>${(+(typo.lineHeight || 2.0)).toFixed(1)}</span>
+          </div>
+        </div>
       </div>
       <div class="panel settings-section" data-sec="tts">
         <h3>发音${tip('本地语音调用系统语音包（保留 Windows 自带音色，如果已安装 Natural 自然音色会优先排序并标注「自然」，音色包体积大不内置）；外部 TTS API 按句合成，Key 只保存在本机。')}</h3>
@@ -510,6 +535,9 @@ IR.settingsPage = {
       }
     };
     renderThemes();
+
+    /* ---------- 阅读字体与排版（与阅读页 Aa 面板双向同步） ---------- */
+    if (IR.reader && IR.reader.bindTypographyControls) IR.reader.bindTypographyControls(mountEl);
 
     /* ---------- 三色自定义 ---------- */
     IR.$$('[data-color]', mountEl).forEach(inp => inp.addEventListener('input', () => {

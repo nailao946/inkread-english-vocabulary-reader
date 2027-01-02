@@ -209,10 +209,8 @@ h3 { font-size: 1rem; font-weight: 500; margin-bottom: .6rem; }
 .brand { display: flex; align-items: center; gap: .55rem; }
 .logo {
   width: 30px; height: 30px; border-radius: calc(var(--radius) - 4px);
-  background: var(--accent); color: var(--accent-ink);
-  display: flex; align-items: center; justify-content: center;
-  font-family: KaiTi, STKaiti, serif; font-size: 17px; font-weight: 500;
-  flex: none;
+  display: block; flex: none; object-fit: cover;
+  box-shadow: 0 0 0 1px var(--border-soft);
 }
 .brand-name { font-size: 1rem; font-weight: 500; white-space: nowrap; }
 .brand-name span { font-weight: 400; color: var(--text-3); font-size: .82rem; }
@@ -223,7 +221,7 @@ h3 { font-size: 1rem; font-weight: 500; margin-bottom: .6rem; }
   font-size: .92rem; transition: all .15s;
 }
 .nav-btn:hover { background: var(--bg-hover); color: var(--text); }
-.nav-btn.active { background: var(--bg-hover); color: var(--accent); font-weight: 500; }
+.nav-btn.active { background: var(--bg-hover); color: var(--accent); font-weight: 600; }
 .top-right { margin-left: auto; }
 .theme-select { width: 150px; }
 
@@ -258,7 +256,7 @@ input[type="range"] { accent-color: var(--accent); }
   border-radius: 999px; padding: .18rem .7rem; font-size: .78rem;
   border: 1px solid var(--border); color: var(--text-2); background: transparent;
 }
-.chip.active { background: var(--bg-hover); color: var(--accent); border-color: var(--accent); cursor: default; }
+.chip.active { background: var(--bg-hover); color: var(--accent); border-color: var(--accent); font-weight: 600; cursor: default; }
 .chip-btn { cursor: pointer; }
 
 /* ---------- 卡片 / 面板 ---------- */
@@ -287,7 +285,7 @@ input[type="range"] { accent-color: var(--accent); }
 .settings-tabs button:hover { background: var(--bg-hover); color: var(--text); }
 .settings-tabs button.active {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-2); border-left-color: var(--accent-2); font-weight: 600;
+  color: var(--accent); border-left-color: var(--accent); font-weight: 600;
 }
 .settings-body { flex: 1; min-width: 0; }
 .settings-body .settings-section { scroll-margin-top: 72px; }  /* 平滑滚动落点：别被顶栏盖住 */
@@ -305,7 +303,7 @@ input[type="range"] { accent-color: var(--accent); }
   }
   .settings-tabs::-webkit-scrollbar { display: none; }
   .settings-tabs button { flex: 0 0 auto; border-left: none; border-bottom: 2px solid transparent; }
-  .settings-tabs button.active { border-left-color: transparent; border-bottom-color: var(--accent-2); }
+  .settings-tabs button.active { border-left-color: transparent; border-bottom-color: var(--accent); }
   .settings-body { width: 100%; min-width: 0; }
   .settings-body .settings-section { scroll-margin-top: 116px; }
 }
@@ -360,6 +358,12 @@ input[type="range"] { accent-color: var(--accent); }
 .theme-card-desc { font-size: .75rem; color: var(--text-3); margin-top: .4rem; }
 .theme-stripe { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid rgba(128,128,128,.25); }
 .theme-stripe i { flex: 1; }
+.settings-subhead { margin: 1.15rem 0 .35rem; font-size: .88rem; font-weight: 600; color: var(--text); }
+.settings-row .typo-font { flex: 1 1 260px; min-width: 0; max-width: 100%; }
+.typo-ctrl { display: inline-flex; align-items: center; gap: .45rem; }
+.typo-ctrl .btn { min-width: 36px; padding: 0 .5rem; height: 30px; justify-content: center; }
+.settings-row .typo-lh { flex: 1 1 140px; min-width: 0; max-width: 260px; accent-color: var(--accent); }
+.typo-preview { margin-top: .2rem; }
 
 /* ---------- 书架 ---------- */
 .shelf-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .9rem; gap: .8rem; flex-wrap: wrap; }
@@ -474,17 +478,20 @@ input[type="range"] { accent-color: var(--accent); }
 .article .ph .w-learning,
 .article .ph .w-known { text-decoration: none; }
 
-/* ---------- 段落翻译（每段末尾的「译」） ---------- */
+/* ---------- 段落动作（每段末尾的翻译 / AI / 朗读） ---------- */
 .para-tr {
-  margin-left: .35em; padding: 0 .36em; vertical-align: .06em;
+  margin-left: .35em; padding: 0; vertical-align: .06em;
+  display: inline-flex; align-items: center; justify-content: center;
   font-size: .72rem; line-height: 1.5; font-family: "Segoe UI", sans-serif;
   color: var(--text-3); background: transparent;
   border: 1px solid var(--border-soft); border-radius: 4px; cursor: pointer;
-  min-width: 1.95em; text-align: center; box-sizing: border-box;
+  width: 1.95em; height: 1.68em; text-align: center; box-sizing: border-box;
   opacity: .5; transition: opacity .15s, color .15s, border-color .15s;
 }
 .article p:hover .para-tr { opacity: 1; }        /* 鼠标进段落才显眼，平时不打扰阅读 */
-.para-tr:hover, .para-tr.on { color: var(--accent-2); border-color: var(--accent-2); opacity: 1; }
+.para-tr:hover, .para-tr.on { color: var(--accent); border-color: var(--accent); opacity: 1; }
+.ui-ico { width: 1.08em; height: 1.08em; display: block; flex: none; }
+.para-tr .ui-ico { width: 1.16em; height: 1.16em; }
 .para-trans {
   display: block; margin: .5rem 0 .2rem; padding: .5rem .7rem;
   font-size: .88rem; line-height: 1.75; color: var(--text-2);
@@ -533,7 +540,7 @@ input[type="range"] { accent-color: var(--accent); }
 .wp-ex-item:first-of-type { border-top: 0; }
 .wp-ex-en { font-size: .82rem; color: var(--text); line-height: 1.5; }
 .wp-ex-zh { font-size: .76rem; color: var(--text-2); line-height: 1.45; margin-top: .1rem; }
-.wp-actions .btn.on { border-color: var(--accent-2); color: var(--accent-2); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.wp-actions .btn.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .wp-trans-has { color: var(--text-2); }
 .wp-trans-sense {
   display: inline-flex; align-items: center; gap: .25rem; margin: .1rem 0;
@@ -671,7 +678,17 @@ input[type="range"] { accent-color: var(--accent); }
   background: var(--bg-raised); border: 1px solid var(--border);
   border-radius: 999px; box-shadow: 0 6px 20px rgba(0, 0, 0, .32);
 }
-.sel-bar .btn { border-radius: 999px; white-space: nowrap; padding: .28rem .62rem; font-size: .78rem; }
+.sel-bar .btn {
+  border-radius: 999px; white-space: nowrap; padding: 0;
+  width: 32px; height: 28px; border-color: transparent; background: transparent;
+  color: var(--text); display: inline-flex; align-items: center; justify-content: center;
+  font-size: .74rem; font-weight: 600; line-height: 1;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.sel-bar .btn:hover, .sel-bar .btn:focus-visible { color: var(--accent); background: var(--bg-hover); border-color: var(--accent); outline: none; }
+.sel-bar .btn:active { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.sel-ai { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; font-size: .8rem; font-weight: 700; letter-spacing: .01em; line-height: 1; }
+.sel-bar .ui-ico { width: 16px; height: 16px; }
 .batch-bar {
   display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
   background: var(--bg-hover); border: 1px solid var(--accent); border-radius: var(--radius);
@@ -1350,7 +1367,7 @@ body.reader-toc-open .toc-fab { opacity: 0; pointer-events: none; transform: tra
   border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 .find-tab:hover { color: var(--text); }
-.find-tab.active { color: var(--accent-2); border-bottom-color: var(--accent-2); }
+.find-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .ai-warn { color: var(--accent-2); }
 .ai-rec-list { display: flex; flex-direction: column; gap: .65rem; margin-top: .7rem; }
 .ai-rec-card {
@@ -1642,7 +1659,7 @@ body.reader-paged .article.paged {
   30%, 70% { background: color-mix(in srgb, var(--accent) 42%, transparent); }
 }
 .para-read { min-width: 1.95em; }
-.para-read.on { color: var(--accent-2); border-color: var(--accent-2); opacity: 1; }
+.para-read.on { color: var(--accent); border-color: var(--accent); opacity: 1; }
 .wp-ai-result { max-height: 52vh; overflow-y: auto; }
 .word-popup.wp-wide .wp-ai-result { max-height: min(62vh, 560px); }
 .wp-ai-body { white-space: pre-wrap; line-height: 1.72; font-size: .86rem; color: var(--text); }
@@ -1774,8 +1791,9 @@ body.reader-paged .article.paged {
 @media (max-width: 760px) {
   .help-tip::after { left: auto; right: -4px; transform: none; }
   .api-manager-hint { display: none; }
-  .sel-bar { gap: 3px; padding: 3px; }
-  .sel-bar .btn { padding: .3rem .58rem; font-size: .78rem; }
+  .sel-bar { gap: 2px; padding: 3px; }
+  .sel-bar .btn { width: 36px; height: 32px; padding: 0; font-size: .78rem; }
+  .sel-bar .ui-ico { width: 18px; height: 18px; }
   .batch-bar {
     left: 8px; right: 8px; bottom: calc(6.2rem + env(safe-area-inset-bottom));
     transform: none; width: auto; max-width: none; overflow-x: auto;

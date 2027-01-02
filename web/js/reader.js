@@ -15,6 +15,12 @@ Chapter 3 · The Gathering Clouds
 
 By noon the clouds gathered like an unruly crowd. She read the sky the way her father had taught her, watching the deliberate shift of light across the ridge. Somewhere far behind her, the world went on with its meetings and its noise, utterly unaware that a woman on a mountainside was learning, again, what her own resilience was worth.`;
 
+/* 阅读器动作图标：内联 SVG（线性、currentColor），段落末尾按钮共用同一套视觉 */
+const READER_ICONS = {
+  translate: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9M8.5 3v2M5.8 5c.5 4.2 3 7.6 7.2 9.5M11.5 5c-.8 4.1-3.4 7.4-7.5 9.6"/><path d="M14 20l3.3-8.5L20.6 20M15.2 17.4h4.2"/></svg>',
+  speaker: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.2L11 6.2v11.6l-3.8-3.3H4z"/><path d="M14.5 9a4 4 0 010 6M17 6.5a7.5 7.5 0 010 11"/></svg>'
+};
+
 IR.reader = {
   currentBook: null,
   blocks: [],
@@ -34,6 +40,28 @@ IR.reader = {
     serif: "Georgia,'Times New Roman',serif",
     sans: "'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif",
     kai: "KaiTi,STKaiti,serif"
+  },
+  /* 设置 → 主题 与阅读页 Aa 面板共用的字体分组 */
+  FONT_GROUPS: [
+    { label: '内置英文阅读字体', items: [
+      ['literata', 'Literata · 屏幕长读'],
+      ['lora', 'Lora · 温暖书卷'],
+      ['sourceserif', 'Source Serif · 清晰现代'],
+      ['newsreader', 'Newsreader · 报刊长文'],
+      ['ebgaramond', 'EB Garamond · 古典优雅'],
+      ['atkinson', 'Atkinson Hyperlegible · 易读无衬线']
+    ] },
+    { label: '系统字体', items: [
+      ['serif', '衬线（Georgia）'],
+      ['sans', '无衬线（系统）'],
+      ['kai', '楷体']
+    ] }
+  ],
+  fontOptionsHtml(selected) {
+    const cur = this.READING_FONTS[selected] ? selected : 'serif';
+    return this.FONT_GROUPS.map(g => `<optgroup label="${g.label}">` +
+      g.items.map(([v, label]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${label}</option>`).join('') +
+      '</optgroup>').join('');
   },
 
   /* ---------- 书架状态 / 分组 / 阅读统计工具 ---------- */
@@ -1359,11 +1387,11 @@ IR.reader = {
         const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
         const sents = this._splitSentences(b.text);
         let html = sents.map((s, si) => sentHtml(this._tokensHtml(s), si)).join('');
-        /* 段落末尾挂「译」（翻译平台）、「AI」（大模型翻译本段）与「读」（只读本段） */
+        /* 段落末尾挂翻译图标、AI（大模型翻译本段）与朗读图标（只读本段） */
         if (isP && b.text) {
-          html += `<button class="para-tr" type="button" data-tb="${i}" title="用翻译平台翻译本段">译</button>` +
-                  `<button class="para-tr para-ai" type="button" data-tb="${i}" data-mode="ai" title="用我的大模型翻译本段（AI 翻译）">AI</button>` +
-                  `<button class="para-tr para-read" type="button" data-tb="${i}" data-read="${i}" title="只朗读本段">读</button>`;
+          html += `<button class="para-tr" type="button" data-tb="${i}" title="用翻译平台翻译本段" aria-label="翻译本段">${READER_ICONS.translate}</button>` +
+                  `<button class="para-tr para-ai" type="button" data-tb="${i}" data-mode="ai" title="用我的大模型翻译本段（AI 翻译）" aria-label="AI 翻译本段">AI</button>` +
+                  `<button class="para-tr para-read" type="button" data-tb="${i}" data-read="${i}" title="只朗读本段" aria-label="朗读本段">${READER_ICONS.speaker}</button>`;
         }
         el.innerHTML = html;
         frag.appendChild(el);
@@ -1376,11 +1404,11 @@ IR.reader = {
         this._renderTokens(sp, s);
         el.appendChild(sp);
       });
-      /* 段落末尾挂「译」、「AI」与「读」 */
+      /* 段落末尾挂翻译图标、AI 与朗读图标 */
       if (isP && b.text) {
-        el.appendChild(IR.el('button', { class: 'para-tr', type: 'button', 'data-tb': i, title: '用翻译平台翻译本段' }, '译'));
-        el.appendChild(IR.el('button', { class: 'para-tr para-ai', type: 'button', 'data-tb': i, 'data-mode': 'ai', title: '用我的大模型翻译本段（AI 翻译）' }, 'AI'));
-        el.appendChild(IR.el('button', { class: 'para-tr para-read', type: 'button', 'data-tb': i, 'data-read': i, title: '只朗读本段' }, '读'));
+        el.appendChild(IR.el('button', { class: 'para-tr', type: 'button', 'data-tb': i, title: '用翻译平台翻译本段', 'aria-label': '翻译本段' }, READER_ICONS.translate));
+        el.appendChild(IR.el('button', { class: 'para-tr para-ai', type: 'button', 'data-tb': i, 'data-mode': 'ai', title: '用我的大模型翻译本段（AI 翻译）', 'aria-label': 'AI 翻译本段' }, 'AI'));
+        el.appendChild(IR.el('button', { class: 'para-tr para-read', type: 'button', 'data-tb': i, 'data-read': i, title: '只朗读本段', 'aria-label': '朗读本段' }, READER_ICONS.speaker));
       }
       frag.appendChild(el);
     }
@@ -3366,7 +3394,7 @@ IR.reader = {
   },
   /* 字号 / 行距 / 字体变化后保持阅读位置：翻页模式停在当前页首段所在页，滚动模式停在同一段 */
   _afterTypographyChange(scrollAnchorBi) {
-    if (!this.currentBook) return;
+    if (!this.currentBook || !this._isReaderVisible()) return;
     if (this.mode === 'page') { this._repaginate(); return; }
     if (!this.articleEl) return;
     const bi = (typeof scrollAnchorBi === 'number' && scrollAnchorBi >= 0) ? scrollAnchorBi : this._topBi();
@@ -3374,42 +3402,54 @@ IR.reader = {
     const el = this.articleEl.querySelector(`[data-bi="${bi}"]`);
     if (el) requestAnimationFrame(() => window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 6)));
   },
+  /* 把当前字体 / 字号 / 行距同步到页面上所有排版控件（阅读页 Aa 面板 + 设置 → 主题） */
+  syncTypographyUI(root) {
+    const scope = root || document;
+    const r = IR.settings.data.reader || { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif' };
+    const fam = this.READING_FONTS[r.fontFamily] ? r.fontFamily : 'serif';
+    IR.$$('[data-ff]', scope).forEach(ff => { ff.value = fam; });
+    IR.$$('[data-fs-val]', scope).forEach(el => { el.textContent = r.fontSize; });
+    IR.$$('[data-lh]', scope).forEach(lh => { lh.value = r.lineHeight; });
+    IR.$$('[data-lh-val]', scope).forEach(el => { el.textContent = (+r.lineHeight).toFixed(1); });
+  },
+  /* 给任意一组排版控件挂事件（root 内找 data-ff / data-fs / data-lh），改完双向同步 */
+  bindTypographyControls(root) {
+    const scope = root || document;
+    if (!scope) return;
+    const r = IR.settings.data.reader || (IR.settings.data.reader = { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif' });
+    const anchorForChange = () => (this._isReaderVisible() && this.mode === 'scroll') ? this._topBi() : -1;
+    const commit = anchor => {
+      IR.settings.save();
+      this._applyFont();
+      this.syncTypographyUI();
+      this._afterTypographyChange(anchor);
+    };
+    IR.$$('[data-fs]', scope).forEach(b => b.addEventListener('click', () => {
+      const anchor = anchorForChange();
+      r.fontSize = Math.max(12, Math.min(30, (+r.fontSize || 18) + (+b.dataset.fs)));
+      commit(anchor);
+    }));
+    IR.$$('[data-lh]', scope).forEach(lh => lh.addEventListener('input', () => {
+      const anchor = anchorForChange();
+      r.lineHeight = +lh.value;
+      commit(anchor);
+    }));
+    IR.$$('[data-ff]', scope).forEach(ff => ff.addEventListener('change', () => {
+      const anchor = anchorForChange();
+      if (!this.READING_FONTS[ff.value]) ff.value = 'serif';
+      r.fontFamily = ff.value;
+      commit(anchor);
+    }));
+    this.syncTypographyUI(scope);
+  },
   bindFont() {
     const panel = IR.$('#fontPanel');
-    const r = IR.settings.data.reader || { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif' };
     IR.$('#btnFont').addEventListener('click', e => { e.stopPropagation(); panel.hidden = !panel.hidden; });
     document.addEventListener('click', e => {
       if (!panel.hidden && !e.target.closest('#fontPanel') && !e.target.closest('#btnFont')) panel.hidden = true;
     });
-    IR.$('[data-fs-val]', panel).textContent = r.fontSize;
-    IR.$$('[data-fs]', panel).forEach(b => b.addEventListener('click', () => {
-      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
-      r.fontSize = Math.max(12, Math.min(30, r.fontSize + (+b.dataset.fs)));
-      IR.$('[data-fs-val]', panel).textContent = r.fontSize;
-      IR.settings.save();
-      this._applyFont();
-      this._afterTypographyChange(anchor);
-    }));
-    const lh = IR.$('[data-lh]', panel);
-    lh.value = r.lineHeight;
-    IR.$('[data-lh-val]', panel).textContent = (+r.lineHeight).toFixed(1);
-    lh.addEventListener('input', () => {
-      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
-      r.lineHeight = +lh.value;
-      IR.$('[data-lh-val]', panel).textContent = (+lh.value).toFixed(1);
-      IR.settings.save();
-      this._applyFont();
-      this._afterTypographyChange(anchor);
-    });
-    const ff = IR.$('[data-ff]', panel);
-    ff.value = this.READING_FONTS[r.fontFamily] ? r.fontFamily : 'serif';
-    ff.addEventListener('change', () => {
-      const anchor = this.mode === 'scroll' ? this._topBi() : -1;
-      r.fontFamily = ff.value;
-      IR.settings.save();
-      this._applyFont();
-      this._afterTypographyChange(anchor);
-    });
+    this.bindTypographyControls(panel);
+    this.syncTypographyUI();
   },
 
   /* ---------- 阅读进度 ---------- */

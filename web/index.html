@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>墨阶 InkLadder · 沉浸式英语阅读</title>
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="theme-color" content="#2C2C2A">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/cloud.css">
@@ -29,7 +31,7 @@ window.addEventListener('unhandledrejection', e => {
 
 <header class="topbar">
   <div class="brand">
-    <div class="logo">阶</div>
+    <img class="logo" src="icons/icon-192.png" width="30" height="30" alt="">
     <div class="brand-name">墨阶 <span>InkLadder</span></div>
   </div>
   <nav class="nav" id="mainNav">
@@ -169,11 +171,11 @@ window.addEventListener('unhandledrejection', e => {
   <div class="fp-preview" data-ff-preview aria-hidden="true">The quick brown fox jumps over the lazy dog.<span>Read slowly, and the sentence will open itself to you.</span></div>
 </div>
 
-<!-- 划词工具条：翻译 / 问 AI / 划线 -->
+<!-- 划词工具条：翻译 / 问 AI / 划线（统一图标按钮） -->
 <div id="selBar" class="sel-bar" hidden role="toolbar" aria-label="划词操作">
-  <button id="selTransBtn" class="btn btn-primary btn-sm" data-sel="trans">翻译</button>
-  <button id="selAiBtn" class="btn btn-sm" data-sel="ai" title="用长难句修剪法分析句式">问 AI</button>
-  <button id="selMarkBtn" class="btn btn-sm" data-sel="mark" title="给所选句子划线">划线</button>
+  <button id="selTransBtn" class="btn btn-sm sel-act" data-sel="trans" type="button" title="翻译所选句子" aria-label="翻译"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9M8.5 3v2M5.8 5c.5 4.2 3 7.6 7.2 9.5M11.5 5c-.8 4.1-3.4 7.4-7.5 9.6"/><path d="M14 20l3.3-8.5L20.6 20M15.2 17.4h4.2"/></svg></button>
+  <button id="selAiBtn" class="btn btn-sm sel-act" data-sel="ai" type="button" title="用长难句修剪法分析句式" aria-label="问 AI"><span class="sel-ai" aria-hidden="true">AI</span></button>
+  <button id="selMarkBtn" class="btn btn-sm sel-act" data-sel="mark" type="button" title="给所选句子划线" aria-label="划线"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 15.5L11.2 5h.7l5 10.5M8.1 12h7.1M4.5 19h15"/></svg></button>
 </div>
 
 <!-- 点词悬浮窗 -->

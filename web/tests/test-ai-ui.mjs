@@ -135,7 +135,7 @@ try {
   await sleep(600);
 
   check('页面启动无 JS 异常', exceptions.length === 0, exceptions.join(' ; '));
-  check('新品牌显示在顶栏', await evl("document.querySelector('.brand-name').textContent.includes('墨阶 InkLadder') && document.querySelector('.logo').textContent === '阶'") === true);
+  check('新品牌显示在顶栏', await evl("document.querySelector('.brand-name').textContent.includes('墨阶 InkLadder') && document.querySelector('.logo').tagName === 'IMG' && document.querySelector('.logo').getAttribute('src') === 'icons/icon-192.png'") === true);
   check('「AI 生成书」位于「导入电子书」左侧', await evl("document.querySelector('#btnAiBook').nextElementSibling.id === 'btnImportBook' && document.querySelector('#btnAiBook').previousElementSibling.id === 'btnFindBook'") === true);
 
   /* ---------- 1. 设置 → 大模型 → 导入（获取模型列表 / 保存） ---------- */
@@ -207,13 +207,13 @@ try {
   const btnInfo = await evl(`(() => {
     const p = document.querySelector('.article p');
     const btns = [...p.querySelectorAll('.para-tr')];
-    const a = btns.find(b => b.dataset.mode === 'ai'), t = btns.find(b => b.dataset.mode !== 'ai');
+    const a = btns.find(b => b.dataset.mode === 'ai'), t = btns.find(b => !b.dataset.mode && !b.classList.contains('para-read'));
     if (!a || !t) return JSON.stringify({ ok: false });
     const ra = a.getBoundingClientRect(), rt = t.getBoundingClientRect();
-    return JSON.stringify({ ok: true, aw: Math.round(ra.width*10)/10, tw: Math.round(rt.width*10)/10, ah: Math.round(ra.height*10)/10, th: Math.round(rt.height*10)/10, textA: a.textContent, textT: t.textContent });
+    return JSON.stringify({ ok: true, aw: Math.round(ra.width*10)/10, tw: Math.round(rt.width*10)/10, ah: Math.round(ra.height*10)/10, th: Math.round(rt.height*10)/10, textA: a.textContent.trim(), labelT: t.getAttribute('aria-label'), svgT: !!t.querySelector('svg.ui-ico') });
   })()`);
   let bi = {}; try { bi = JSON.parse(btnInfo); } catch (e) {}
-  check('每段同时有「译」和「AI」按钮且尺寸一致', bi.ok && bi.textA === 'AI' && bi.textT === '译' && Math.abs(bi.aw - bi.tw) <= 1 && Math.abs(bi.ah - bi.th) <= 1, btnInfo);
+  check('每段同时有翻译图标和「AI」按钮且尺寸一致', bi.ok && bi.textA === 'AI' && bi.labelT === '翻译本段' && bi.svgT && Math.abs(bi.aw - bi.tw) <= 1 && Math.abs(bi.ah - bi.th) <= 1, btnInfo);
   await evl("document.querySelector('.article p .para-tr.para-ai').click()");
   await waitFor("document.querySelector('.para-trans[data-mode=\"ai\"] .pt-src')", 10000, 'ai translation');
   check('点「AI」调用导入的大模型翻译并显示引擎与译文', await evl("document.querySelector('.para-trans .pt-src').textContent.includes('AI · E2E 测试模型') && document.querySelector('.para-trans').textContent.includes('这是 AI 译文')") === true,

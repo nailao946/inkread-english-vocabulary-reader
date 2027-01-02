@@ -115,9 +115,21 @@ try {
   check('翻页模式锁住整页纵向滚动（正文外滚轮不滚动页面）', paged.pagedCls === true && paged.bodyOverflow === 'hidden' && paged.prevented === true, JSON.stringify(paged));
   const paraBtns = JSON.parse(await evl(`(() => {
     const p = document.querySelector('.article p');
-    return JSON.stringify({ btns: [...p.querySelectorAll('.para-tr')].map(b => b.textContent.trim()), sents: p.querySelectorAll('.sent').length });
+    const btns = [...p.querySelectorAll('.para-tr')];
+    const [tr, ai, rd] = btns;
+    const sizeOf = b => { const r = b.getBoundingClientRect(); return Math.round(r.width * 10) / 10 + 'x' + Math.round(r.height * 10) / 10; };
+    return JSON.stringify({
+      count: btns.length,
+      trSvg: !!(tr && tr.querySelector('svg.ui-ico')), trLabel: tr ? tr.getAttribute('aria-label') : '',
+      aiText: ai ? ai.textContent.trim() : '', aiLabel: ai ? ai.getAttribute('aria-label') : '',
+      readSvg: !!(rd && rd.querySelector('svg.ui-ico')), readLabel: rd ? rd.getAttribute('aria-label') : '',
+      sizes: btns.map(sizeOf),
+      sents: p.querySelectorAll('.sent').length
+    });
   })()`));
-  check('段落末尾有 译 / AI / 读 三个同尺寸按钮，且正文按句包成 .sent', paraBtns.btns.join(',') === '译,AI,读' && paraBtns.sents >= 1, JSON.stringify(paraBtns));
+  check('段落末尾为翻译图标 / AI / 朗读图标三个同尺寸按钮，且正文按句包成 .sent',
+    paraBtns.count === 3 && paraBtns.trSvg && paraBtns.trLabel === '翻译本段' && paraBtns.aiText === 'AI' && paraBtns.readSvg && paraBtns.readLabel === '朗读本段' &&
+    paraBtns.sizes.length === 3 && paraBtns.sizes.every(s => s === paraBtns.sizes[0]) && paraBtns.sents >= 1, JSON.stringify(paraBtns));
 
   const tocCheck = JSON.parse(await evl(`(async () => {
     const scroll = document.querySelector('.reading-scroll');
@@ -145,7 +157,16 @@ try {
     await new Promise(r => setTimeout(r, 80));
     const bar = document.querySelector('#selBar');
     const visible = !bar.hidden;
-    const labels = visible ? [...bar.querySelectorAll('button')].map(b => b.textContent.trim()) : [];
+    const btns = visible ? [...bar.querySelectorAll('button')] : [];
+    const labels = btns.map(b => b.getAttribute('aria-label') || '');
+    const icons = {
+      trans: !!bar.querySelector('#selTransBtn svg.ui-ico'),
+      aiText: bar.querySelector('#selAiBtn') ? bar.querySelector('#selAiBtn').textContent.trim() : '',
+      mark: !!bar.querySelector('#selMarkBtn svg.ui-ico')
+    };
+    const styleOf = b => { const cs = getComputedStyle(b); return [cs.color, cs.backgroundColor, cs.borderColor, cs.fontSize, cs.fontWeight, cs.height, cs.width].join('|'); };
+    const styles = btns.map(styleOf);
+    const uniform = styles.length === 3 && styles.every(s => s === styles[0]);
     document.querySelector('#selMarkBtn').click();
     await new Promise(r => setTimeout(r, 220));
     const hlCount = IR.reader.currentBook.highlights ? IR.reader.currentBook.highlights.length : 0;
@@ -158,9 +179,12 @@ try {
     const hlTab = !document.querySelector('#highlightList').hidden;
     document.querySelector('#btnTocClose').click();
     await new Promise(r => setTimeout(r, 260));
-    return JSON.stringify({ visible, labels, hlCount, marked, hlItems, hlTab });
+    return JSON.stringify({ visible, labels, icons, uniform, styles, hlCount, marked, hlItems, hlTab });
   })()`));
-  check('选中句子弹出 翻译 / 问 AI / 划线 工具条', selCheck.visible === true && selCheck.labels.join(',') === '翻译,问 AI,划线', JSON.stringify(selCheck));
+  check('选中句子弹出 翻译 / 问 AI / 划线 三个图标按钮',
+    selCheck.visible === true && selCheck.labels.join(',') === '翻译,问 AI,划线' &&
+    selCheck.icons.trans === true && selCheck.icons.aiText === 'AI' && selCheck.icons.mark === true, JSON.stringify(selCheck));
+  check('划词工具条三个按钮的字体颜色与风格统一', selCheck.uniform === true, JSON.stringify(selCheck.styles));
   check('划线后句子上出现下划线并写入书籍，划线页签可集中查看', selCheck.hlCount === 1 && selCheck.marked >= 1 && selCheck.hlItems === 1 && selCheck.hlTab === true, JSON.stringify(selCheck));
 
   /* 4. 问 AI：长难句修剪法按钮走 IR.ai.analyzeSentence 并显示结果 */
@@ -289,6 +313,21 @@ try {
   /* 7. 设置页：关于、? 悬浮说明、翻译接口折叠、TTS 外部 API、存档打开、云同步无 ☁ / 状态上报 */
   await evl("document.querySelector('[data-page=\"settings\"]').click()");
   await waitFor("document.querySelector('[data-cloud-card]') && document.querySelector('[data-sec=\"github\"]')", 8000, 'settings');
+  const brandCheck = JSON.parse(await evl(`(() => {
+    const logo = document.querySelector('.topbar .brand .logo');
+    const fav = document.querySelector('link[rel="icon"]');
+    const apple = document.querySelector('link[rel="apple-touch-icon"]');
+    return JSON.stringify({
+      isImg: !!logo && logo.tagName === 'IMG',
+      src: logo ? logo.getAttribute('src') : '',
+      text: logo ? logo.textContent.trim() : '',
+      fav: fav ? fav.getAttribute('href') : '',
+      apple: apple ? apple.getAttribute('href') : ''
+    });
+  })()`));
+  check('顶部 Logo 使用应用图标、页面 favicon / apple-touch-icon 统一',
+    brandCheck.isImg && brandCheck.src === 'icons/icon-192.png' && brandCheck.text === '' &&
+    brandCheck.fav === 'icons/icon-192.png' && brandCheck.apple === 'icons/icon-192.png', JSON.stringify(brandCheck));
   const setCheck = JSON.parse(await evl(`(async () => {
     const ghTab = document.querySelector('.settings-tabs [data-tab="github"]').textContent.trim();
     const tabsOrder = [...document.querySelectorAll('.settings-tabs button')].map(b => b.textContent.trim());
@@ -380,6 +419,46 @@ try {
     Object.values(fontCheck.loaded).every(Boolean), JSON.stringify(fontCheck));
   check('选择内置字体后阅读字体变量与预览区同步切换',
     fontCheck.varSet === true && fontCheck.previewFam.includes('Ink Literata'), JSON.stringify(fontCheck));
+
+  /* 7c. 设置 → 主题里直接有阅读字体与排版（与阅读页 Aa 面板双向同步） */
+  const themeTypoCheck = JSON.parse(await evl(`(async () => {
+    const sec = document.querySelector('[data-sec="theme"]');
+    const ff = sec.querySelector('[data-ff]');
+    const prev = sec.querySelector('[data-ff-preview]');
+    const fsBtns = [...sec.querySelectorAll('[data-fs]')];
+    const lh = sec.querySelector('[data-lh]');
+    const oldFam = IR.settings.data.reader.fontFamily;
+    const oldSize = IR.settings.data.reader.fontSize;
+    const oldLh = IR.settings.data.reader.lineHeight;
+    const panelFf = document.querySelector('#fontPanel [data-ff]');
+    ff.value = 'lora'; ff.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 40));
+    const fam = IR.settings.data.reader.fontFamily;
+    const varFam = getComputedStyle(document.documentElement).getPropertyValue('--article-font');
+    const prevFam = prev ? getComputedStyle(prev).fontFamily : '';
+    const panelSynced = !!panelFf && panelFf.value === 'lora';
+    const upBtn = fsBtns.find(b => b.dataset.fs === '+1');
+    upBtn.click();
+    await new Promise(r => setTimeout(r, 20));
+    const sizeUp = IR.settings.data.reader.fontSize;
+    const sizeLabel = sec.querySelector('[data-fs-val]').textContent.trim();
+    const panelSize = document.querySelector('#fontPanel [data-fs-val]').textContent.trim();
+    lh.value = '2.3'; lh.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 20));
+    const lhVal = IR.settings.data.reader.lineHeight;
+    const lhText = sec.querySelector('[data-lh-val]').textContent.trim();
+    ff.value = oldFam; ff.dispatchEvent(new Event('change', { bubbles: true }));
+    IR.settings.data.reader.fontSize = oldSize; IR.settings.data.reader.lineHeight = oldLh;
+    IR.settings.save(); IR.reader._applyFont(); IR.reader.syncTypographyUI();
+    return JSON.stringify({ hasFont: !!ff, hasFs: fsBtns.length === 2, hasLh: !!lh, hasPrev: !!prev,
+      fam, varOk: varFam.includes('Ink Lora'), prevOk: prevFam.includes('Ink Lora'), panelSynced,
+      sizeUp, sizeOk: sizeUp === oldSize + 1 && String(sizeUp) === sizeLabel && String(sizeUp) === panelSize,
+      lhVal, lhOk: Math.abs(lhVal - 2.3) < 1e-6 && lhText === '2.3' });
+  })()`));
+  check('设置 → 主题包含字体 / 字号 / 行距 / 预览，改动与阅读页 Aa 面板双向同步',
+    themeTypoCheck.hasFont && themeTypoCheck.hasFs && themeTypoCheck.hasLh && themeTypoCheck.hasPrev &&
+    themeTypoCheck.fam === 'lora' && themeTypoCheck.varOk && themeTypoCheck.prevOk && themeTypoCheck.panelSynced &&
+    themeTypoCheck.sizeOk && themeTypoCheck.lhOk, JSON.stringify(themeTypoCheck));
 
   const dotCheck = JSON.parse(await evl(`(async () => {
     window.__inkMsgs = [];

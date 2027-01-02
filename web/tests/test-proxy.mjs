@@ -15,7 +15,7 @@ try {
 } catch (e) { check('探针 /__proxy?ping=1', false, e.message); }
 
 /* 2. 静态文件 */
-for (const [p, expect] of [['/index.html', 'text/html'], ['/js/translate.js', 'text/javascript'], ['/css/app.css', 'text/css'], ['/dict/a.json', 'application/json']]) {
+for (const [p, expect] of [['/index.html', 'text/html'], ['/js/translate.js', 'text/javascript'], ['/css/app.css', 'text/css'], ['/dict/a.json', 'application/json'], ['/fonts/literata-latin-400.woff2', 'font/woff2']]) {
   try {
     const r = await fetch(BASE + p);
     const ct = r.headers.get('content-type') || '';

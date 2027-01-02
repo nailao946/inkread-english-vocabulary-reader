@@ -23,6 +23,18 @@ IR.reader = {
   counts: { total: 0, unknown: 0, learning: 0, known: 0 },
   _seenKeys: new Map(),     /* key → status：生词/在学/已学 按不同单词去重计数 */
   articleEl: null,
+  /* 阅读字体栈：内置 6 款本地 woff2（@font-face 见 css/app.css，文件在 web/fonts/）+ 系统字体 */
+  READING_FONTS: {
+    literata: "'Ink Literata', Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif",
+    lora: "'Ink Lora', Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif",
+    sourceserif: "'Ink Source Serif', Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif",
+    newsreader: "'Ink Newsreader', Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif",
+    ebgaramond: "'Ink EB Garamond', Garamond, Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif",
+    atkinson: "'Ink Atkinson', Verdana, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+    serif: "Georgia,'Times New Roman',serif",
+    sans: "'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif",
+    kai: "KaiTi,STKaiti,serif"
+  },
 
   /* ---------- 书架状态 / 分组 / 阅读统计工具 ---------- */
   shelfFilter: 'all',        /* all | __none__ | <groupId> */
@@ -3339,9 +3351,7 @@ IR.reader = {
     const root = document.documentElement;
     root.style.setProperty('--article-font-size', r.fontSize + 'px');
     root.style.setProperty('--article-line-height', r.lineHeight);
-    const fam = r.fontFamily === 'sans' ? "'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif"
-      : r.fontFamily === 'kai' ? "KaiTi,STKaiti,serif"
-      : "Georgia,'Times New Roman',serif";
+    const fam = this.READING_FONTS[r.fontFamily] || this.READING_FONTS.serif;
     root.style.setProperty('--article-font', fam);
   },
   /* 字号 / 行距 / 字体变化后保持阅读位置：翻页模式停在当前页首段所在页，滚动模式停在同一段 */
@@ -3382,7 +3392,7 @@ IR.reader = {
       this._afterTypographyChange(anchor);
     });
     const ff = IR.$('[data-ff]', panel);
-    ff.value = r.fontFamily;
+    ff.value = this.READING_FONTS[r.fontFamily] ? r.fontFamily : 'serif';
     ff.addEventListener('change', () => {
       const anchor = this.mode === 'scroll' ? this._topBi() : -1;
       r.fontFamily = ff.value;

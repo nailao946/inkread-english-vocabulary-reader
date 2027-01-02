@@ -531,6 +531,8 @@ Handler.extensions_map.update({
     '.json': 'application/json',
     '.html': 'text/html',
     '.wasm': 'application/wasm',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
 })
 
 mimetypes.add_type('text/javascript', '.js')

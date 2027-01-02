@@ -3,6 +3,38 @@
    主题规范见 THEMES.md：所有颜色必须走 CSS 变量，禁止硬编码
    ============================================================ */
 
+/* ---------- 内置英文阅读字体（本地 woff2，离线可用；SIL OFL 1.1，见 fonts/FONTS.md） ---------- */
+@font-face {
+  font-family: 'Ink Literata';
+  src: url('../fonts/literata-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Ink Lora';
+  src: url('../fonts/lora-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Ink Source Serif';
+  src: url('../fonts/sourceserif4-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Ink Newsreader';
+  src: url('../fonts/newsreader-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Ink EB Garamond';
+  src: url('../fonts/ebgaramond-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Ink Atkinson';
+  src: url('../fonts/atkinsonhyperlegible-latin-400.woff2') format('woff2');
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+
 /* ---------- 主题 0：深琥珀（默认） ---------- */
 :root, :root[data-theme="0"] {
   --bg: #2C2C2A;
@@ -404,6 +436,14 @@ input[type="range"] { accent-color: var(--accent); }
 .fp-row { display: flex; align-items: center; gap: .7rem; margin: .55rem 0; }
 .fp-label { min-width: 42px; color: var(--text-2); font-size: .85rem; }
 .fp-val { min-width: 40px; text-align: center; font-size: .85rem; color: var(--text-2); }
+.fp-preview {
+  margin-top: .55rem; padding: .48rem .6rem;
+  border: 1px dashed var(--border-soft); border-radius: var(--radius);
+  background: var(--bg-input); color: var(--text-2);
+  font-family: var(--article-font, Georgia, "Times New Roman", serif);
+  font-size: .92rem; line-height: 1.6; overflow-wrap: anywhere;
+}
+.fp-preview span { display: block; color: var(--text-3); font-size: .8rem; }
 
 /* ---------- 阅读进度 ---------- */
 .reading-progress {

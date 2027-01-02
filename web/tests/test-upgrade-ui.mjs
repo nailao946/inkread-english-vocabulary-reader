@@ -345,6 +345,42 @@ try {
   })()`));
   check('保存自定义 Skill 立即生效并写入设置；恢复默认还原内置提示词', skillUiCheck.saved === true && skillUiCheck.reset === true, JSON.stringify(skillUiCheck));
 
+  /* 7b. 内置 6 款英文阅读字体：选项 + 本地 woff2 加载 + 阅读字体变量/预览同步 */
+  const fontCheck = JSON.parse(await evl(`(async () => {
+    const ff = document.querySelector('[data-ff]');
+    const opts = [...ff.querySelectorAll('option')].map(o => o.value);
+    const groups = [...ff.querySelectorAll('optgroup')].map(g => g.label);
+    const map = { literata: 'Ink Literata', lora: 'Ink Lora', sourceserif: 'Ink Source Serif', newsreader: 'Ink Newsreader', ebgaramond: 'Ink EB Garamond', atkinson: 'Ink Atkinson' };
+    const loaded = {};
+    for (const v of Object.keys(map)) {
+      const fam = map[v];
+      try {
+        const r = await document.fonts.load('16px "' + fam + '"');
+        loaded[v] = r.length > 0 && document.fonts.check('16px "' + fam + '"');
+      } catch (e) { loaded[v] = false; }
+    }
+    const prev = document.querySelector('[data-ff-preview]');
+    const oldFam = IR.settings.data.reader.fontFamily;
+    const realAfter = IR.reader._afterTypographyChange;
+    IR.reader._afterTypographyChange = () => {};
+    IR.settings.data.reader.fontFamily = 'literata';
+    IR.reader._applyFont();
+    const varSet = getComputedStyle(document.documentElement).getPropertyValue('--article-font').includes('Ink Literata');
+    const previewFam = prev ? getComputedStyle(prev).fontFamily : '';
+    const stacks = Object.keys(map).every(k => String(IR.reader.READING_FONTS[k] || '').includes(map[k]));
+    IR.settings.data.reader.fontFamily = oldFam;
+    IR.reader._applyFont();
+    IR.reader._afterTypographyChange = realAfter;
+    return JSON.stringify({ opts, groups, loaded, varSet, previewFam, stacks, hasPreview: !!prev });
+  })()`));
+  check('内置 6 款英文阅读字体可选并本地成功加载（woff2）',
+    ['literata', 'lora', 'sourceserif', 'newsreader', 'ebgaramond', 'atkinson'].every(k => fontCheck.opts.includes(k)) &&
+    fontCheck.groups.join(',') === '内置英文阅读字体,系统字体' &&
+    fontCheck.stacks === true && fontCheck.hasPreview === true &&
+    Object.values(fontCheck.loaded).every(Boolean), JSON.stringify(fontCheck));
+  check('选择内置字体后阅读字体变量与预览区同步切换',
+    fontCheck.varSet === true && fontCheck.previewFam.includes('Ink Literata'), JSON.stringify(fontCheck));
+
   const dotCheck = JSON.parse(await evl(`(async () => {
     window.__inkMsgs = [];
     window.chrome = window.chrome || {};

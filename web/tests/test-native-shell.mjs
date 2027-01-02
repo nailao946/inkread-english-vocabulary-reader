@@ -157,14 +157,14 @@ const iUtil = html.indexOf('js/util.js');
 check('index.html：native-shell.js 在 desktop-bridge.js 之后、util.js 之前', iBridge >= 0 && iShell > iBridge && iUtil > iShell);
 
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('sw.js：预缓存含 native-shell.js 且版本已递增', sw.indexOf("./js/native-shell.js") >= 0 && /CACHE_VERSION = 'inkladder-v16'/.test(sw));
+check('sw.js：预缓存含 native-shell.js 且版本已递增', sw.indexOf("./js/native-shell.js") >= 0 && /CACHE_VERSION = 'inkladder-v17'/.test(sw));
 
 const vocab = fs.readFileSync(new URL('../js/vocab.js', import.meta.url), 'utf8');
 check('vocab.js：导出 JSON 走 IR.shell.saveText', /IR\.downloadJson[\s\S]{0,300}IR\.shell\.saveText/.test(vocab));
-check('vocab.js：导出 Excel 走 IR.shell.saveBytes', /exportVocabExcel[\s\S]{0,1400}IR\.shell\.saveBytes/.test(vocab));
+check('vocab.js：导出 Excel 走 IR.shell.saveBytes', /async _saveBytes[\s\S]{0,700}IR\.shell\.saveBytes/.test(vocab) && /exportVocabExcel[\s\S]{0,500}_doExport/.test(vocab));
 
 const settings = fs.readFileSync(new URL('../js/settings.js', import.meta.url), 'utf8');
-check('settings.js：TTS 说明/存档占位接入 IR.shell', settings.indexOf('IR.shell.ttsNote') >= 0 && settings.indexOf('IR.shell.storePlaceholder') >= 0 && settings.indexOf('IR.shell.storeDefaultLabel') >= 0);
+check('settings.js：存档占位/打开存档目录接入 IR.shell', settings.indexOf('IR.shell.storePlaceholder') >= 0 && settings.indexOf('IR.shell.openStoreFolder') >= 0);
 
 console.log(results.join('\n'));
 const fails = results.filter(r => r.startsWith('FAIL')).length;

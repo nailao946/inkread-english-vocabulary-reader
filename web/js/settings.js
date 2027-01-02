@@ -124,12 +124,18 @@ IR.settingsPage = {
       const list = (s.ai && s.ai.models) || [];
       const act = aiActiveId();
       if (!list.length) {
-        return '<div class="llm-empty">还没有导入大模型。点右上角「＋ 导入大模型」填写显示名称、服务商、Base URL、API Key，模型列表可一键获取；上下文窗口和创作策略已预设好，直接保存即可使用。</div>';
+        return '<div class="llm-empty">还没有导入大模型。点右上角「＋ 导入大模型」，填写服务商、Base URL、API Key 即可。</div>';
       }
       return list.map(m => aiModelCard(m, act)).join('');
     };
 
     const ghRepo = IR.GITHUB_REPO || 'https://github.com/nailao946/inkread-english-vocabulary-reader';
+    const tip = text => `<span class="help-tip" tabindex="0" role="img" aria-label="${IR.esc(text)}" title="${IR.esc(text)}" data-tip="${IR.esc(text)}">?</span>`;
+    const tts = s.tts || {};
+    const ttsApi = tts.api || {};
+    const ttsProviders = (IR.tts && IR.tts.PROVIDERS) || { local: { name: '本地系统语音' } };
+    const ttsProv = ttsApi.provider || 'mimo';
+    const apiConfigured = cnt(['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl', 'ms']);
 
     mountEl.innerHTML = `
       <div class="settings-layout">
@@ -141,34 +147,56 @@ IR.settingsPage = {
         <button data-tab="translate">翻译接口</button>
         <button data-tab="llm">大模型</button>
         <button data-tab="storage">云同步与备份</button>
-        <button data-tab="github">GitHub · 关于</button>
+        <button data-tab="github">关于</button>
       </nav>
       <div class="settings-body">
       <div class="panel settings-section" data-sec="theme">
-        <h3>主题</h3>
+        <h3>主题${tip('切换后所有界面（阅读器 / 词库 / 弹窗）立即生效。')}</h3>
         <div class="theme-cards" data-role="themes"></div>
-        <p class="settings-note">5 套主题随时切换，所有界面（阅读器 / 词库 / 弹窗）同步生效。</p>
       </div>
       <div class="panel settings-section" data-sec="colors">
-        <h3>单词标注三色</h3>
-        <div class="settings-row"><label>生词（不会）</label><input type="color" class="input" data-color="unknown" value="${curCol('unknown')}"><span class="settings-note" style="margin:0">词库里没有的词</span></div>
-        <div class="settings-row"><label>在学</label><input type="color" class="input" data-color="learning" value="${curCol('learning')}"><span class="settings-note" style="margin:0">标记为「在学」的词</span></div>
-        <div class="settings-row"><label>已学</label><input type="color" class="input" data-color="known" value="${curCol('known')}"><span class="settings-note" style="margin:0">标记为「已学」的词</span></div>
+        <h3>单词标注三色${tip('自定义颜色优先于主题默认色，对所有主题生效。')}</h3>
+        <div class="settings-row"><label>生词（不会）</label><input type="color" class="input" data-color="unknown" value="${curCol('unknown')}"></div>
+        <div class="settings-row"><label>在学</label><input type="color" class="input" data-color="learning" value="${curCol('learning')}"></div>
+        <div class="settings-row"><label>已学</label><input type="color" class="input" data-color="known" value="${curCol('known')}"></div>
         <div class="settings-row"><button class="btn btn-ghost" data-reset-colors>恢复主题默认色</button></div>
-        <p class="settings-note">自定义颜色优先于主题默认色，对所有主题生效。</p>
       </div>
       <div class="panel settings-section" data-sec="tts">
-        <h3>发音（本地 TTS）</h3>
-        <div class="settings-row"><label>音色</label><select class="input tts-voice-select" data-tts-voice></select></div>
-        <div class="settings-row"><label>语速</label><input type="range" class="tts-rate-range" min="0.5" max="1.5" step="0.05" value="${(s.tts && s.tts.rate) || 0.9}" data-tts-rate><span data-tts-rate-val>${(s.tts && s.tts.rate) || 0.9}x</span></div>
-        <div class="settings-row"><label>点词自动发音</label><label class="switch"><input type="checkbox" data-tts-auto ${(s.tts && s.tts.autoSpeak !== false) ? 'checked' : ''}><span class="switch-track"></span></label></div>
-        <div class="settings-row"><button class="btn" data-tts-test>试听：trepidation</button></div>
-        <p class="settings-note">${IR.esc((IR.shell && IR.shell.ttsNote) || '调用 Windows 本地语音（微软 David / Zira 等）。列表为空时，先在系统「设置 → 时间和语言 → 语音」添加英语语音包。')}</p>
+        <h3>发音${tip('本地语音调用系统语音包（保留 Windows 自带音色，如果已安装 Natural 自然音色会优先排序并标注「自然」，音色包体积大不内置）；外部 TTS API 按句合成，Key 只保存在本机。')}</h3>
+        <div class="settings-row">
+          <label>发声方式</label>
+          <select class="input tts-engine-select" data-tts-engine>
+            <option value="local" ${tts.engine !== 'api' ? 'selected' : ''}>本地系统语音</option>
+            <option value="api" ${tts.engine === 'api' ? 'selected' : ''}>外部 TTS API</option>
+          </select>
+          <span class="api-status" data-tts-detect></span>
+        </div>
+        <div data-tts-local ${tts.engine === 'api' ? 'hidden' : ''}>
+          <div class="settings-row"><label>音色</label><select class="input tts-voice-select" data-tts-voice></select></div>
+          <div class="settings-row"><label>语速</label><input type="range" class="tts-rate-range" min="0.5" max="1.5" step="0.05" value="${tts.rate || 0.9}" data-tts-rate><span data-tts-rate-val>${tts.rate || 0.9}x</span></div>
+        </div>
+        <div data-tts-api ${tts.engine === 'api' ? '' : 'hidden'}>
+          <div class="settings-row"><label>服务商</label>
+            <select class="input tts-api-provider" data-tts-provider>
+              ${Object.keys(ttsProviders).filter(k => k !== 'local').map(k => `<option value="${k}" ${ttsProv === k ? 'selected' : ''}>${IR.esc(ttsProviders[k].name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="settings-row" data-tts-field="key"><label>API Key</label><div class="pw-box"><input class="input" type="password" data-tts-api-key value="${IR.esc(ttsApi.apiKey || '')}" placeholder="服务商控制台获取的 API Key" autocomplete="off"><button type="button" class="btn btn-sm pw-eye" data-tts-key-eye tabindex="-1">显示</button></div></div>
+          <div class="settings-row" data-tts-field="base"><label>接口地址</label><input class="input" data-tts-base value="${IR.esc(ttsApi.baseUrl || '')}" placeholder="${IR.esc((ttsProviders[ttsProv] || {}).baseUrl || '')}"></div>
+          <div class="settings-row" data-tts-field="model"><label>模型</label><input class="input" data-tts-model value="${IR.esc(ttsApi.model || '')}" placeholder="${IR.esc((ttsProviders[ttsProv] || {}).model || '')}"></div>
+          <div class="settings-row" data-tts-field="voice"><label>音色</label><input class="input" data-tts-voice-id value="${IR.esc(ttsApi.voice || '')}" placeholder="${IR.esc((ttsProviders[ttsProv] || {}).placeholder || '音色 ID')}"></div>
+          <div class="settings-row" data-tts-field="resource"><label>资源 ID</label><input class="input" data-tts-resource value="${IR.esc(ttsApi.resourceId || '')}" placeholder="豆包默认 seed-tts-2.0（其他服务商可留空）"></div>
+          <div class="settings-row" data-tts-field="tip"><span class="settings-note">支持小米 MiMo、豆包、阿里云百炼 Qwen-TTS 与 OpenAI 兼容接口（讯飞等可用兼容中转填写地址与 Key）；请求走本地转发避免跨域。</span></div>
+        </div>
+        <div class="settings-row">
+          <label>点词自动发音</label>
+          <label class="switch"><input type="checkbox" data-tts-auto ${tts.autoSpeak !== false ? 'checked' : ''}><span class="switch-track"></span></label>
+          <button class="btn btn-sm" data-tts-test>试听：trepidation</button>
+        </div>
       </div>
 
       <div class="panel settings-section" data-sec="keys">
-        <h3>快捷键</h3>
-        <p class="settings-note">点击按键框后直接按下想用的新按键即可自动录入（例如把翻页改成 A / D）。翻页快捷键只在阅读界面生效；在输入框里打字不会误触发。</p>
+        <h3>快捷键${tip('点击按键框后直接按下想用的新按键即可自动录入（例如把翻页改成 A / D）。翻页快捷键只在阅读界面生效；在输入框里打字不会误触发。')}</h3>
         <div class="key-list">
           ${IR.KEY_ACTIONS.map(a => `<div class="key-row">
             <span class="key-name">${IR.esc(a.name)}</span>
@@ -180,12 +208,11 @@ IR.settingsPage = {
         </div>
         <div class="settings-row">
           <button class="btn btn-sm" data-keys-reset>恢复默认快捷键</button>
-          <span class="settings-note" style="margin:0">默认：← 上一页 · → 下一页</span>
         </div>
       </div>
 
       <div class="panel settings-section" data-sec="translate">
-        <h3>翻译接口</h3>
+        <h3>翻译接口${tip('划词 / 点词句子翻译用；单词释义优先走内置词典。官方接口需要 Key，免费引擎无需 Key。')}</h3>
 
         <div class="api-toolbar">
           <div class="api-tool-row">
@@ -212,14 +239,12 @@ IR.settingsPage = {
                 <option value="bing" ${s.api.engine === 'bing' ? 'selected' : ''}>必应翻译</option>
               </optgroup>
             </select>
-            <span class="settings-note" style="margin:0">划词 / 点词句子翻译用；单词释义优先走内置词典</span>
           </div>
           <div class="api-tool-row">
             <label>点词自动翻译</label>
             <label class="switch"><input type="checkbox" data-auto-trans ${(s.reader && s.reader.autoTranslate === false) ? '' : 'checked'}><span class="switch-track"></span></label>
-            <span class="settings-note" style="margin:0">点单词弹窗后自动出译文，无需再点「翻译」</span>
+            <span class="api-status" data-localproxy>本地转发：检测中…</span>
           </div>
-          <div class="api-status" data-localproxy>本地转发：检测中…</div>
           <details class="api-help" data-order-box>
             <summary>自动模式尝试顺序（点开调整；腾讯默认垫底）</summary>
             <div class="auto-order-list" data-order-list></div>
@@ -230,8 +255,11 @@ IR.settingsPage = {
           </details>
         </div>
 
+        <details class="api-manager" data-api-manager>
+          <summary><span>接口与 Key 管理</span><span class="api-badge" data-api-manager-count>已配置 ${apiConfigured}/9</span><span class="api-manager-hint">点开填写 / 导入 / 测试</span></summary>
+          <div class="api-manager-body">
         <div class="api-group">
-          <div class="api-group-title">国内云厂商 · 官方接口<span class="api-group-count">已配置 ${cnt(['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl', 'ms'])}/9</span></div>
+          <div class="api-group-title">国内云厂商 · 官方接口<span class="api-group-count">已配置 ${apiConfigured}/9</span></div>
           <div class="api-grid">
             ${card('youdao', '有道智云', [
               ['应用ID', 'key', '官网「应用ID」'],
@@ -363,11 +391,12 @@ IR.settingsPage = {
             Key 只保存在本机，不联网、不上传。</p>
           </div>
         </details>
+          </div><!-- /api-manager-body -->
+        </details><!-- /api-manager -->
       </div>
 
       <div class="panel settings-section" data-sec="llm">
-        <h3>大模型</h3>
-        <p class="settings-note">导入你自己的大模型：阅读器段落末尾的「AI」翻译、「找书 → AI 找书」和「AI 生成书」都会调用这里选中的模型。API Key 只保存在本机。</p>
+        <h3>大模型${tip('阅读器段落「AI」翻译、找书 → AI 找书、AI 生成书、划词问 AI 共用这里选中的模型；API Key 只保存在本机。模型输入框右侧的 ⟳ 可自动获取模型列表。')}</h3>
         <div class="llm-toolbar">
           <div class="settings-row">
             <label>当前使用模型</label>
@@ -376,18 +405,13 @@ IR.settingsPage = {
           </div>
         </div>
         <div class="llm-list" data-ai-list>${aiListHtml()}</div>
-        <p class="settings-note">内置服务商：OpenAI / DeepSeek / 阿里云百炼 / 火山方舟 / Kimi / 智谱 GLM / 硅基流动 / OpenRouter / Anthropic Claude / Google Gemini / Ollama / LM Studio / 自定义。
-        调用协议、上下文窗口、创作策略都已预设；「模型」输入框右侧的 ⟳ 可自动获取模型列表。</p>
       </div>
 
       <div class="panel settings-section" data-sec="storage">
-        <h3>云同步与备份</h3>
+        <h3>云同步与备份${tip('全量备份用，一个文件导出整个软件：全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置；导入即可完整复原。备份保存在存档目录下的 backups/ 文件夹。')}</h3>
         <!-- 云同步卡片由 cloud.js 自动插入到标题下方（最上面） -->
         <div class="backup-row">
-          <div class="backup-desc">
-            <b>全量备份</b>
-            <span>一个文件导出整个软件：全部书籍（正文 / 图片 / 进度 / 分组 / 统计）、词库、设置、API Key、AI 与云同步配置；导入即可完整复原。备份会存到存档目录下的 <code>backups</code> 文件夹（与设置、书本、词库同一目录，不再落到系统下载）；请妥善保管备份文件。</span>
-          </div>
+          <div class="backup-desc"><b>全量备份</b><span>书籍 · 词库 · 设置 · 全部配置</span></div>
           <div class="backup-actions">
             <button type="button" class="btn btn-primary" data-act="export">导出备份</button>
             <button type="button" class="btn" data-act="import-bk">导入备份</button>
@@ -395,16 +419,16 @@ IR.settingsPage = {
           </div>
         </div>
         <details class="store-details" data-store-details>
-          <summary>存档目录（高级 · 自动本地存档）</summary>
+          <summary>存档目录（自动本地存档）</summary>
           <div class="store-detail-row">
             <input class="input store-dir-input" data-store-dir value="${IR.esc(s.storageDir || '')}" placeholder="${IR.esc((IR.shell && IR.shell.storePlaceholder) || '留空 = 默认（我的文档\\InkLadder）')}">
+            <button type="button" class="btn btn-sm store-open-btn" data-store-open title="打开存档文件夹" aria-label="打开存档文件夹"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
             <span class="api-status" data-store-status>存档：检测中…</span>
           </div>
-          <p class="settings-note">生词 / 书籍 / 设置会自动写入该目录，重开自动还原（与浏览器插件共用 vocab.json）；输入新路径后失焦自动保存。默认位置：${IR.esc((IR.shell && IR.shell.storeDefaultLabel) || '我的文档\\InkLadder')}。</p>
         </details>
       </div>
       <div class="panel settings-section gh-section" data-sec="github">
-        <h3>GitHub · 关于</h3>
+        <h3>关于${tip('点「检测更新」读取 GitHub 最新 Release 版本并对比当前版本；点「★ 支持作者」打开仓库点 Star；Bug / 建议可直接打开中文 Issue 模板；也欢迎加入 QQ 群 1125450213 交流。')}</h3>
         <div class="gh-card">
           <div class="gh-main">
             <div class="gh-title">
@@ -430,10 +454,10 @@ IR.settingsPage = {
           <div class="gh-support-block">
             <span class="gh-support-label">问题反馈</span>
             <div class="gh-actions">
-              <a class="btn btn-sm gh-issue-bug" data-gh-issue="bug" href="${IR.esc(ghRepo + '/issues/new?template=bug_report.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文 Bug 反馈模板">🐞 提交 Bug</a>
-              <a class="btn btn-sm gh-issue-feature" data-gh-issue="feature" href="${IR.esc(ghRepo + '/issues/new?template=feature_request.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文建议模板">💡 提交建议</a>
+              <a class="btn btn-sm gh-issue-bug" data-gh-issue="bug" href="${IR.esc(ghRepo + '/issues/new?template=bug_report.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文 Bug 反馈模板">提交 Bug</a>
+              <a class="btn btn-sm gh-issue-feature" data-gh-issue="feature" href="${IR.esc(ghRepo + '/issues/new?template=feature_request.yml')}" target="_blank" rel="noopener" title="打开 GitHub 的中文建议模板">提交建议</a>
             </div>
-            <span class="gh-support-hint">模板已写好中文引导，按提示填写即可</span>
+            <span class="gh-support-hint">中文模板，按提示填写即可</span>
           </div>
           <div class="gh-support-block">
             <span class="gh-support-label">QQ 交流群</span>
@@ -444,7 +468,6 @@ IR.settingsPage = {
             <span class="gh-support-hint">使用交流、问题反馈都欢迎</span>
           </div>
         </div>
-        <p class="settings-note">点「检测更新」会读取 GitHub 最新的 Release 版本号并与当前版本对比；点小星星会打开 GitHub 仓库页面，登录后点 Star 即可支持作者。遇到 Bug 或有好想法，点「提交 Bug / 提交建议」会直接打开 GitHub 的中文模板；也可以加入 QQ 群 1125450213 交流。</p>
       </div>
       </div><!-- /settings-body -->
       </div><!-- /settings-layout -->`;
@@ -485,29 +508,113 @@ IR.settingsPage = {
       IR.toast('已恢复主题默认色', 'ok');
     });
 
-    /* ---------- TTS ---------- */
+    /* ---------- TTS：本地音色检测兜底 + 外部 TTS API ---------- */
     const voiceSel = IR.$('[data-tts-voice]', mountEl);
+    const detectEl = IR.$('[data-tts-detect]', mountEl);
+    const engineSel = IR.$('[data-tts-engine]', mountEl);
+    const localBox = IR.$('[data-tts-local]', mountEl);
+    const apiBox = IR.$('[data-tts-api]', mountEl);
+    const providerSel = IR.$('[data-tts-provider]', mountEl);
+    const ttsKey = IR.$('[data-tts-api-key]', mountEl);
+    const ttsBase = IR.$('[data-tts-base]', mountEl);
+    const ttsModel = IR.$('[data-tts-model]', mountEl);
+    const ttsVoiceId = IR.$('[data-tts-voice-id]', mountEl);
+    const ttsResource = IR.$('[data-tts-resource]', mountEl);
     const renderVoices = () => {
+      if (!voiceSel) return;
+      if (document.body && typeof document.body.contains === 'function' && !document.body.contains(voiceSel)) return;
       const cur = (s.tts && s.tts.voiceURI) || '';
-      const list = IR.tts.voices.length ? IR.tts.voices : [{ voiceURI: '', name: '（未检测到英语音色）', lang: '' }];
-      voiceSel.innerHTML = list.map(v =>
-        `<option value="${IR.esc(v.voiceURI)}" ${v.voiceURI === cur ? 'selected' : ''}>${IR.esc(v.name)}（${IR.esc(v.lang)}）</option>`).join('');
+      const list = (IR.tts.voices || []).slice();
+      const opts = [`<option value="" ${!cur ? 'selected' : ''}>系统默认英语语音</option>`]
+        .concat(list.map(v => `<option value="${IR.esc(v.voiceURI)}" ${v.voiceURI === cur ? 'selected' : ''}>${IR.esc(IR.tts.voiceLabel ? IR.tts.voiceLabel(v) : v.name)}</option>`));
+      if (cur && !list.some(v => v.voiceURI === cur)) {
+        opts.push(`<option value="${IR.esc(cur)}" selected>已选音色（当前系统未枚举，仍可直接发音）</option>`);
+      }
+      voiceSel.innerHTML = opts.join('');
+      if (detectEl) {
+        const natural = IR.tts.voices.filter(v => v.natural).length;
+        detectEl.textContent = list.length
+          ? `${list.length} 个音色可用` + (natural ? ` · ${natural} 个自然/增强音色` : ' · 可在系统语音设置安装自然音色')
+          : '未枚举到音色列表，将直接使用系统默认英语语音（可正常发音）';
+      }
     };
     renderVoices();
+    if (this._voiceHandler) document.removeEventListener('ir:voices', this._voiceHandler);
+    this._voiceHandler = renderVoices;
     document.addEventListener('ir:voices', renderVoices);
-    voiceSel.addEventListener('change', () => { s.tts = s.tts || {}; s.tts.voiceURI = voiceSel.value; IR.settings.save(); });
+    /* 打开设置页时再主动拉一次：处理 voices 异步就绪 / Windows 自带音色延迟枚举 */
+    if (IR.tts && typeof IR.tts.load === 'function') setTimeout(() => IR.tts.load(), 0);
+    voiceSel.addEventListener('change', () => { s.tts = s.tts || {}; s.tts.voiceURI = voiceSel.value; IR.settings.save(); renderVoices(); });
+
+    const saveTtsApi = () => {
+      s.tts = s.tts || {};
+      s.tts.api = Object.assign({}, s.tts.api, {
+        provider: providerSel.value,
+        apiKey: ttsKey.value.trim(),
+        baseUrl: ttsBase.value.trim(),
+        model: ttsModel.value.trim(),
+        voice: ttsVoiceId.value.trim(),
+        resourceId: ttsResource.value.trim()
+      });
+      IR.settings.save();
+    };
+    const updateApiFields = () => {
+      const p = ttsProviders[providerSel.value] || {};
+      ttsBase.placeholder = p.baseUrl || '接口地址';
+      ttsModel.placeholder = p.model || '模型名';
+      ttsVoiceId.placeholder = p.placeholder || '音色 ID';
+      const resRow = IR.$('[data-tts-field="resource"]', mountEl);
+      if (resRow) resRow.hidden = providerSel.value !== 'doubao';
+    };
+    const syncEngineUi = () => {
+      const api = engineSel.value === 'api';
+      localBox.hidden = api;
+      apiBox.hidden = !api;
+      if (api) updateApiFields();
+    };
+    engineSel.addEventListener('change', () => {
+      s.tts = s.tts || {}; s.tts.engine = engineSel.value === 'api' ? 'api' : 'local';
+      IR.settings.save(); syncEngineUi();
+    });
+    let ttsApiProviderOld = providerSel.value;
+    providerSel.addEventListener('change', () => {
+      const newP = ttsProviders[providerSel.value] || {};
+      const preset = (val, list) => !val || list.includes(val);
+      const basePresets = Object.keys(ttsProviders).map(k => ttsProviders[k].baseUrl).filter(Boolean).concat(['https://api.openai.com/v1']);
+      const modelPresets = Object.keys(ttsProviders).map(k => ttsProviders[k].model).filter(Boolean).concat(['tts-1']);
+      const voicePresets = Object.keys(ttsProviders).map(k => ttsProviders[k].voice).filter(Boolean).concat(['alloy']);
+      if (preset(ttsBase.value.trim(), basePresets)) ttsBase.value = newP.baseUrl || '';
+      if (preset(ttsModel.value.trim(), modelPresets)) ttsModel.value = newP.model || '';
+      if (preset(ttsVoiceId.value.trim(), voicePresets)) ttsVoiceId.value = newP.voice || '';
+      ttsApiProviderOld = providerSel.value;
+      saveTtsApi(); updateApiFields();
+    });
+    [ttsKey, ttsBase, ttsModel, ttsVoiceId, ttsResource].forEach(inp => inp.addEventListener('change', saveTtsApi));
+    if (ttsKey && IR.$('[data-tts-key-eye]', mountEl)) IR.$('[data-tts-key-eye]', mountEl).addEventListener('click', e => {
+      const btn = e.currentTarget;
+      const show = ttsKey.type === 'password';
+      ttsKey.type = show ? 'text' : 'password';
+      btn.textContent = show ? '隐藏' : '显示';
+    });
     const rate = IR.$('[data-tts-rate]', mountEl);
     rate.addEventListener('input', () => {
       s.tts = s.tts || {}; s.tts.rate = +rate.value;
       IR.$('[data-tts-rate-val]', mountEl).textContent = rate.value + 'x';
       IR.settings.save();
     });
-    IR.$('[data-tts-test]', mountEl).addEventListener('click', () => IR.tts.speak('trepidation'));
+    IR.$('[data-tts-test]', mountEl).addEventListener('click', () => {
+      if (engineSel.value === 'api') {
+        saveTtsApi();
+        if (!ttsKey.value.trim()) return IR.toast('外部 TTS 需要先填写 API Key', 'err');
+      }
+      IR.tts.speak('trepidation');
+    });
     IR.$('[data-tts-auto]', mountEl).addEventListener('change', e => {
       s.tts = s.tts || {};
       s.tts.autoSpeak = e.target.checked;
       IR.settings.save();
     });
+    syncEngineUi();
 
     /* ---------- 快捷键：点击按键框 → 按下新键自动录入（与另一个动作重复时自动互换） ---------- */
     const keyBtns = IR.$$('[data-key-bind]', mountEl);
@@ -576,7 +683,16 @@ IR.settingsPage = {
       el.className = 'api-status' + (cls ? ' ' + cls : '');
       el.textContent = text;
     };
+    const updateApiCount = () => {
+      const names = ['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl', 'ms'];
+      const n = names.filter(k => filled[k] && filled[k](s.api[k] || {})).length;
+      const mc = IR.$('[data-api-manager-count]', mountEl);
+      if (mc) mc.textContent = `已配置 ${n}/9`;
+      const gc = IR.$('.api-group-count', mountEl);
+      if (gc) gc.textContent = `已配置 ${n}/9`;
+    };
     const setBadge = (name, ok) => {
+      updateApiCount();
       const el = IR.$(`[data-badge="${name}"]`, mountEl);
       if (!el) return;
       const tested = s.api[name] ? s.api[name]._testOk : undefined;
@@ -1085,6 +1201,15 @@ IR.settingsPage = {
       IR.filestore.ready = null;                 /* 路径变了，重新探测 */
       const ok = await probeStore();
       if (ok) IR.toast('存档路径已更新', 'ok');
+    });
+    const btnOpenStore = IR.$('[data-store-open]', mountEl);
+    if (btnOpenStore) btnOpenStore.addEventListener('click', () => {
+      if (IR.shell && typeof IR.shell.openStoreFolder === 'function' && IR.shell.isNative) {
+        const root = IR.filestore.root || s.storageDir || '';
+        IR.shell.openStoreFolder(root);
+        return;
+      }
+      if (IR.filestore && typeof IR.filestore.openFolder === 'function') IR.filestore.openFolder();
     });
 
     const btnExport = IR.$('[data-act="export"]', mountEl);

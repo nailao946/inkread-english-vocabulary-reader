@@ -53,7 +53,7 @@
       consoleUrl: 'https://console.cloud.google.com/apis/credentials',
       site: 'https://drive.google.com/',
       title: 'Google Drive',
-      guide: '已内置 Google 登录客户端「ink」，直接点「网页登录并绑定」即可。如需使用自己的客户端：在 Google Cloud Console「API 和服务 → 库」启用 Google Drive API；到「凭据」创建「OAuth 客户端 ID」（桌面应用），把 Client ID / Client Secret 填到下方；并在「OAuth 同意屏幕」把登录账号加为测试用户。'
+      guide: '已内置 Google 登录客户端「ink」，直接点「网页登录并绑定」在 Google 官方页面登录即可，无需填写 Client ID / Secret；数据保存在 Google Drive 隐藏应用文件夹（appDataFolder）。'
     },
     onedrive: {
       id: 'onedrive', name: 'Microsoft OneDrive',
@@ -64,7 +64,7 @@
       consoleUrl: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
       site: 'https://onedrive.live.com/',
       title: 'OneDrive',
-      guide: '已内置 Microsoft 登录客户端（个人 Microsoft 帐户），直接点「网页登录并绑定」即可，无需填写 Client ID / Secret。如需使用自己的 Azure 应用：在 Azure 门户「应用注册」新建应用 →「身份验证」→ 添加平台选「单页应用程序（SPA）」，重定向 URI 填下方回调地址 → 复制「应用程序(客户端) ID」填到下方。OneDrive 数据保存在应用专属文件夹（special/approot）里。'
+      guide: '已内置 Microsoft 登录客户端（个人 Microsoft 帐户），直接点「网页登录并绑定」在 Microsoft 官方页面登录即可，无需填写 Client ID / Secret；数据保存在 OneDrive 应用专属文件夹（special/approot）。'
     }
   };
 
@@ -2104,7 +2104,7 @@
       return `
         <div class="cloud-head">
           <span class="cloud-badge" data-cloud-badge>未配置</span>
-          <a class="cloud-title" data-cloud-title href="${esc(p.site || '#')}" target="_blank" rel="noopener" title="打开 ${esc(p.name)} 网页">☁ 云同步 · ${esc(p.title)} <span class="cloud-ext">↗</span></a>
+          <a class="cloud-title" data-cloud-title href="${esc(p.site || '#')}" target="_blank" rel="noopener" title="打开 ${esc(p.name)} 网页">云同步 · ${esc(p.title)} <span class="cloud-ext">↗</span></a>
           <span class="cloud-hint" data-cloud-hint title="${esc(p.hint)}">${esc(p.hint)}</span>
         </div>
         <div class="cloud-grid${isOauth ? ' is-oauth' : ''}">
@@ -2240,12 +2240,7 @@
       };
       if (sum && sum.error) return '同步失败：' + sum.error;
       if (!st.lastSyncAt) {
-        const p = providerOf((this.cfg || this._loadCfg()).provider);
-        if (p.kind === 'oauth') {
-          if (this._configured()) return '尚未同步，点「立即同步」或等待自动同步';
-          return '点击「网页登录并绑定」直接打开官方登录页，无需填写 Client ID';
-        }
-        return this._configured() ? '尚未同步，点「立即同步」或等待自动同步' : '填好网盘 WebDAV 信息后点「测试连接」';
+        return this._configured() ? '尚未同步' : '未配置';
       }
       const pushed = sum ? this._sum(sum.pushed) : 0;
       const pulled = sum ? this._sum(sum.pulled) : 0;
@@ -2256,7 +2251,25 @@
       if (sum && sum.warnings && sum.warnings.length) bits.push(sum.warnings[0]);
       return bits.join(' · ');
     },
+    /* 把云同步状态上报给桌面壳标题栏状态点：成功绿 / 失败红 / 同步中黄 / 未配置灰 */
+    _reportStatus() {
+      try {
+        this._loadCfg();
+        this._loadState();
+        let state = 'idle';
+        if (this._busy) state = 'syncing';
+        else if (this._configured()) {
+          if (this.state.lastError || (this.state.lastSummary && this.state.lastSummary.error)) state = 'err';
+          else if (this.state.lastSyncAt) state = 'ok';
+        }
+        const msg = { __inkStatus: 'sync', state: state };
+        try { if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) window.chrome.webview.postMessage(JSON.stringify(msg)); } catch (e) { /* 忽略 */ }
+        const dot = (typeof document !== 'undefined') ? document.querySelector('[data-sync-status-dot]') : null;
+        if (dot) { dot.dataset.state = state; dot.title = state === 'ok' ? '同步成功' : state === 'err' ? '同步失败' : state === 'syncing' ? '同步中' : '未同步'; }
+      } catch (e) { /* 忽略 */ }
+    },
     refreshUI() {
+      this._reportStatus();
       const card = (typeof document !== 'undefined') ? (this._uiRoot && document.body && document.body.contains(this._uiRoot) ? this._uiRoot : document.querySelector('[data-cloud-card]')) : null;
       if (!card) return;
       this._uiRoot = card;
@@ -2276,7 +2289,7 @@
       }
       const title = card.querySelector('[data-cloud-title]');
       if (title) {
-        title.innerHTML = '☁ 云同步 · ' + (IR.esc ? IR.esc(p.title) : p.title) + ' <span class="cloud-ext">↗</span>';
+        title.innerHTML = '云同步 · ' + (IR.esc ? IR.esc(p.title) : p.title) + ' <span class="cloud-ext">↗</span>';
         title.href = p.site || '#';
         title.title = '打开 ' + p.name + ' 网页';
       }

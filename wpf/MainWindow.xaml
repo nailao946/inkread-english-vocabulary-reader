@@ -78,7 +78,7 @@
             <Grid>
                 <!-- 只显示运行状态（logo/名称在页面内已有，避免重复） -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Ellipse Width="7" Height="7" Fill="#7A776F" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                    <Ellipse x:Name="syncDot" Width="7" Height="7" Fill="#7A776F" Margin="0,0,9,0" VerticalAlignment="Center" ToolTip="云同步：未同步"/>
                     <TextBlock x:Name="statusText" Text="正在启动…" Foreground="#9C988F" FontSize="11.5"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>

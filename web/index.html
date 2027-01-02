@@ -35,7 +35,6 @@ window.addEventListener('unhandledrejection', e => {
   <nav class="nav" id="mainNav">
     <button class="nav-btn active" data-page="reader">阅读</button>
     <button class="nav-btn" data-page="vocab">词库</button>
-    <button class="nav-btn" data-page="study">生词本</button>
     <button class="nav-btn" data-page="settings">设置</button>
   </nav>
   <div class="top-right">
@@ -50,8 +49,8 @@ window.addEventListener('unhandledrejection', e => {
       <div class="shelf-head">
         <h2>书架</h2>
         <div class="shelf-actions">
-          <button id="btnFindBook" class="btn btn-ghost">🔍 找书</button>
-          <button id="btnAiBook" class="btn btn-ghost" title="按你想看的类型、题材和大纲，用 AI 写一本适合你难度的英文书">✨ AI 生成书</button>
+          <button id="btnFindBook" class="btn btn-ghost">找书</button>
+          <button id="btnAiBook" class="btn btn-ghost" title="按你想看的类型、题材和大纲，用 AI 写一本适合你难度的英文书">AI 生成书</button>
           <button id="btnImportBook" class="btn btn-primary">导入电子书</button>
           <input type="file" id="bookFileInput" accept=".txt,.epub,.mobi,.azw,.azw3,.pdf,.html,.htm" multiple hidden>
         </div>
@@ -80,8 +79,8 @@ window.addEventListener('unhandledrejection', e => {
         <div class="reading-controls">
           <button id="btnFont" class="btn btn-sm" title="字体与排版">Aa</button>
           <button id="btnMode" class="btn btn-sm" title="切换阅读模式">翻页模式</button>
-          <button id="btnBookmark" class="btn btn-sm" type="button" title="给当前页添加书签">🔖 书签</button>
-          <button id="btnSpeak" class="btn btn-sm" title="朗读全文（本地 TTS）">▶ 朗读全文</button>
+          <button id="btnBookmark" class="btn btn-sm" type="button" title="给当前页添加书签">书签</button>
+          <button id="btnSpeak" class="btn btn-sm" title="从当前页开始朗读全文">▶ 朗读全文</button>
           <button id="btnWordList" class="btn btn-sm" title="列出本文高频词（未学 · 生词本 · 在学），按出现频次排序">本篇高频词</button>
         </div>
         <div class="reading-stats" id="readingStats"></div>
@@ -93,16 +92,18 @@ window.addEventListener('unhandledrejection', e => {
         <span class="legend-tip">点击任意单词：释义 · 发音 · 标记 · 剑桥词典</span>
       </div>
       <div class="reading-body toc-closed" id="readingBody">
-        <aside id="tocSide" class="toc-side" hidden aria-label="目录与书签">
+        <aside id="tocSide" class="toc-side" hidden aria-label="目录、书签与划线">
           <div class="toc-head">
-            <div class="toc-tabs" role="tablist" aria-label="目录与书签">
+            <div class="toc-tabs" role="tablist" aria-label="目录、书签与划线">
               <button id="tocTabToc" class="toc-tab active" type="button" role="tab" aria-selected="true" aria-controls="tocSideList">目录</button>
               <button id="tocTabMarks" class="toc-tab" type="button" role="tab" aria-selected="false" aria-controls="bookmarkList">书签 <span id="tocMarksCount" class="toc-count">0</span></button>
+              <button id="tocTabHighlights" class="toc-tab" type="button" role="tab" aria-selected="false" aria-controls="highlightList">划线 <span id="tocHighlightsCount" class="toc-count">0</span></button>
             </div>
             <button id="btnTocClose" class="toc-close" type="button" title="收起目录" aria-label="收起目录">✕</button>
           </div>
           <div id="tocSideList" class="toc-list" role="tabpanel"></div>
           <div id="bookmarkList" class="toc-list" role="tabpanel" hidden></div>
+          <div id="highlightList" class="toc-list" role="tabpanel" hidden></div>
         </aside>
         <div class="reading-scroll">
           <article id="article" class="article"></article>
@@ -119,18 +120,13 @@ window.addEventListener('unhandledrejection', e => {
     <div id="vocabMount"></div>
   </section>
 
-  <!-- 生词本 -->
-  <section id="page-study" class="page">
-    <div id="studyMount"></div>
-  </section>
-
   <!-- 设置 -->
   <section id="page-settings" class="page">
     <div id="settingsMount"></div>
   </section>
 </main>
 
-<!-- 目录与书签：从左侧滑出的非覆盖式推挤侧栏（见 #readingBody） -->
+<!-- 目录 / 书签 / 划线：从左侧滑出的悬浮抽屉（不挤压正文） -->
 <button id="tocFab" class="toc-fab" type="button" title="目录 / 书签" aria-controls="tocSide" aria-expanded="false" hidden>
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
 </button>
@@ -162,8 +158,12 @@ window.addEventListener('unhandledrejection', e => {
   </div>
 </div>
 
-<!-- 划词翻译浮动按钮 -->
-<button id="selTransBtn" class="btn btn-primary btn-sm" hidden>翻译</button>
+<!-- 划词工具条：翻译 / 问 AI / 划线 -->
+<div id="selBar" class="sel-bar" hidden role="toolbar" aria-label="划词操作">
+  <button id="selTransBtn" class="btn btn-primary btn-sm" data-sel="trans">翻译</button>
+  <button id="selAiBtn" class="btn btn-sm" data-sel="ai" title="用长难句修剪法分析句式">问 AI</button>
+  <button id="selMarkBtn" class="btn btn-sm" data-sel="mark" title="给所选句子划线">划线</button>
+</div>
 
 <!-- 点词悬浮窗 -->
 <div id="wordPopup" class="word-popup" hidden></div>
@@ -216,7 +216,7 @@ window.addEventListener('unhandledrejection', e => {
 <script src="js/app.js"></script>
 <div id="dropOverlay" hidden>
   <div class="drop-overlay-box">
-    <div class="drop-overlay-icon">📥</div>
+    <div class="drop-overlay-icon"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
     <p><b>松开鼠标，导入书籍</b></p>
     <p class="drop-overlay-sub">EPUB / MOBI / TXT / PDF · 页面任意位置均可放置</p>
   </div>

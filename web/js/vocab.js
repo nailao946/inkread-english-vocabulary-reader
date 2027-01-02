@@ -1,5 +1,4 @@
-/* 墨阶 InkLadder — 词库 / 生词本页面
-   mount() 同时服务于「词库」和「生词本」两个入口（fixed 参数区分） */
+/* 墨阶 InkLadder — 词库页面（导入 / 筛选 / 批量操作 / 导出 / 全量备份） */
 window.IR = window.IR || {};
 
 IR.vocab = {
@@ -14,6 +13,37 @@ IR.vocab = {
     document.dispatchEvent(new CustomEvent('ir:vocabchange'));
   },
 
+  /* ---------- 来源展示：内部仍保存 reader / inkread-plugin 等原始值，界面显示平台友好名 + 悬浮详情 ---------- */
+  platformLabel() {
+    const p = (IR.shell && IR.shell.platform) ? String(IR.shell.platform).toLowerCase() : '';
+    if (p === 'android') return 'Android';
+    if (p === 'mac') return 'MAC';
+    if (window.chrome && window.chrome.webview) return 'PC';
+    if (window.chrome && window.chrome.runtime && window.chrome.runtime.id && /^chrome-extension:/i.test(location.protocol)) return 'Plugin';
+    return 'Web';
+  },
+  sourceLabel(e) {
+    const s = String((e && e.source) || 'reader');
+    if (/plugin/i.test(s)) return 'Plugin';
+    if (s === 'reader') return this.platformLabel();
+    if (s === '导入' || s === '批量') return s;
+    return s;
+  },
+  sourceTitle(e) {
+    const s = String((e && e.source) || 'reader');
+    if (s === 'reader') {
+      const parts = [];
+      if (e.originBook) parts.push('《' + e.originBook + '》');
+      if (e.originChapter) parts.push(e.originChapter);
+      return '来自阅读器' + (parts.length ? ' · ' + parts.join(' · ') : '');
+    }
+    if (/plugin/i.test(s)) return '来自浏览器插件' + (e.originUrl ? ' · ' + e.originUrl : '');
+    if (s === '导入') return '来自导入词表';
+    if (s === '批量') return '批量标记加入';
+    return '来源：' + s;
+  },
+
+  /* opts: { locked, source, origin:{ book, chapter, url, bi } } */
   async mark(word, display, status, meaning, opts) {
     const now = Date.now();
     const old = await IR.vocabStore.get(word);
@@ -22,9 +52,23 @@ IR.vocab = {
       word,
       display: display || (old && old.display) || word,
       meaning: meaning != null && meaning !== '' ? meaning : (old && old.meaning) || '',
-      status, source: old && old.source || 'reader', updatedAt: now,
-      addedAt: old && old.addedAt || now
+      status,
+      source: (old && old.source) || (opts && opts.source) || 'reader',
+      updatedAt: now,
+      addedAt: (old && old.addedAt) || now
     };
+    if (old) {
+      for (const k of ['originBook', 'originChapter', 'originUrl', 'originBi']) {
+        if (old[k] != null) entry[k] = old[k];
+      }
+    }
+    const org = opts && opts.origin;
+    if (org) {
+      if (org.book) entry.originBook = org.book;
+      if (org.chapter) entry.originChapter = org.chapter;
+      if (org.url) entry.originUrl = org.url;
+      if (org.bi != null) entry.originBi = org.bi;
+    }
     if (locked) entry.meaningLocked = true;
     await IR.vocabStore.put(entry);
     if (this.statusMap) this.statusMap.set(word, status);
@@ -40,8 +84,7 @@ IR.vocab = {
     document.dispatchEvent(new CustomEvent('ir:vocabchange'));
   },
 
-  /* 释义回填：仅当词条存在且释义为空时写入（词典/翻译结果回存词表，不覆盖已有内容）。
-     配合「点词即入生词本」：第二次点同一词直接从词表取中文，不再消耗翻译接口 */
+  /* 释义回填：仅当词条存在且释义为空时写入（词典/翻译结果回存词表，不覆盖已有内容）。 */
   async fillMeaning(word, meaning) {
     const m = String(meaning || '').trim();
     if (!m) return;
@@ -66,7 +109,6 @@ IR.vocab = {
     const covered = k => {
       if (!k) return true;
       if (norms.some(n => n === k || n.includes(k))) return true;
-      /* 旧版把多行词典释义压成一行时，可由已收录的几行拼出来 → 也视为重复 */
       if (norms.length > 1 && norms.join('').includes(k)) return true;
       return false;
     };
@@ -81,8 +123,8 @@ IR.vocab = {
     return out.join('\n');
   },
 
-  /* 直接写入完整释义（保留原状态/来源；内容没变不重复写库）
-     opts.locked=true 表示这是用户点「覆盖」明确钉住的释义：之后点词不再自动并入离线词典旧释义 */
+  /* 直接写入完整释义（保留原状态/来源/出处；内容没变不重复写库）
+     opts.locked=true 表示用户点「覆盖」明确钉住的释义：之后点词不再自动并入旧释义 */
   async setMeaning(word, meaning, display, opts) {
     const m = String(meaning || '').trim();
     if (!m) return null;
@@ -90,22 +132,23 @@ IR.vocab = {
     const same = old && String(old.meaning || '').trim() === m;
     const wantLocked = opts && opts.locked != null ? !!opts.locked : !!(old && old.meaningLocked);
     if (same && (!!(old && old.meaningLocked)) === wantLocked) return m;
-    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', m, { locked: wantLocked });
+    const o = Object.assign({}, opts || {}, { locked: wantLocked });
+    await this.mark(word, display || (old && old.display) || word, old ? old.status : 'new', m, o);
     return m;
   },
 
   /* 追加新释义：保留原有释义，新意思单独一行并入（同一意思不重复追加） */
-  async addMeaning(word, meaning, display) {
+  async addMeaning(word, meaning, display, opts) {
     const sense = String(meaning || '').trim();
     if (!sense) return null;
     const old = await IR.vocabStore.get(word);
     const cur = old && old.meaning ? String(old.meaning).trim() : '';
     const merged = this.mergeMeanings(cur, sense);
     if (merged === cur) return cur;
-    return this.setMeaning(word, merged, display);
+    return this.setMeaning(word, merged, display, opts);
   },
 
-  /* 批量标记（M2）：一次事务写入 + 重建 statusMap */
+  /* 批量标记：一次事务写入 + 重建 statusMap */
   async bulkMark(words, status) {
     const now = Date.now();
     const byWord = new Map(this.cache.map(e => [e.word, e]));
@@ -119,25 +162,29 @@ IR.vocab = {
     await this.reload();
   },
 
-  /* 批量移除（M2） */
+  /* 批量移除 */
   async bulkRemove(words) {
     await Promise.all(words.map(w => IR.vocabStore.remove(w)));
     await this.reload();
   },
 
-  /* ---------- 页面挂载（词库 / 生词本共用） ---------- */
-  mount(mountEl, opts) {
-    const fixed = (opts && opts.fixed) || null;   /* 生词本页固定 status='new' */
-    const isStudy = fixed === 'new';
+  /* ---------- 页面挂载 ---------- */
+  mount(mountEl) {
     mountEl.innerHTML = `
       <div class="vocab-toolbar">
-        ${isStudy ? '' : '<button class="btn btn-primary" data-act="import">导入词表</button>'}
-        ${isStudy ? '' : '<button class="btn btn-ghost" data-act="export-xlsx">导出词表</button>'}
-        <button class="btn btn-ghost" data-act="export">导出备份</button>
+        <button class="btn btn-primary" data-act="import">导入词表</button>
+        <button class="btn btn-ghost" data-act="export-xlsx">导出词表</button>
         <div class="vocab-tabs" data-role="tabs"></div>
         <input class="input vocab-search" data-role="search" placeholder="搜索单词…">
       </div>
       <div class="vocab-meta" data-role="meta"></div>
+      <div class="vocab-table">
+        <div class="vrow vhead">
+          <span class="v-chk"><input type="checkbox" data-check-all title="全选 / 取消全选当前列表" aria-label="全选当前列表"></span>
+          <span>单词</span><span>释义</span><span>状态</span><span>来源</span><span>操作</span>
+        </div>
+        <div data-role="rows"></div>
+      </div>
       <div class="batch-bar" data-role="batch" hidden>
         <span>已选 <b data-role="selcount">0</b> 个</span>
         <button class="btn btn-sm st-learning" data-bulk="learning">标为在学</button>
@@ -145,44 +192,60 @@ IR.vocab = {
         <button class="btn btn-sm btn-danger" data-bulk="del">移除所选</button>
         <button class="btn btn-sm btn-ghost" data-bulk="clear">取消选择</button>
       </div>
-      <div class="vocab-table">
-        <div class="vrow vhead"><span class="v-chk"></span><span>单词</span><span>释义</span><span>状态</span><span>来源</span><span>操作</span></div>
-        <div data-role="rows"></div>
-      </div>`;
+      <button class="btn btn-sm vocab-top" type="button" data-role="top" title="回到顶部" aria-label="回到顶部" hidden>↑ 顶部</button>`;
     const st = {
-      mountEl, fixed, filter: fixed || 'all', query: '', selected: new Set(),
+      mountEl, filter: 'all', query: '', selected: new Set(),
       rowsEl: IR.$('[data-role="rows"]', mountEl),
       metaEl: IR.$('[data-role="meta"]', mountEl),
       tabsEl: IR.$('[data-role="tabs"]', mountEl),
       searchEl: IR.$('[data-role="search"]', mountEl),
       batchEl: IR.$('[data-role="batch"]', mountEl),
+      topEl: IR.$('[data-role="top"]', mountEl),
+      selectAllEl: IR.$('[data-check-all]', mountEl),
       rendered: 0, filtered: []
     };
     mountEl._state = st;
 
-    if (!fixed) {
-      st.tabsEl.innerHTML = ['all', 'known', 'learning', 'new'].map(f =>
-        `<button class="chip chip-btn${f === 'all' ? ' active' : ''}" data-f="${f}">${{ all: '全部', known: '已学', learning: '在学', new: '生词本' }[f]}</button>`).join('');
-      st.tabsEl.addEventListener('click', e => {
-        const b = e.target.closest('[data-f]');
-        if (!b) return;
-        st.filter = b.dataset.f;
-        IR.$$('.chip', st.tabsEl).forEach(c => c.classList.toggle('active', c === b));
-        this.renderList(st);
-      });
-    } else {
-      st.tabsEl.innerHTML = '<span class="chip active">生词本</span>';
-    }
+    st.tabsEl.innerHTML = ['all', 'known', 'learning', 'new'].map(f =>
+      `<button class="chip chip-btn${f === 'all' ? ' active' : ''}" data-f="${f}">${{ all: '全部', known: '已学', learning: '在学', new: '生词' }[f]}</button>`).join('');
+    st.tabsEl.addEventListener('click', e => {
+      const b = e.target.closest('[data-f]');
+      if (!b) return;
+      const changed = st.filter !== b.dataset.f;
+      st.filter = b.dataset.f;
+      if (changed) st.selected.clear();
+      IR.$$('.chip', st.tabsEl).forEach(c => c.classList.toggle('active', c === b));
+      this.renderList(st);
+    });
     st.searchEl.addEventListener('input', IR.debounce(() => { st.query = st.searchEl.value.trim().toLowerCase(); this.renderList(st); }, 150));
     mountEl.addEventListener('click', e => {
       const act = e.target.closest('[data-act]');
       if (!act) return;
       if (act.dataset.act === 'import') this.openImportModal();
-      if (act.dataset.act === 'export') IR.exportBackup();
-      if (act.dataset.act === 'export-xlsx') IR.exportVocabExcel();
+      if (act.dataset.act === 'export-xlsx') this.openExportModal();
     });
-    /* 行内操作（状态按钮 / 删除 / 复选框） */
+    mountEl.addEventListener('change', e => {
+      const all = e.target.closest('[data-check-all]');
+      if (!all) return;
+      st.filtered.forEach(entry => {
+        if (all.checked) st.selected.add(entry.word); else st.selected.delete(entry.word);
+      });
+      IR.$$('[data-check]', st.rowsEl).forEach(chk => {
+        const word = chk.closest('[data-w]').dataset.w;
+        const on = st.selected.has(word);
+        chk.checked = on;
+        chk.closest('[data-w]').classList.toggle('row-selected', on);
+      });
+      this._syncBatch(st);
+    });
+    /* 行内操作（点击单词发音 / 状态按钮 / 删除 / 复选框） */
     st.rowsEl.addEventListener('click', async e => {
+      const wordEl = e.target.closest('.v-word');
+      if (wordEl) {
+        const w = wordEl.dataset.say || wordEl.textContent.trim();
+        if (w) IR.tts.speak(w);
+        return;
+      }
       const btn = e.target.closest('[data-op]');
       if (!btn) return;
       const word = btn.closest('[data-w]').dataset.w;
@@ -196,6 +259,14 @@ IR.vocab = {
       }
       this.renderList(st);
     });
+    st.rowsEl.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const wordEl = e.target.closest('.v-word');
+      if (!wordEl) return;
+      e.preventDefault();
+      const w = wordEl.dataset.say || wordEl.textContent.trim();
+      if (w) IR.tts.speak(w);
+    });
     st.rowsEl.addEventListener('change', e => {
       const chk = e.target.closest('[data-check]');
       if (!chk) return;
@@ -204,7 +275,7 @@ IR.vocab = {
       chk.closest('[data-w]').classList.toggle('row-selected', chk.checked);
       this._syncBatch(st);
     });
-    /* 批量操作条 */
+    /* 批量操作条（固定在底部，滚到列表深处也能直接操作） */
     st.batchEl.addEventListener('click', async e => {
       const b = e.target.closest('[data-bulk]');
       if (!b) return;
@@ -224,6 +295,15 @@ IR.vocab = {
       }
       this.renderList(st);
     });
+    /* 回到顶部 */
+    const syncTop = () => {
+      const page = IR.$('#page-vocab');
+      const active = !!(page && page.classList.contains('active'));
+      st.topEl.hidden = !(active && (window.scrollY || 0) > 240);
+    };
+    window.addEventListener('scroll', syncTop, { passive: true });
+    st.topEl.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    st._syncTop = syncTop;
     /* 无限滚动 */
     const io = new IntersectionObserver(entries => {
       if (entries[0].isIntersecting && st.rendered < st.filtered.length) this._appendRows(st);
@@ -232,6 +312,7 @@ IR.vocab = {
     st.rowsEl.parentNode.appendChild(sentinel);
     io.observe(sentinel);
     this.renderList(st);
+    syncTop();
   },
 
   renderList(st) {
@@ -242,20 +323,32 @@ IR.vocab = {
     st.rowsEl.innerHTML = '';
     const counts = { all: this.cache.length, known: 0, learning: 0, new: 0 };
     for (const e of this.cache) if (counts[e.status] != null) counts[e.status]++;
-    st.metaEl.textContent = isStudyText(st)
-      ? `生词本 ${counts.new} 词 · 阅读时点击「＋ 生词本」收集`
-      : `词库 ${counts.all} 词 · 已学 ${counts.known} · 在学 ${counts.learning} · 生词本 ${counts.new}`;
+    st.metaEl.textContent = `词库 ${counts.all} 词 · 已学 ${counts.known} · 在学 ${counts.learning} · 生词 ${counts.new}` +
+      (st.query ? ` · 匹配 ${st.filtered.length}` : '');
     if (!st.filtered.length) {
-      st.rowsEl.innerHTML = `<div class="vocab-empty">${st.query ? '没有匹配的单词' : (st.fixed ? '生词本还是空的——阅读时点开单词，按「＋ 生词本」收集' : '词库还是空的，点右上角「导入词表」开始')}</div>`;
+      const msg = st.query ? '没有匹配的单词'
+        : st.filter === 'all' ? '词库还是空的，点上方「导入词表」开始'
+        : `还没有标记为「${this.statusText[st.filter] || st.filter}」的单词`;
+      st.rowsEl.innerHTML = `<div class="vocab-empty">${IR.esc(msg)}</div>`;
     } else {
       this._appendRows(st);
     }
-    function isStudyText(s) { return !!s.fixed; }
+    this._syncBatch(st);
   },
 
   _syncBatch(st) {
     IR.$('[data-role="selcount"]', st.batchEl).textContent = st.selected.size;
     st.batchEl.hidden = st.selected.size === 0;
+    const all = st.selectAllEl;
+    if (all) {
+      const total = st.filtered.length;
+      let hit = 0;
+      for (const e of st.filtered) if (st.selected.has(e.word)) hit++;
+      all.disabled = total === 0;
+      all.checked = total > 0 && hit === total;
+      all.indeterminate = hit > 0 && hit < total;
+    }
+    if (st._syncTop) setTimeout(st._syncTop, 0);
   },
 
   _appendRows(st) {
@@ -265,12 +358,13 @@ IR.vocab = {
     for (let i = st.rendered; i < end; i++) {
       const e = st.filtered[i];
       const row = IR.el('div', { class: 'vrow' + (st.selected.has(e.word) ? ' row-selected' : ''), 'data-w': e.word });
+      const srcLabel = this.sourceLabel(e), srcTip = this.sourceTitle(e);
       row.innerHTML = `
-        <span class="v-chk"><input type="checkbox" data-check ${st.selected.has(e.word) ? 'checked' : ''}></span>
-        <span class="v-word">${IR.esc(e.display || e.word)}</span>
+        <span class="v-chk"><input type="checkbox" data-check ${st.selected.has(e.word) ? 'checked' : ''} aria-label="选择 ${IR.esc(e.display || e.word)}"></span>
+        <span class="v-word" data-say="${IR.esc(e.display || e.word)}" role="button" tabindex="0" title="点击发音">${IR.esc(e.display || e.word)}</span>
         <span class="v-meaning" title="${IR.esc(String(e.meaning || '').replace(/\\r\\n|\\n|\\r/g, ' ').replace(/\r?\n/g, ' '))}">${IR.escLines(e.meaning || '—')}</span>
         <span class="chip st-${e.status}">${this.statusText[e.status] || e.status}</span>
-        <span class="v-src">${IR.esc(e.source || '')}</span>
+        <span class="v-src" title="${IR.esc(srcTip)}">${IR.esc(srcLabel)}</span>
         <span class="v-ops">
           <button class="btn btn-sm st-learning" data-op="learning" title="标为在学">在学</button>
           <button class="btn btn-sm st-known" data-op="known" title="标为已学">已学</button>
@@ -290,7 +384,7 @@ IR.vocab = {
       <div class="modal-body">
         <div class="import-tabs">
           <button class="chip chip-btn active" data-tab="file">文件导入</button>
-          <button class="chip chip-btn" data-tab="paste">粘贴导入</button>
+          <button class="chip btn-ghost" data-tab="paste">粘贴导入</button>
         </div>
         <div data-pane="file">
           <label class="file-label">
@@ -307,6 +401,7 @@ IR.vocab = {
           <select class="input" data-status style="width:130px">
             <option value="known">已学</option>
             <option value="learning">在学</option>
+            <option value="new">生词</option>
           </select>
         </div>
         <label class="settings-row" style="gap:.4rem">
@@ -328,7 +423,7 @@ IR.vocab = {
         if (!parsed.length) { summary.innerHTML = '等待导入…'; goBtn.disabled = true; return; }
         const known = new Set(IR.vocab.cache.map(e => e.word));
         const dup = parsed.filter(p => known.has(p.word)).length;
-        summary.innerHTML = `解析到 <b>${parsed.length}</b> 个单词` + (dup ? `，其中 <b>${dup}</b> 个已在词库` : '') + `，将标记为「<b>${statusSel.value === 'known' ? '已学' : '在学'}</b>」`;
+        summary.innerHTML = `解析到 <b>${parsed.length}</b> 个单词` + (dup ? `，其中 <b>${dup}</b> 个已在词库` : '') + `，将标记为「<b>${IR.vocab.statusText[statusSel.value] || statusSel.value}</b>」`;
         goBtn.disabled = false;
       };
       statusSel.addEventListener('change', setSummary);
@@ -349,10 +444,11 @@ IR.vocab = {
         try {
           if (/\.(xlsx|xls)$/i.test(f.name)) {
             const wb = XLSX.read(await f.arrayBuffer());
-            const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
-            parsed = rows.map(r => (r[0] + '')).join('\n') ? IR.importers.parseVocabLines(rows.map(r => [r[0], r[1]].filter(x => x != null && x !== '').join('\t')).join('\n')) : [];
+            const text = this._xlsxToVocabText(wb);
+            parsed = IR.importers.parseVocabLines(text);
           } else {
-            const text = new TextDecoder(IR.importers.detectEncoding(new Uint8Array(await f.arrayBuffer()))).decode(await f.arrayBuffer());
+            const buf = await f.arrayBuffer();
+            const text = new TextDecoder(IR.importers.detectEncoding(new Uint8Array(buf))).decode(buf);
             parsed = IR.importers.parseVocabLines(text);
           }
           setSummary();
@@ -363,6 +459,38 @@ IR.vocab = {
         setSummary();
       }, 200));
     });
+  },
+
+  /* Excel → 词表文本：自动识别表头（单词/释义/状态/来源），兼容本软件导出的完整词表与普通两列表格 */
+  _xlsxToVocabText(wb) {
+    const SHEET_NAMES = ['单词表', '词库', '背默表'];
+    let sheet = null;
+    for (const n of SHEET_NAMES) if (wb.Sheets[n]) { sheet = wb.Sheets[n]; break; }
+    if (!sheet) sheet = wb.Sheets[wb.SheetNames[0]];
+    if (!sheet) return '';
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    if (!rows.length) return '';
+    let header = -1, ci = { word: 0, meaning: 1 };
+    const norm = v => String(v == null ? '' : v).trim().toLowerCase();
+    for (let i = 0; i < Math.min(5, rows.length); i++) {
+      const r = rows[i] || [];
+      const wi = r.findIndex(c => /^(单词|word|英文|vocabulary)$/.test(norm(c)));
+      if (wi >= 0) {
+        header = i;
+        ci = { word: wi, meaning: r.findIndex(c => /^(释义|中文|meaning|翻译)$/.test(norm(c))) };
+        break;
+      }
+    }
+    if (header < 0 && rows[0] && /^(单词|word)$/.test(norm(rows[0][0]))) header = 0;
+    const lines = [];
+    for (let i = header >= 0 ? header + 1 : 0; i < rows.length; i++) {
+      const r = rows[i] || [];
+      const w = String(r[ci.word] == null ? '' : r[ci.word]).trim();
+      if (!w || /^(单词|word)$/i.test(w)) continue;
+      const m = ci.meaning >= 0 ? String(r[ci.meaning] == null ? '' : r[ci.meaning]).replace(/\s*\n\s*/g, '；').trim() : '';
+      lines.push(m ? w + '\t' + m : w);
+    }
+    return lines.join('\n');
   },
 
   async _doImport(parsed, status, overwrite) {
@@ -389,6 +517,155 @@ IR.vocab = {
     IR.modal.close();
     IR.toast(`导入完成：新增 ${added}，合并 ${merged}`, 'ok');
     document.dispatchEvent(new CustomEvent('ir:vocabimport'));
+  },
+
+  /* ---------- 导出词表：按“已勾选 > 当前状态筛选 > 全部”确定范围；支持多种格式 ---------- */
+  exportScope(st) {
+    const all = this.cache.slice();
+    if (st && st.selected && st.selected.size) {
+      return { entries: all.filter(e => st.selected.has(e.word)), desc: `已勾选 ${st.selected.size} 个单词` };
+    }
+    if (st && st.filter && st.filter !== 'all') {
+      const list = all.filter(e => e.status === st.filter);
+      return { entries: list, desc: `当前筛选「${this.statusText[st.filter] || st.filter}」共 ${list.length} 个` };
+    }
+    return { entries: all, desc: `全部词库 ${all.length} 个` };
+  },
+  _singleLineMeaning(meaning) {
+    return String(meaning || '').replace(/\\r\\n|\\n|\\r/g, '；').replace(/\r?\n/g, '；').replace(/\s+/g, ' ').trim();
+  },
+  _isSingleWord(e) {
+    return /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(String((e && e.word) || '').trim());
+  },
+  openExportModal() {
+    const st = IR.$('#vocabMount') && IR.$('#vocabMount')._state;
+    const scope = this.exportScope(st);
+    const eligible = scope.entries.filter(e => this._isSingleWord(e)).length;
+    const fmtInfo = {
+      bbdc: { name: '不背单词 TXT', desc: '每行一个纯英文单词，自动过滤词组；不背单词要求成功识别不少于 20 个单词。' },
+      momo: { name: '默默记单词 TXT', desc: '每行「单词 + 释义」（Tab 分隔，释义压成单行），适合支持释义的背单词导入。' },
+      'excel-dictation': { name: 'Excel 背默格式', desc: '生成「背默表」和「默写纸」两个工作表，含单词、释义和空白默写栏，可直接打印。' },
+      'excel-full': { name: 'Excel 完整词表', desc: '包含单词、释义、状态、来源四列，可再次导入本软件。' }
+    };
+    IR.modal.open(`
+      <h3>导出词表 <button class="btn btn-sm btn-ghost modal-close" data-x>✕ 关闭</button></h3>
+      <div class="modal-body">
+        <div class="export-scope" data-export-scope>导出范围：<b>${IR.esc(scope.desc)}</b></div>
+        <div class="export-formats" data-export-formats>
+          ${Object.keys(fmtInfo).map((id, i) => `
+            <label class="export-fmt${i === 0 ? ' selected' : ''}">
+              <input type="radio" name="exportFmt" value="${id}" data-export-fmt ${i === 0 ? 'checked' : ''}>
+              <span class="export-fmt-main"><b>${fmtInfo[id].name}</b><i>${fmtInfo[id].desc}</i></span>
+            </label>`).join('')}
+        </div>
+        <div class="import-summary" data-export-note></div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" data-x>取消</button>
+          <button class="btn btn-primary" data-export-go disabled>导出</button>
+        </div>
+      </div>`, box => {
+      const goBtn = IR.$('[data-export-go]', box);
+      const note = IR.$('[data-export-note]', box);
+      const sync = () => {
+        const sel = IR.$('[data-export-fmt]:checked', box);
+        const fmt = sel ? sel.value : '';
+        IR.$$('.export-fmt', box).forEach(l => l.classList.toggle('selected', l.querySelector('input').checked));
+        if (!scope.entries.length) {
+          note.innerHTML = '<span style="color:var(--danger)">当前范围内没有可导出的单词。</span>';
+          goBtn.disabled = true;
+          return;
+        }
+        if (fmt === 'bbdc' && eligible < 20) {
+          note.innerHTML = `<span style="color:var(--danger)">不背单词要求至少 20 个可识别的纯单词；当前只有 <b>${eligible}</b> 个（词组不计入），请多勾选一些单词或改选其它格式。</span>`;
+          goBtn.disabled = true;
+          return;
+        }
+        if (fmt === 'bbdc') note.innerHTML = `将导出 <b>${eligible}</b> 个纯英文单词（共 ${scope.entries.length} 个词条，词组已自动跳过）。`;
+        else note.innerHTML = `将导出 <b>${scope.entries.length}</b> 个词条。`;
+        goBtn.disabled = false;
+      };
+      box.addEventListener('change', e => { if (e.target.closest('[data-export-fmt]')) sync(); });
+      box.addEventListener('click', e => {
+        if (e.target.closest('[data-x]')) { IR.modal.close(); return; }
+        if (e.target.closest('[data-export-go]')) {
+          const sel = IR.$('[data-export-fmt]:checked', box);
+          if (!sel) return;
+          IR.modal.close();
+          this._doExport(scope.entries, sel.value);
+        }
+      });
+      sync();
+    });
+  },
+  async _saveBytes(filename, mime, bytes) {
+    if (IR.shell && IR.shell.canSave) {
+      try {
+        const r = await IR.shell.saveBytes(filename, mime, bytes);
+        if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); else IR.toast('已导出：' + filename, 'ok'); }
+        else IR.toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
+        return r;
+      } catch (e) { IR.toast('保存失败：' + ((e && e.message) || e), 'err'); return { ok: false, error: String(e) }; }
+    }
+    const blob = new Blob([bytes], { type: mime });
+    const a = IR.el('a', { href: URL.createObjectURL(blob), download: filename });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return { ok: true, path: filename, via: 'download' };
+  },
+  async _doExport(entries, fmt) {
+    if (!entries.length) return;
+    const stamp = IR.fmtDate(Date.now());
+    const enc = new TextEncoder();
+    if (fmt === 'bbdc') {
+      const words = entries.filter(e => this._isSingleWord(e)).map(e => e.word);
+      if (words.length < 20) {
+        return IR.toast(`不背单词至少需要 20 个可识别的纯单词（当前 ${words.length} 个，词组不计入）`, 'err');
+      }
+      const text = words.join('\r\n') + '\r\n';
+      const r = await this._saveBytes('inkladder-不背单词-' + stamp + '.txt', 'text/plain;charset=utf-8', enc.encode(text));
+      if (r && r.ok) IR.toast(`已导出 ${words.length} 个单词（不背单词 TXT）`, 'ok');
+      return;
+    }
+    if (fmt === 'momo') {
+      const text = entries.map(e => {
+        const m = this._singleLineMeaning(e.meaning);
+        return (e.display || e.word) + (m ? '\t' + m : '');
+      }).join('\r\n') + '\r\n';
+      const r = await this._saveBytes('inkladder-默默记单词-' + stamp + '.txt', 'text/plain;charset=utf-8', enc.encode(text));
+      if (r && r.ok) IR.toast(`已导出 ${entries.length} 个单词（默默记单词 TXT）`, 'ok');
+      return;
+    }
+    if (typeof XLSX === 'undefined') return IR.toast('Excel 组件未加载，请通过本地服务器打开', 'err');
+    const wb = XLSX.utils.book_new();
+    if (fmt === 'excel-dictation') {
+      const rows = [['序号', '单词', '释义', '默写']];
+      entries.forEach((e, i) => rows.push([i + 1, e.display || e.word, this._singleLineMeaning(e.meaning), '']));
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = [{ wch: 7 }, { wch: 20 }, { wch: 46 }, { wch: 24 }];
+      XLSX.utils.book_append_sheet(wb, ws, '背默表');
+      const paper = [['序号', '释义提示', '默写单词']];
+      entries.forEach((e, i) => paper.push([i + 1, this._singleLineMeaning(e.meaning) || '（无释义）', '']));
+      const ws2 = XLSX.utils.aoa_to_sheet(paper);
+      ws2['!cols'] = [{ wch: 7 }, { wch: 50 }, { wch: 26 }];
+      XLSX.utils.book_append_sheet(wb, ws2, '默写纸');
+      const fname = 'inkladder-背默-' + stamp + '.xlsx';
+      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const r = await this._saveBytes(fname, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array(buf));
+      if (r && r.ok) IR.toast(`已导出 ${entries.length} 个单词（Excel 背默格式）`, 'ok');
+      return;
+    }
+    /* excel-full */
+    const rows = [['单词', '释义', '状态', '来源']];
+    for (const e of entries) {
+      rows.push([e.display || e.word, e.meaning || '', this.statusText[e.status] || e.status, this.sourceLabel(e)]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, ws, '单词表');
+    const fname = 'inkladder-词表-' + stamp + '.xlsx';
+    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const r = await this._saveBytes(fname, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array(buf));
+    if (r && r.ok) IR.toast(`已导出 ${entries.length} 个单词（Excel 完整词表）`, 'ok');
   }
 };
 
@@ -435,7 +712,6 @@ IR._saveBackupJson = async (obj, filename, opts) => {
     try { r = await IR.filestore.writeBackup(filename, text); }
     catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (r && r.ok) return { ok: true, path: r.path || ('backups/' + filename), via: 'store' };
-    /* 存档目录能用但写入失败（无权限 / 路径异常）时直接报错，不静默改存到 Downloads */
     if (r && !r.unavailable) return { ok: false, error: r.error || '写入存档目录失败' };
   }
   if (IR.shell && IR.shell.canSave) {
@@ -470,7 +746,6 @@ IR.exportConfig = async () => {
 
 IR.downloadJson = (obj, filename, opts) => {
   const text = opts && opts.compact ? JSON.stringify(obj) : JSON.stringify(obj, null, 1);
-  /* 原生壳（Android / macOS）：交给宿主写到系统下载目录，不走 <a download> */
   if (IR.shell && IR.shell.canSave) {
     return IR.shell.saveText(filename, 'application/json', text).then(r => {
       if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); }
@@ -526,29 +801,11 @@ IR.importConfig = file => new Promise((resolve, reject) => {
   fr.readAsText(file);
 });
 
-/* 导出词表为 Excel（.xlsx，Excel / WPS 均可打开） */
-IR.exportVocabExcel = () => {
+/* 兼容旧入口：导出全部词库为 Excel（完整词表格式） */
+IR.exportVocabExcel = async () => {
+  const entries = IR.vocab.cache.slice();
   if (typeof XLSX === 'undefined') return IR.toast('Excel 组件未加载，请通过本地服务器打开', 'err');
-  const rows = [['单词', '释义', '状态', '来源']];
-  for (const e of IR.vocab.cache) {
-    rows.push([e.display || e.word, e.meaning || '', IR.vocab.statusText[e.status] || e.status, e.source || '']);
-  }
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 14 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, '词库');
-  const fname = 'inkladder-词库-' + IR.fmtDate(Date.now()) + '.xlsx';
-  /* 原生壳（Android / macOS）：XLSX.writeFile 的 <a download> 在 WebView 里不可靠，改成字节交给宿主保存 */
-  if (IR.shell && IR.shell.canSave) {
-    const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    IR.shell.saveBytes(fname, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array(buf)).then(r => {
-      if (r && r.ok) { if (r.path) IR.toast('已保存：' + r.path, 'ok'); }
-      else IR.toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
-    });
-  } else {
-    XLSX.writeFile(wb, fname);
-  }
-  IR.toast('已导出 ' + IR.vocab.cache.length + ' 个单词', 'ok');
+  await IR.vocab._doExport(entries, 'excel-full');
 };
 
 /* 导入备份：
@@ -646,14 +903,12 @@ IR.importBackup = file => new Promise((resolve, reject) => {
       }
       try { if (IR.reader && typeof IR.reader.initShelf === 'function') await IR.reader.initShelf(); } catch (e) { /* 忽略 */ }
 
-      const nBooks = hasBooks ? data.books.length : 0;
-      const nVocab = hasVocab ? data.vocab.length : 0;
       if (hasBooks) {
-        IR.reloadAfterRestore(`恢复完成：${nBooks} 本书 + ${nVocab} 个词 + 全部设置与配置`);
+        IR.reloadAfterRestore(`恢复完成：${data.books.length} 本书 + ${hasVocab ? data.vocab.length : 0} 个词 + 全部设置与配置`);
       } else if (hasSettings) {
-        IR.reloadAfterRestore(`恢复完成：${nVocab} 个单词 + 全部设置`);
+        IR.reloadAfterRestore(`恢复完成：${hasVocab ? data.vocab.length : 0} 个单词 + 全部设置`);
       } else {
-        IR.toast(`恢复完成：${nVocab} 个单词`, 'ok');
+        IR.toast(`恢复完成：${hasVocab ? data.vocab.length : 0} 个单词`, 'ok');
       }
       resolve(true);
     } catch (e) {

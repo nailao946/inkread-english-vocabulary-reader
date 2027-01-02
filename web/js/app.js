@@ -39,7 +39,6 @@ window.IR = window.IR || {};
   /* 词组索引预热（数据驱动词组识别）：后台先加载，读第一本书时通常已就绪 */
   if (IR.phrases && IR.phrases.ensure) IR.phrases.ensure().catch(() => {});
   IR.vocab.mount(IR.$('#vocabMount'));
-  IR.vocab.mount(IR.$('#studyMount'), { fixed: 'new' });
   IR.settingsPage.mount(IR.$('#settingsMount'));
   IR.reader.bindShelf();
   IR.reader.bindPopup();
@@ -62,15 +61,15 @@ window.IR = window.IR || {};
   navBtns.forEach(btn => btn.addEventListener('click', () => {
     navBtns.forEach(b => b.classList.toggle('active', b === btn));
     IR.$$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + btn.dataset.page));
-    if (btn.dataset.page === 'vocab' || btn.dataset.page === 'study') IR.vocab.reload().then(() => {
+    if (btn.dataset.page === 'vocab') IR.vocab.reload().then(() => {
       /* 重新挂载列表（保持筛选） */
-      const st = (btn.dataset.page === 'vocab' ? IR.$('#vocabMount') : IR.$('#studyMount'))._state;
+      const st = IR.$('#vocabMount')._state;
       if (st) IR.vocab.renderList(st);
     });
     window.scrollTo(0, 0);
   }));
 
-  /* 锚点直达：#vocab / #study / #settings / #reader */
+  /* 锚点直达：#vocab / #settings / #reader */
   const applyHash = () => {
     const h = (location.hash || '').replace('#', '');
     const btn = h && IR.$(`.nav-btn[data-page="${h}"]`);
@@ -82,10 +81,8 @@ window.IR = window.IR || {};
   /* 词库变化时同步统计与列表（含插件/磁盘实时拉取进来的新词） */
   document.addEventListener('ir:vocabchange', () => {
     try {
-      ['#vocabMount', '#studyMount'].forEach(sel => {
-        const el = IR.$(sel);
-        if (el && el._state && IR.vocab && typeof IR.vocab.renderList === 'function') IR.vocab.renderList(el._state);
-      });
+      const el = IR.$('#vocabMount');
+      if (el && el._state && IR.vocab && typeof IR.vocab.renderList === 'function') IR.vocab.renderList(el._state);
     } catch (e) { /* 列表未挂载时忽略 */ }
   });
 

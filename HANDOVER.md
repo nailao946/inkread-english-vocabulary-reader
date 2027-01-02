@@ -24,7 +24,7 @@
 ```
 READ/
 ├─ web/                       Web 前端（改动 99% 发生在这里）
-│  ├─ index.html              唯一页面：顶栏/书架/阅读/词库/生词本/设置 的静态骨架 + 脚本加载顺序
+│  ├─ index.html              唯一页面：顶栏/书架/阅读/词库/设置 的静态骨架 + 脚本加载顺序（生词本已合并进词库）
 │  ├─ manifest.json,sw.js     PWA（network-first；桌面版同样会注册）
 │  ├─ css/app.css             全部样式（走 CSS 变量，主题见 THEMES.md）
 │  ├─ css/cloud.css           云同步设置卡片样式（紧凑网格，跟随 5 套主题变量）
@@ -39,7 +39,7 @@ READ/
 │  │  ├─ vocab.js             词库页面 + 备份/配置导入导出（IR.exportBackup/exportConfig/importBackup/importConfig）
 │  │  ├─ filestore.js         磁盘存档（/__store）：settings.json / vocab.csv+json / books/*.json + 自动挂钩 + 词库删除墓碑
 │  │  ├─ cloud.js             云同步与备份（IR.cloud）：WebDAV（坚果云/123云盘/天翼云盘/InfiniCLOUD/Koofr/自定义）+ Google Drive / OneDrive（OAuth 2.0 PKCE）；设置/词库/书本/进度/删书多端同步 + 设置页置顶卡片注入
-│  │  ├─ settings.js          设置页（主题/三色/TTS/翻译接口/大模型/云同步与备份/GitHub 关于）
+│  │  ├─ settings.js          设置页（主题/三色/TTS 本地+外部 API/折叠翻译接口/大模型/云同步与备份/关于）
 │  │  ├─ reader.js            书架（分组/进度/状态/详情）、阅读器、TTS(IR.tts)、朗读队列、词表弹窗
 │  │  ├─ desktop-bridge.js    仅桌面版生效的兜底通道：把翻译请求转成 WebMessage 交宿主 HttpClient
 │  │  ├─ native-shell.js      Android/macOS 原生壳适配层（IR.shell）：平台识别、原生 TTS 垫片(speechSynthesis)、
@@ -317,8 +317,9 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
 19. **阅读器体验增强（2026-12 用户要求）**：
     - **切字体/字号/行距保持当前页**：`bindFont()` 统一调用 `_afterTypographyChange(scrollAnchorBi)`：翻页模式用当前页首个 `[data-bi]` 作锚点走 `_toPageMode(anchorBi)` 重排，滚动模式用 `_topBi()` 记录并滚回同一段；`_repaginate()` 复用锚点逻辑。`_toPageMode()` 在建页并确定 `pageIndex` 后必须同步 `pageEls.forEach(pg => pg.hidden = i !== pageIndex)`（并调用 `_updatePageUI()`/`_updateTocActive()`），否则图片加载/重排后 pageIndex 与页码正确但可见页会停在第 1 页（重开书看似永远第 1 页、左右翻页却基于原页）。
     - **底部页码跳页**：`#pageIndicator` 是按钮，点击后 `_startPageJump()` 在原位置换成 `#pageJumpInput`，回车 `jumpToPage(n)`（校验 1..总页数，后台未排完时先 `_extendPagesChunk()` 补页），Esc/失焦退出；`this._pageJumpEditing` 期间 `_updatePageUI()` 不覆盖输入框。
-    - **左侧滑出目录（非覆盖）**：`#readingBody` 内 `aside#tocSide` 为 flex 侧栏（宽 268px，收起 `toc-closed` 宽 0）；`openToc/closeToc/_applyTocLayout` 通过 `#readingBody.toc-open/toc-closed` 与 `body.reader-toc-open` 推挤 `.reading-scroll`，过渡 270ms 后 `_afterTocResize()` 仅在翻页模式 `_repaginate()`。`#tocSide` 带「目录 / 书签」页签、`#btnTocClose` 关闭、`#tocFab` 左下角开关（打开时隐藏）。`_renderToc()` 每项含 `.toc-title` 与 `.toc-page`（`p.N`）；`_pageForBi/_refreshTocPageNumbers` 翻页取真实页码缓存、滚动按视口高度估算；`_updateTocActive()` 当前视口/页可见章节优先、否则取 `toc.bi <= _currentPosBi()` 最近章节，加 `.active`+`aria-current="location"` 并自动滚动到可见；窄屏（≤760px）点目录跳转后自动收起。离开阅读标签 / 回书架都会收侧栏与清理 `_tocResizeTimer`。
-    - **书签**：每本书 `bookmarks=[{bi,title,snippet,createdAt}]` 按 `bi` 升序；阅读页头 `#btnBookmark` 调 `toggleBookmark()`（`_visibleBiRange()` 判断当前页/视口已有则移除，否则以 `_currentPosBi()` 为锚点并用 `_bookmarkInfo()` 生成章节标题+摘要），`IR.bookStore.put()` 落库并刷新按钮「🔖 已加书签」/`on`/`aria-pressed`；书签页签 `#bookmarkList` 点击 `_tocGo(bi)` 跳转、`.bm-del` 删除（`removeBookmark`）。`cloud.js` 的 `META_FIELDS` 已含 `bookmarks`，随云同步元数据同步；全量备份按整本书 JSON 自然包含。
+    - **左侧滑出目录（悬浮抽屉，不挤压正文）**：`#tocSide` 改为 `position: fixed; left: 0; top: 0; bottom: 0` 的左侧抽屉（宽 `min(308px, 86vw)`，`transform: translateX(-104%)` 收起，`#readingBody.toc-open` 滑出），不再占据文档流、不触发 `_repaginate()`；`_afterTocResize()` 只刷新页码/高亮/书签按钮。`#tocSide` 带「目录 / 书签 / 划线」三个页签（`tocTab`），`#btnTocClose` 关闭、`#tocFab` 左下角开关（打开时隐藏）。`_renderToc()` 每项含 `.toc-title` 与 `.toc-page`（`p.N`）；`_pageForBi/_refreshTocPageNumbers` 翻页取真实页码缓存、滚动按视口高度估算；`_updateTocActive()` 当前视口/页可见章节优先、否则取 `toc.bi <= _currentPosBi()` 最近章节，加 `.active`+`aria-current="location"` 并自动滚动到可见；`_tocGo()` 跳转后收起抽屉。
+    - **翻页模式锁滚**：`_applyMode()` 在阅读中且 `mode==='page'` 时给 `body` 加 `reader-paged`、`#readingBody` 加 `page-mode`；CSS 锁定 `html/body` 纵向滚动，滚轮只在 `#article` 内翻页，`bindPageNav()` 的 window 级 wheel 在正文外直接 `preventDefault()`。
+    - **书签**：每本书 `bookmarks=[{bi,title,snippet,createdAt}]` 按 `bi` 升序；阅读页头 `#btnBookmark` 为纯文字按钮（无彩色 emoji，状态「书签 / 已加书签」），调 `toggleBookmark()`（`_visibleBiRange()` 判断当前页/视口已有则移除，否则以 `_currentPosBi()` 为锚点并用 `_bookmarkInfo()` 生成章节标题+摘要），`IR.bookStore.put()` 落库并刷新 `on`/`aria-pressed`；书签页签 `#bookmarkList` 点击 `_tocGo(bi)` 跳转、`.bm-del` 删除（`removeBookmark`）。`cloud.js` 的 `META_FIELDS` 已含 `bookmarks`，随云同步元数据同步；全量备份按整本书 JSON 自然包含。
     - **PC 版禁 Ctrl+滚轮缩放**：WPF `MainWindow.xaml.cs` 在 `EnsureCoreWebView2Async` 后设置 `Settings.IsZoomControlEnabled=false`、`IsPinchZoomEnabled=false`、`ZoomFactor=1.0`；`web/js/desktop-bridge.js` 在检测到 `window.chrome.webview` 时追加 capture 阶段 `wheel` 监听，`e.ctrlKey` 时 `preventDefault()`（`passive:false` 双保险）。纯浏览器/移动端不受影响。
 20. **翻页控件与阅读进度修复（2026-12 用户要求）**：
     - 翻页模式取消左右悬浮箭头按钮（`web/index.html` 不再有 `#pageNav` / `#btnPrevPage` / `#btnNextPage`，对应 CSS / JS 引用移除）；翻页保留自定义快捷键、触屏左右滑动，并新增 `#article` 的 `wheel` 监听（鼠标滚轮或触控板横向/纵向滑动，一次手势只翻一页，Ctrl/Meta+滚轮不拦截，译文/翻译面板内不触发）。
@@ -327,6 +328,16 @@ InkLadder.app（SwiftPM 二进制 + Info.plist + AppIcon.icns + Resources/web）
     - **原生返回键**：`native-shell.js` `back()` 先判断 `#readingBody.toc-open` 并点击 `#btnTocClose`。
     - **设置 → GitHub → 检测更新**：优先读 `https://github.com/<repo>/releases.atom`（网页域不占 API 限流；Web/PC 走本地转发，插件版扩展后台直连），解析第一条 `<entry>` 的 `/releases/tag/<tag>` 与链接；Atom 失败/解析不到再兜底走 `api.github.com/repos/<repo>/releases/latest`（未登录 REST API 每小时 60 次，共享出口 IP 容易 403 rate limit，错误会提示「GitHub 接口限流」）。版本比较 `parseVer/cmpVer` 去掉前缀 `v` 并逐段数字比较，兼容 `v0.8.0` / `0.8.0`。
 20. **密钥永不入库**：API Key 只出现在 localStorage 与用户自己的 `settings.json`；开启云同步且勾选「同步 API Key」时，它们会随 `settings.json` 上传到用户自己的网盘（关闭该开关后上传前剔除）；OAuth token 与 WebDAV 密码只存 localStorage `ir.cloud.*`（但**全量备份 JSON 会包含它们**，UI 已提示妥善保管）。仓库与公开 Release 永不包含任何真实密钥，`.gitignore` 排除构建产物与真实电子书。
+21. **UI/交互升级（2027-01-02 用户 18 项要求）**：
+    - **PC 标题栏状态**：WPF `MainWindow.xaml` 的 `Ellipse` 命名 `syncDot`，状态文案只显示「已就绪」；`cloud.js._reportStatus()` 通过 `window.chrome.webview.postMessage({__inkStatus:'sync', state})` 上报 `ok / err / syncing / idle`，`MainWindow.xaml.cs` 的 `WebMessageReceived` 先识别 `__inkStatus` 再走旧 `__ink` 分支，`SetSyncState()` 把圆点染成绿/红/黄/灰并设置 Tooltip。`refreshUI()` 每次都会上报；同步成功 `state.lastSyncAt` 有值且无 `lastError` → `ok`，失败 `lastError` 非空 → `err`，未配置 → `idle`。
+    - **去彩色 emoji**：index/reader/settings/cloud/vocab 中的 🔍 ✨ 🔖 ☁ 🐞 💡 📥 等均已移除，统一纯文字或单色线性 SVG（书签按钮「书签 / 已加书签」，云同步标题无 ☁）；`toc` 划线用 `.sent.hl-marked` 下划线。
+    - **设置页**：`tip()` 生成 `<span class="help-tip" data-tip="...">?</span>`（CSS `::after` 悬浮提示）；翻译接口包进默认折叠 `<details class="api-manager" data-api-manager>`，`updateApiCount()` 在 `setBadge()` 时同步刷新已配置数量；「关于」页保留版本号、检测更新、GitHub 小星星/Issue/QQ 群；存档目录 `<details>` 内有 `[data-store-open]` 文件夹按钮（原生壳调 `IR.shell.openStoreFolder(root)`，否则 `IR.filestore.openFolder()`，后者返回 boolean 并在失败时 toast）。
+    - **TTS（`reader.js` 末尾 `IR.tts`）**：`load()` 多次重试 `getVoices()` 并合并 `IR.shell.ttsVoices()`，保留全部系统音色并按 natural/neural 等排序标注「· 自然」；`settings.tts.engine` 为 `local` 或 `api`，外部配置存 `settings.tts.api = {provider, apiKey, baseUrl, model, voice, resourceId}`；`PROVIDERS` 含 `mimo`（`/chat/completions` + `audio`）、`doubao`（`/api/v3/tts/unidirectional`，X-Api-Key / X-Api-Resource-Id，拼接流式 `data` base64）、`aliyun`（DashScope multimodal generation）、`openai`（`/audio/speech`，兼容讯飞等中转）；全部走 `IR.translate.apiFetch`，失败 toast 后回退 `_speakLocal`。`_speakLocal` 找不到 voice 时留空 voice + lang en-US 用系统默认。
+    - **句子切分/朗读**：`_splitSentences(text)` 保留原空白并按句切成 `<span class="sent" data-si>`；`speech` 重写为 `_startBi()`（翻页取当前页第一段，滚动取 `_topBi()`）、`_collect(from,to)`、`play()`（从当前页读到最后）、`playParagraph(bi)`（只读这一段，再点停止，按钮 `.para-read.on`）；`_playAt` 逐句调 `_ensureSentenceVisible(bi,si)`（翻页自动 `_extendPagesChunk` 并翻页）+ `_highlightSentence`（`.sent.reading-sentence` + 段落 `.reading-active`）。段落按钮为 译 / AI / 读（`.para-tr[data-read]`）。
+    - **划词工具条**：`index.html` 的 `#selBar` 含 `#selTransBtn`（翻译）、`#selAiBtn`（问 AI）、`#selMarkBtn`（划线）；`bindSelection()` 在 `mouseup`（对 `e.target` 做 `closest` 保护）后按选区显示并定位，`toggleSelectionHighlight()` 取与 Range 相交的 `.sent[data-si]`，写入 `book.highlights=[{id,bi,si,text,chapter,createdAt}]` 并落库；划线列表 `_renderHighlights()` 在目录「划线」页签集中展示（点击 `jumpToBlock` + `.hl-flash`，`removeHighlight` 取消）。「问 AI」调 `IR.ai.analyzeSentence()`，系统提示词 `LONG_SENTENCE_PROMPT` 固化用户给定的「修剪法」四符号规则与示例。
+    - **词库（`vocab.js` 重写）**：移除独立生词本逻辑（`index.html` 无 `#page-study`/导航入口）；平台来源 `platformLabel/sourceLabel/sourceTitle`（reader→PC/MAC/Android/Web，inkread-plugin→Plugin；`mark` 可带 `origin{book,chapter,url,bi}` 供悬浮显示出处）；点击 `.v-word` 或 Enter/Space 调 `IR.tts.speak`；`[data-check-all]` 全选当前筛选结果；`#vocabMount` 底部 `.batch-bar[data-role=batch]` 改为 `position: fixed` 屏幕底部浮条，右下 `[data-role=top]` 回到顶部；`exportScope(st)` 按「已勾选 > 状态筛选 > 全部」定范围；`openExportModal()` 4 种格式 `bbdc`（TXT 每行单词，过滤词组，不足 20 个禁用）/ `momo`（TXT 单词\t释义）/ `excel-dictation`（背默表+默写纸）/ `excel-full`（单词/释义/状态/来源）；`_saveBytes` 原生壳走 `IR.shell.saveBytes`，否则 Blob 下载；`_xlsxToVocabText` 识别「单词表/词库/背默表」表头供再次导入。
+    - **设置页翻译接口**：模板里官方/免费/代理/帮助统一包进 `<details class="api-manager">`（默认折叠），原有 `data-card`/`data-api-*` hook 保留。
+    - **回归测试**：新增 `web/tests/test-upgrade-ui.mjs`（23 项无头 Edge E2E），覆盖翻页锁滚、目录悬浮不挤压、划词三按钮、划线页签、段落读、逐句高亮与从当前页朗读、词库点词发音/批量条/导出格式与范围、设置折叠/外部 TTS/备份双按钮/云同步状态上报；`sw.js` 缓存版本升至 `inkladder-v17`。macOS 本地无法重建 Release，仅更新源码与 CI 流程；WPF/Android 依各自构建链打包。
 
 ---
 
@@ -403,6 +414,7 @@ node tools/gen-app-icons.mjs
 | `node web/tests/test-reader-ui.mjs` | **阅读器端到端（无头 Edge + CDP，56/56）**：词库→阅读不浮目录按钮/页码、左右翻页箭头按钮已取消、PC 顶部操作栏单行不换行、本篇高频词行内三枚状态/操作按钮统一胶囊不变形、设置改键 A/D 并实际翻页、鼠标滚轮/触控板滑动翻页、后台分页完成进度不倒退、EPUB 插图渲染且无翻译按钮、分组按阅读顺序排序、词汇悬浮组件、长书增量分页与目录跳转、翻页模式切字体/字号保持当前页（页码与可见页同步）、重开书恢复上次页且重排后不回第 1 页、点击页码输入跳页、目录左侧滑出推挤正文/页数/高亮/跳转、书签添加/跳转/删除、滚动模式目录页数与高亮/书签（自起 serve.py 8670 + CDP 9248，临时目录） |
 | `node web/tests/test-cloud.mjs` | **云同步集成（133/133）**：Node vm 模拟多设备跑真实 `filestore.js` + `cloud.js` + 本地 mock WebDAV（409 建目录规则）：设置/阅读日志合并/分组合并与删除墓碑/翻译接口 Key 与大模型配置字段级合并且空值不覆盖已有（旧版清空后自动补传）/云端词库损坏自动备份并用本机词库修复（含包装格式兼容与空本机保护）/词库墓碑/书本图片/进度/删书与复活/manifest 对齐/失败重试/坏 manifest 与高版本保护；`serve.py` 代理 MKCOL/PUT/GET/HEAD/DELETE/Authorization/OPTIONS 与 `/__oauth` 暂存 + `oauth-callback.html`；OAuth 假服务（Google token/userinfo/Drive appDataFolder multipart 上传与 Graph approot）：Google & OneDrive 内置公开客户端且免 Secret 换 token、旧版自定义 Client ID / Secret 被忽略并清理、PKCE 授权 URL、换 token、绑定/断开、测试连接、首次同步、第二设备拉取、401 自动 refresh、过期刷新、导出/导入云同步配置、error/坏授权码错误路径 |
 | `node web/tests/test-cloud-ui.mjs` | **云同步浏览器 E2E（36/36）**：无头 Edge + CDP，设置页「云同步与备份」单一分区、卡片置顶、徽标在标题前且标题为外链、8 个服务商切换、Google Drive & OneDrive 内置客户端免填写且无高级设置/Client ID/Secret 输入、OAuth 模拟绑定/断开、存档目录 details 默认折叠且自动保存、备份只留导出/导入两个按钮、全量备份导出到存档目录 `backups/` + 篡改后覆盖导入（含磁盘旧书清理）、桌面/390px 手机布局不溢出、无 JS 异常（动态端口 + 临时 profile/存档目录） |
+| `node web/tests/test-upgrade-ui.mjs` | **本轮 18 项 UI 回归 E2E（23/23）**：翻页锁滚、目录悬浮抽屉不挤压正文、段落 译/AI/读、划词 翻译/问AI（修剪法）/划线、划线页签、逐句高亮与从当前页朗读、本段读、词库点词发音/全选/固定批量条/4 种导出格式与范围/20 词限制、设置 关于/`?` 提示/翻译接口折叠/外部 TTS/备份双按钮/存档打开、云同步状态 ok/err 上报（自起 serve.py 8671 + CDP 9250，临时目录） |
 | `node web/tests/test-store.mjs`（需先起 serve.py） | 存档：CSV 格式/转义/BOM、settings/书籍读写、路径穿越防护、启动还原、自动挂钩 |
 | `node web/tests/test-proxy.mjs`（需先起 serve.py） | 转发：静态 MIME、有道经转发、任意域名放行（取消白名单）、非法协议拒绝、目录穿越 |
 | `node web/tests/test-bridge.mjs` | 桌面 WebMessage 桥协议（拦截/体/头/状态/错误/并发/中文/无白名单跨域中转站） |

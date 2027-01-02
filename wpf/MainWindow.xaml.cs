@@ -144,6 +144,22 @@ namespace InkLadder
             try { if (statusText != null) statusText.Text = text; } catch { }
         }
 
+        /* 标题栏左侧圆点 = 云同步状态：成功绿 / 失败红 / 同步中黄 / 未配置或未同步灰 */
+        private void SetSyncState(string state)
+        {
+            try
+            {
+                if (syncDot == null) return;
+                string color = "#7A776F", label = "未同步";
+                if (state == "ok") { color = "#4CAF50"; label = "同步成功"; }
+                else if (state == "err") { color = "#E05A4F"; label = "同步失败"; }
+                else if (state == "syncing") { color = "#E0A94F"; label = "同步中"; }
+                syncDot.Fill = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(color);
+                syncDot.ToolTip = "云同步：" + label;
+            }
+            catch { }
+        }
+
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             Loaded -= MainWindow_Loaded;
@@ -286,7 +302,7 @@ namespace InkLadder
                         /* 启动成功也记一条详情：便于确认前端无 JS 错误、书架已渲染 */
                         string ok = await webView.CoreWebView2.ExecuteScriptAsync(ProbeScript);
                         Log("启动自检详情: " + ok);
-                        SetStatus("已就绪 · 官方接口走本地转发");
+                        SetStatus("已就绪");
                         return;
                     }   /* 返回形如 "1" */
                 }
@@ -311,7 +327,20 @@ namespace InkLadder
             string msg;
             try { msg = e.TryGetWebMessageAsString(); }
             catch { return; }
-            if (string.IsNullOrEmpty(msg) || msg.IndexOf("\"__ink\"") < 0) return;
+            if (string.IsNullOrEmpty(msg)) return;
+            if (msg.IndexOf("\"__inkStatus\"", StringComparison.Ordinal) >= 0)
+            {
+                try
+                {
+                    using JsonDocument sdoc = JsonDocument.Parse(msg);
+                    if (sdoc.RootElement.ValueKind == JsonValueKind.Object &&
+                        sdoc.RootElement.TryGetProperty("state", out JsonElement stEl))
+                        SetSyncState(stEl.GetString() ?? "idle");
+                }
+                catch { }
+                return;
+            }
+            if (msg.IndexOf("\"__ink\"") < 0) return;
 
             string id = null;
             string reply = null;

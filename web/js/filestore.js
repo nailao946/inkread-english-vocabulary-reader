@@ -86,8 +86,17 @@ IR.filestore = {
     } catch (e) { return []; }
   },
   async openFolder() {
-    if (!await this.probe()) { IR.toast('存档不可用：请用桌面版或 start-server 启动', 'err'); return; }
-    try { await fetch(this._q('open'), { method: 'POST' }); } catch (e) { /* 忽略 */ }
+    if (!await this.probe()) { IR.toast('存档不可用：请用桌面版或 start-server 启动', 'err'); return false; }
+    try {
+      const r = await fetch(this._q('open'), { method: 'POST' });
+      const j = await r.json().catch(() => null);
+      if (r.ok && (!j || j.ok !== false)) return true;
+      IR.toast('打开文件夹失败：' + ((j && j.error) || ('HTTP ' + r.status)), 'err');
+      return false;
+    } catch (e) {
+      IR.toast('打开文件夹失败：' + ((e && e.message) || e), 'err');
+      return false;
+    }
   },
 
   /* ---------- 序列化 ---------- */

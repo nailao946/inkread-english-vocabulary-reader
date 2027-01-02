@@ -732,10 +732,10 @@ IR.reader = {
       `<option value="${x.id}"${s.finder.last === x.id ? ' selected' : ''}>${x.name}</option>`).join('');
     const curAi = (IR.ai && typeof IR.ai.active === 'function') ? IR.ai.active() : null;
     IR.modal.open(`
-      <h3 style="margin-top:0">🔍 找书</h3>
+      <h3 style="margin-top:0">找书</h3>
       <div class="find-tabs">
         <button type="button" class="find-tab active" data-ftab="site">站点搜索</button>
-        <button type="button" class="find-tab" data-ftab="ai">✨ AI 找书</button>
+        <button type="button" class="find-tab" data-ftab="ai">AI 找书</button>
       </div>
       <div data-fpane="site">
         <div class="bd-row"><span>书名 / 作者</span>
@@ -768,7 +768,7 @@ IR.reader = {
         </div>
         ${curAi ? '' : '<p class="settings-note ai-warn">还没有导入大模型：请先到「设置 → 大模型」导入并选中模型，再回来 AI 找书。</p>'}
         <div class="modal-foot" style="margin-top:.5rem;justify-content:flex-start">
-          <button class="btn btn-primary" data-af-go ${curAi ? '' : 'disabled'}>✨ AI 推荐下一本书</button>
+          <button class="btn btn-primary" data-af-go ${curAi ? '' : 'disabled'}>AI 推荐下一本书</button>
         </div>
         <div class="api-status" data-af-status></div>
         <div class="ai-rec-list" data-af-results></div>
@@ -893,7 +893,7 @@ IR.reader = {
           setAfStatus('err', err.message || String(err));
         } finally {
           goAi.disabled = false;
-          goAi.textContent = '✨ AI 推荐下一本书';
+          goAi.textContent = 'AI 推荐下一本书';
         }
       });
       IR.$('[data-fq]', box).focus();
@@ -951,13 +951,13 @@ IR.reader = {
     this.openBook('demo');
   },
 
-  /* ---------- ✨ AI 生成书 ---------- */
+  /* ---------- AI 生成书 ---------- */
   openAiBookDialog() {
     const R = this;
     const curAi = (IR.ai && typeof IR.ai.active === 'function') ? IR.ai.active() : null;
     const genreList = ['奇幻', '科幻', '悬疑推理', '冒险', '成长', '爱情', '惊悚', '幽默', '历史', '日常治愈'];
     IR.modal.open(`
-      <h3 style="margin-top:0">✨ AI 生成书</h3>
+      <h3 style="margin-top:0">AI 生成书</h3>
       <p class="settings-note">填好想看的类型、题材、想法大纲和篇幅，AI 会按你的词汇水平分章写一本原创英文书，完成后自动加入书架。提示词、分级难度和「强钩子 · 追读感」创作策略都已内置。当前模型：<b data-aib-model>${curAi ? IR.esc(IR.ai.label(curAi)) : '未导入'}</b>${curAi ? '' : '（请先到「设置 → 大模型」导入）'}</p>
       <div class="bd-row"><span>类型</span>
         <input class="input" data-aib-genre list="aibGenreList" placeholder="如：科幻 / 悬疑 / 奇幻冒险" style="flex:1">
@@ -1122,12 +1122,15 @@ IR.reader = {
     IR.$('#tocFab').hidden = true;
     IR.$('#tocSide').hidden = true;
     const rb0 = IR.$('#readingBody');
-    if (rb0) { rb0.classList.remove('toc-open'); rb0.classList.add('toc-closed'); }
-    document.body.classList.remove('reader-toc-open');
+    if (rb0) { rb0.classList.remove('toc-open', 'page-mode'); rb0.classList.add('toc-closed'); }
+    document.body.classList.remove('reader-toc-open', 'reader-paged');
     /* 修复：页码 / 划词翻译按钮 / 词组弹窗 / 剑桥抽屉都是全局 fixed 元素，
        不会随视图切换自动隐藏——「返回书架」也要一并收起，否则会浮在书架上 */
     IR.$('#pageIndicator').hidden = true;
-    IR.$('#selTransBtn').hidden = true;
+    const selBar = IR.$('#selBar');
+    if (selBar) selBar.hidden = true;
+    const selBtn = IR.$('#selTransBtn');
+    if (selBtn) selBtn.hidden = true;
     const wp = IR.$('#wordPopup');
     if (wp) this._closePopup(wp);
     this.dict.close();
@@ -1242,6 +1245,7 @@ IR.reader = {
   },
   /* 当前视口顶部所在的段落号（滚动进度的精确定位锚点） */
   _topBi() {
+    if (!this.articleEl) return -1;
     const els = this.articleEl.querySelectorAll('[data-bi]');
     if (!els.length) return -1;
     let lo = 0, hi = els.length - 1, ans = 0;
@@ -1277,6 +1281,34 @@ IR.reader = {
     return p;
   },
 
+  /* 把一段文字切成句子（保留所有空白，拼接后与原文完全一致；句子下标供朗读逐句高亮 / 划线记录使用） */
+  _splitSentences(text) {
+    const s = String(text || '');
+    if (!s) return [];
+    const out = [];
+    let start = 0, m;
+    const re = /[.!?…]+["'”’)\]]*/g;
+    while ((m = re.exec(s))) {
+      let end = m.index + m[0].length;
+      const next = s.slice(end);
+      if (end < s.length && !/^\s/.test(next)) continue;      /* 3.14 / 缩略词中间的小数点，不断句 */
+      const before = s.slice(0, m.index);
+      const wm = before.match(/([A-Za-z]+)$/);
+      if (wm && m[0] === '.' && /^(mr|mrs|ms|dr|st|prof|sr|jr|vs|etc|eg|ie|no|fig|vol|ch)$/i.test(wm[1])) continue;
+      if (end >= s.length) { out.push(s.slice(start)); start = s.length; break; }
+      while (end < s.length && /\s/.test(s[end])) end++;
+      out.push(s.slice(start, end));
+      start = end;
+      re.lastIndex = end;
+    }
+    if (start < s.length) out.push(s.slice(start));
+    return out.filter(x => x.length);
+  },
+  _isHighlighted(bi, si) {
+    const list = (this.currentBook && Array.isArray(this.currentBook.highlights)) ? this.currentBook.highlights : [];
+    return list.some(h => +h.bi === +bi && +h.si === +si);
+  },
+
   _appendBlocks(target) {
     const CH = 60;
     const frag = document.createDocumentFragment();
@@ -1303,24 +1335,36 @@ IR.reader = {
         continue;
       }
       const isP = b.t !== 'h';
+      const sentHtml = (s, si) => {
+        const cls = 'sent' + (this._isHighlighted(i, si) ? ' hl-marked' : '');
+        return `<span class="${cls}" data-si="${si}">${s}</span>`;
+      };
       if (fast) {
         const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
-        let html = this._tokensHtml(b.text);
-        /* 段落末尾挂「译」（翻译平台）与「AI」（调用我导入的大模型翻译本段），两个按钮同样大小 */
+        const sents = this._splitSentences(b.text);
+        let html = sents.map((s, si) => sentHtml(this._tokensHtml(s), si)).join('');
+        /* 段落末尾挂「译」（翻译平台）、「AI」（大模型翻译本段）与「读」（只读本段） */
         if (isP && b.text) {
           html += `<button class="para-tr" type="button" data-tb="${i}" title="用翻译平台翻译本段">译</button>` +
-                  `<button class="para-tr para-ai" type="button" data-tb="${i}" data-mode="ai" title="用我的大模型翻译本段（AI 翻译）">AI</button>`;
+                  `<button class="para-tr para-ai" type="button" data-tb="${i}" data-mode="ai" title="用我的大模型翻译本段（AI 翻译）">AI</button>` +
+                  `<button class="para-tr para-read" type="button" data-tb="${i}" data-read="${i}" title="只朗读本段">读</button>`;
         }
         el.innerHTML = html;
         frag.appendChild(el);
         continue;
       }
       const el = IR.el(isP ? 'p' : 'h3', { class: isP ? '' : 'block-heading', 'data-bi': i });
-      this._renderTokens(el, b.text);
-      /* 段落末尾挂「译」（翻译平台）与「AI」（调用我导入的大模型翻译本段），两个按钮同样大小 */
+      const sents = this._splitSentences(b.text);
+      sents.forEach((s, si) => {
+        const sp = IR.el('span', { class: 'sent' + (this._isHighlighted(i, si) ? ' hl-marked' : ''), 'data-si': si });
+        this._renderTokens(sp, s);
+        el.appendChild(sp);
+      });
+      /* 段落末尾挂「译」、「AI」与「读」 */
       if (isP && b.text) {
         el.appendChild(IR.el('button', { class: 'para-tr', type: 'button', 'data-tb': i, title: '用翻译平台翻译本段' }, '译'));
         el.appendChild(IR.el('button', { class: 'para-tr para-ai', type: 'button', 'data-tb': i, 'data-mode': 'ai', title: '用我的大模型翻译本段（AI 翻译）' }, 'AI'));
+        el.appendChild(IR.el('button', { class: 'para-tr para-read', type: 'button', 'data-tb': i, 'data-read': i, title: '只朗读本段' }, '读'));
       }
       frag.appendChild(el);
     }
@@ -1468,7 +1512,7 @@ IR.reader = {
     this._updateStats();
   },
 
-  /* ---------- 目录 / 书签（左侧滑出，非覆盖式） ---------- */
+  /* ---------- 目录 / 书签 / 划线（左侧滑出的悬浮抽屉，不挤压正文） ---------- */
   _renderToc() {
     const toc = (this.currentBook && this.currentBook.toc) || [];
     const listEl = IR.$('#tocSideList');
@@ -1493,14 +1537,14 @@ IR.reader = {
       };
     }
     this._renderBookmarks();
+    this._renderHighlights();
     this._applyTocTab();
     this._applyTocLayout();
     this._refreshTocPageNumbers();
     this._updateTocActive();
   },
   _tocGo(bi) {
-    const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
-    if (narrow) this.closeToc();
+    this.closeToc();
     this.jumpToBlock(bi);
   },
   _renderBookmarks() {
@@ -1511,7 +1555,7 @@ IR.reader = {
     const box = IR.$('#bookmarkList');
     if (!box) return;
     if (!marks.length) {
-      box.innerHTML = '<div class="toc-empty">还没有书签。<br>翻到想记住的地方，点上方「🔖 书签」即可添加；再点一次即可移除。</div>';
+      box.innerHTML = '<div class="toc-empty">还没有书签。<br>翻到想记住的地方，点上方「书签」即可添加；再点一次即可移除。</div>';
     } else {
       box.innerHTML = marks.map(m => {
         const title = m.title || '书签';
@@ -1541,18 +1585,95 @@ IR.reader = {
       this._tocGo(+item.dataset.bmBi);
     };
   },
+  /* 划线句子列表：集中查看、跳转、取消划线 */
+  _renderHighlights() {
+    const items = (this.currentBook && Array.isArray(this.currentBook.highlights))
+      ? this.currentBook.highlights.slice().sort((a, b) => (+a.bi - +b.bi) || (+a.si - +b.si)) : [];
+    const countEl = IR.$('#tocHighlightsCount');
+    if (countEl) countEl.textContent = String(items.length);
+    const box = IR.$('#highlightList');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = '<div class="toc-empty">还没有划线。<br>选中想标记的句子，点浮动工具条里的「划线」即可；再点一次取消。</div>';
+    } else {
+      box.innerHTML = items.map(h => {
+        const text = String(h.text || '').replace(/\s+/g, ' ').trim();
+        const short = text.length > 68 ? text.slice(0, 68) + '…' : text;
+        return `<div class="toc-item hl-item" data-hl-id="${IR.esc(h.id)}" data-hl-bi="${h.bi}" data-hl-si="${h.si}" role="button" tabindex="0" title="跳转到这句划线">
+          <span class="bm-main"><span class="hl-text">${IR.esc(short || '划线句子')}</span>
+            <span class="bm-snippet">${IR.esc(this._chapterAt(h.bi) || '')}</span></span>
+          <span class="toc-page">p.${this._pageForBi(h.bi)}</span>
+          <button class="bm-del hl-del" type="button" data-hl-del="${IR.esc(h.id)}" title="取消划线" aria-label="取消划线">✕</button>
+        </div>`;
+      }).join('');
+    }
+    box.onclick = e => {
+      const del = e.target.closest('[data-hl-del]');
+      if (del) {
+        e.stopPropagation();
+        this.removeHighlight(del.dataset.hlDel);
+        return;
+      }
+      const item = e.target.closest('.hl-item');
+      if (!item) return;
+      this.closeToc();
+      const bi = +item.dataset.hlBi, si = +item.dataset.hlSi;
+      this.jumpToBlock(bi);
+      setTimeout(() => {
+        const sp = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"] .sent[data-si="${si}"]`);
+        if (sp) {
+          sp.classList.add('hl-flash');
+          setTimeout(() => sp.classList.remove('hl-flash'), 1200);
+        }
+      }, 60);
+    };
+    box.onkeydown = e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const item = e.target.closest('.hl-item');
+      if (!item || e.target.closest('.hl-del')) return;
+      e.preventDefault();
+      item.click();
+    };
+  },
+  _chapterAt(bi) {
+    const toc = (this.currentBook && this.currentBook.toc) || [];
+    let name = '', best = -Infinity;
+    for (const t of toc) {
+      if (t.bi <= bi && t.bi > best) { best = t.bi; name = t.title || ''; }
+    }
+    return name;
+  },
+  async removeHighlight(id) {
+    const b = this.currentBook;
+    if (!b || !Array.isArray(b.highlights)) return;
+    const i = b.highlights.findIndex(h => h.id === id);
+    if (i < 0) return;
+    const removed = b.highlights.splice(i, 1)[0];
+    await IR.bookStore.put(b);
+    const sp = this.articleEl && this.articleEl.querySelector(`[data-bi="${removed.bi}"] .sent[data-si="${removed.si}"]`);
+    if (sp) sp.classList.remove('hl-marked');
+    this._renderHighlights();
+    this._refreshTocPageNumbers();
+    IR.toast('已取消划线', 'ok');
+  },
   _applyTocTab() {
-    const tab = this.tocTab === 'marks' ? 'marks' : 'toc';
-    const tToc = IR.$('#tocTabToc'), tMarks = IR.$('#tocTabMarks');
-    if (tToc) { tToc.classList.toggle('active', tab === 'toc'); tToc.setAttribute('aria-selected', tab === 'toc' ? 'true' : 'false'); }
-    if (tMarks) { tMarks.classList.toggle('active', tab === 'marks'); tMarks.setAttribute('aria-selected', tab === 'marks' ? 'true' : 'false'); }
-    const lToc = IR.$('#tocSideList'), lMarks = IR.$('#bookmarkList');
-    if (lToc) lToc.hidden = tab !== 'toc';
-    if (lMarks) lMarks.hidden = tab !== 'marks';
+    const tab = (this.tocTab === 'marks' || this.tocTab === 'highlights') ? this.tocTab : 'toc';
+    const tabs = { toc: IR.$('#tocTabToc'), marks: IR.$('#tocTabMarks'), highlights: IR.$('#tocTabHighlights') };
+    for (const k of Object.keys(tabs)) {
+      const t = tabs[k];
+      if (!t) continue;
+      t.classList.toggle('active', tab === k);
+      t.setAttribute('aria-selected', tab === k ? 'true' : 'false');
+    }
+    const lists = { toc: IR.$('#tocSideList'), marks: IR.$('#bookmarkList'), highlights: IR.$('#highlightList') };
+    for (const k of Object.keys(lists)) {
+      if (lists[k]) lists[k].hidden = tab !== k;
+    }
   },
   setTocTab(tab) {
-    this.tocTab = tab === 'marks' ? 'marks' : 'toc';
+    this.tocTab = tab === 'marks' ? 'marks' : tab === 'highlights' ? 'highlights' : 'toc';
     if (this.tocTab === 'marks') this._renderBookmarks();
+    if (this.tocTab === 'highlights') this._renderHighlights();
     this._applyTocTab();
     this._refreshTocPageNumbers();
     this._updateTocActive();
@@ -1577,10 +1698,11 @@ IR.reader = {
   },
   openToc(tab) {
     if (IR.$('#readingView').hidden || !this.currentBook) return;
-    if (tab === 'toc' || tab === 'marks') this.tocTab = tab;
+    if (tab === 'toc' || tab === 'marks' || tab === 'highlights') this.tocTab = tab;
     const was = this.tocOpen;
     this.tocOpen = true;
     this._renderBookmarks();
+    this._renderHighlights();
     this._applyTocTab();
     this._applyTocLayout();
     this._refreshTocPageNumbers();
@@ -1594,12 +1716,12 @@ IR.reader = {
     this._afterTocResize();
   },
   _afterTocResize() {
+    /* 目录是悬浮抽屉，不改变正文宽度，因此开关目录不需要重新分页，也不会挤动内容或跳页 */
     if (this._tocResizeTimer) clearTimeout(this._tocResizeTimer);
     this._tocResizeTimer = setTimeout(() => {
       this._tocResizeTimer = null;
       const readerActive = !!(IR.$('#page-reader') && IR.$('#page-reader').classList.contains('active'));
       if (IR.$('#readingView').hidden || !readerActive || !this.currentBook) return;
-      if (this.mode === 'page') this._repaginate();
       this._refreshTocPageNumbers();
       this._updateTocActive();
       this._updateBookmarkBtn();
@@ -1661,6 +1783,11 @@ IR.reader = {
     if (box) IR.$$('.bm-item[data-bm-bi]', box).forEach(el => {
       const pg = IR.$('.toc-page', el);
       if (pg) pg.textContent = 'p.' + this._pageForBi(+el.dataset.bmBi);
+    });
+    const hl = IR.$('#highlightList');
+    if (hl) IR.$$('.hl-item[data-hl-bi]', hl).forEach(el => {
+      const pg = IR.$('.toc-page', el);
+      if (pg) pg.textContent = 'p.' + this._pageForBi(+el.dataset.hlBi);
     });
   },
   _currentPosBi() {
@@ -1768,7 +1895,7 @@ IR.reader = {
     if (!btn) return;
     const has = !!this._currentBookmark();
     btn.classList.toggle('on', has);
-    btn.textContent = has ? '🔖 已加书签' : '🔖 书签';
+    btn.textContent = has ? '已加书签' : '书签';
     btn.title = has ? '当前页已有书签，点击移除' : '给当前页添加书签';
     btn.setAttribute('aria-pressed', has ? 'true' : 'false');
   },
@@ -1820,6 +1947,10 @@ IR.reader = {
     IR.$('#pageIndicator').hidden = !(reading && this.mode === 'page');
     const art = this.articleEl;
     art.classList.toggle('paged', this.mode === 'page');
+    /* 翻页模式：锁住整页纵向滚动（只能由 _showPage 翻页）；目录抽屉为 fixed 悬浮层，不挤压正文 */
+    document.body.classList.toggle('reader-paged', reading && this.mode === 'page');
+    const rb = IR.$('#readingBody');
+    if (rb) rb.classList.toggle('page-mode', reading && this.mode === 'page');
     /* 滚动模式恢复普通文档流 */
     if (this.pageEls && this.mode === 'scroll') {
       const frag = document.createDocumentFragment();
@@ -2143,7 +2274,10 @@ IR.reader = {
     /* 段落「译」按钮：优先处理；页面内左右区域点击不再翻页，避免点词没点准误翻页 */
     this.articleEl.addEventListener('click', e => {
       const pt = e.target.closest('.para-tr');
-      if (pt) { e.stopPropagation(); this.toggleParaTrans(+pt.dataset.tb, pt); return; }
+      if (!pt) return;
+      e.stopPropagation();
+      if (pt.classList.contains('para-read')) { this.speech.playParagraph(+pt.dataset.tb); return; }
+      this.toggleParaTrans(+pt.dataset.tb, pt);
     });
     /* 键盘翻页：按键可在「设置 → 快捷键」自定义（默认 ← / →，可改为 A / D 等） */
     document.addEventListener('keydown', e => {
@@ -2157,14 +2291,31 @@ IR.reader = {
       if (action === 'prevPage') this.prevPage();
       else if (action === 'nextPage') this.nextPage();
     });
-    /* 触屏滑动 */
-    let tx = 0;
-    this.articleEl.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+    /* 触屏滑动（翻页模式下禁止纵向拖动页面，只允许横向换页） */
+    let tx = 0, ty = 0;
+    this.articleEl.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+    this.articleEl.addEventListener('touchmove', e => {
+      if (this.mode !== 'page' || IR.$('#readingView').hidden) return;
+      if (e.target.closest && e.target.closest('.para-trans, .word-popup')) return;
+      const t = e.touches[0], dx = Math.abs(t.clientX - tx), dy = Math.abs(t.clientY - ty);
+      if (dy > dx) e.preventDefault();
+    }, { passive: false });
     this.articleEl.addEventListener('touchend', e => {
       if (this.mode !== 'page') return;
       const dx = e.changedTouches[0].clientX - tx;
-      if (Math.abs(dx) > 50) { dx < 0 ? this.nextPage() : this.prevPage(); }
+      const dy = e.changedTouches[0].clientY - ty;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? this.nextPage() : this.prevPage(); }
     }, { passive: true });
+    /* 翻页模式下，滚轮落在正文以外（页边距等）也不允许整页滚动 */
+    window.addEventListener('wheel', e => {
+      if (this.mode !== 'page' || IR.$('#readingView').hidden) return;
+      if (e.ctrlKey || e.metaKey) return;
+      const modalMask = IR.$('#modalMask');
+      if (modalMask && !modalMask.hidden) return;
+      if (e.target.closest && e.target.closest('.toc-side, #fontPanel, #dictPanel, .word-popup, .para-trans, #modalMask')) return;
+      if (this.articleEl && this.articleEl.contains(e.target)) return;   /* 正文区域由下方滚轮翻页处理器接管 */
+      e.preventDefault();
+    }, { passive: false });
     /* 触控板 / 鼠标滚轮滑动翻页（PC / 网页版也支持滑动换页；一次手势只翻一页，Ctrl+滚轮不拦截） */
     let wheelAcc = 0, wheelLast = 0, wheelArmed = true;
     this.articleEl.addEventListener('wheel', e => {
@@ -2214,14 +2365,14 @@ IR.reader = {
          e.target 会脱离 DOM，此时 closest('.word-popup') 变 null，会误判成「点在弹窗外」而关窗 */
       const inPopup = !!(e.target.closest && e.target.closest('.word-popup')) ||
         (typeof e.composedPath === 'function' && e.composedPath().includes(popup));
-      if (selLen <= 1 && !inPopup && !e.target.closest('#selTransBtn') && !IR.$('#readingView').hidden) {
+      if (selLen <= 1 && !inPopup && !e.target.closest('#selBar') && !e.target.closest('#selTransBtn') && !IR.$('#readingView').hidden) {
         /* 词组优先：点词组里任一个词 → 直接给整组翻译（不是单词） */
         const ph = e.target.closest('.ph');
         if (ph) { this._openPhrasePopup(ph, popup); return; }
         const w = e.target.closest('.w');
         if (w) { this._openPopup(w, popup); return; }
       }
-      if (!inPopup && !e.target.closest('#selTransBtn')) this._closePopup(popup);
+      if (!inPopup && !e.target.closest('#selBar') && !e.target.closest('#selTransBtn')) this._closePopup(popup);
     });
     popup.addEventListener('click', async e => {
       const op = e.target.closest('[data-op]');
@@ -2231,6 +2382,7 @@ IR.reader = {
       const isPhrase = popup.dataset.mode === 'ph';
       if (action === 'speak') return IR.tts.speak(display || word);
       if (action === 'cam') return this.dict.open(isPhrase ? String(key || '').replace(/\s+/g, '-') : word);
+      if (action === 'cam2') return this.dict.open(String(word || '').split(/\s+/)[0]);
       if (action === 'close') return this._closePopup(popup);
       if (action === 'w') {                                  /* 词组弹窗里的「分开看」：转成单词弹窗 */
         /* 必须 stopPropagation：_openPopup 会整体替换 popup.innerHTML，被点的 chip 随即脱离 DOM；
@@ -2297,7 +2449,7 @@ IR.reader = {
           btn.title = '已在词库中';
         });
         this._placePopup(popup, popup._anchor);
-        await IR.vocab.setMeaning(key, text, display, { locked: true });
+        await IR.vocab.setMeaning(key, text, display, this._vocabOpts({ locked: true }, popup._bi));
         IR.toast('已覆盖词库释义', 'ok');
         return;
       }
@@ -2366,11 +2518,11 @@ IR.reader = {
         });
         markAdded(merged);
         this._placePopup(popup, popup._anchor);
-        await IR.vocab.setMeaning(key, merged, display);
+        await IR.vocab.setMeaning(key, merged, display, this._vocabOpts({}, popup._bi));
         /* 等待写库期间离线词典可能刚返回并合并了更多释义 → 以最新展示为准再落一次库 */
         const latest = popup.dataset.m || merged;
         if (latest !== merged) {
-          await IR.vocab.setMeaning(key, latest, display);
+          await IR.vocab.setMeaning(key, latest, display, this._vocabOpts({}, popup._bi));
           if (meanEl) meanEl.innerHTML = IR.escLines(latest);
           markAdded(latest);
           this._placePopup(popup, popup._anchor);
@@ -2379,7 +2531,7 @@ IR.reader = {
         return;
       }
       if (action === 'new' || action === 'learning' || action === 'known') {
-        await IR.vocab.mark(key, display, action, popup.dataset.m || undefined);   /* 带上已查到的中文 */
+        await IR.vocab.mark(key, display, action, popup.dataset.m || undefined, this._vocabOpts({}, popup._bi));   /* 带上已查到的中文 */
         this._restyleWord(key, action);
         IR.toast(display + ' → ' + IR.vocab.statusText[action]);
         this._updateAfterMark();
@@ -2388,12 +2540,24 @@ IR.reader = {
     });
   },
 
+  /* 记录词条出处：内部 source 保持 reader 不变，另存书名/章节/段落，词库来源悬浮可见 */
+  _vocabOpts(extra, bi) {
+    const b = this.currentBook;
+    const pos = (typeof bi === 'number' && bi >= 0) ? bi : this._currentPosBi();
+    return Object.assign({
+      source: 'reader',
+      origin: { book: b ? b.title : '', chapter: this._chapterAt(pos), bi: pos >= 0 ? pos : null }
+    }, extra || {});
+  },
+
   _openPopup(span, popup) {
     const word = span.dataset.w;
     const key = span.dataset.k || word.toLowerCase();
     const entry = IR.vocab.cache.find(e => e.word === key);
+    const bi = span.closest && span.closest('[data-bi]') ? +span.closest('[data-bi]').dataset.bi : -1;
+    popup._bi = bi;
     /* 点词即入生词本：没入库的词一点就收进生词本（之后可改标在学/已学） */
-    if (!entry) IR.vocab.mark(key, word, 'new');
+    if (!entry) IR.vocab.mark(key, word, 'new', undefined, this._vocabOpts({}, bi));
     const status = entry ? entry.status : 'new';
     const statusLabel = IR.vocab.statusText[status] || '生词';
     popup.innerHTML = `
@@ -2508,6 +2672,7 @@ IR.reader = {
     popup.dataset.k = base;
     popup.dataset.d = surface;
     popup.dataset.m = offMeaning || '';
+    popup._bi = ph.closest && ph.closest('[data-bi]') ? +ph.closest('[data-bi]').dataset.bi : -1;
     delete popup.dataset.userMerged;
     popup.hidden = false;
     const r = ph.getBoundingClientRect();
@@ -2531,7 +2696,7 @@ IR.reader = {
       : t;
     popup.dataset.m = merged;
     const key = popup.dataset.k;
-    if (key && IR.vocab.setMeaning) IR.vocab.setMeaning(key, merged, popup.dataset.d || undefined);
+    if (key && IR.vocab.setMeaning) IR.vocab.setMeaning(key, merged, popup.dataset.d || undefined, this._vocabOpts({}, popup._bi));
   },
 
   /* 判断新释义是否尚未收录（忽略空格与常见标点差异） */
@@ -2716,105 +2881,243 @@ IR.reader = {
     }
   },
 
-  /* ---------- 全文朗读 ---------- */
+  /* ---------- 全文 / 本段朗读（逐句高亮；全文从当前页第一句开始） ---------- */
   speech: {
-    state: 'idle', _token: 0,
+    state: 'idle', _token: 0, _queue: [], _scope: 'all', _paraBi: null,
     toggle() {
       if (this.state === 'idle') this.play();
       else if (this.state === 'playing') this.pause();
       else this.resume();
-      this._syncBtn();
     },
     _syncBtn() {
       const b = IR.$('#btnSpeak');
-      if (!b) return;
-      b.textContent = this.state === 'playing' ? '⏸ 暂停' : this.state === 'paused' ? '▶ 继续朗读' : '▶ 朗读全文';
+      if (b) {
+        b.textContent = this.state === 'playing' ? '⏸ 暂停' : this.state === 'paused' ? '▶ 继续朗读' : '▶ 朗读全文';
+        b.title = this.state === 'idle' ? '从当前页开始朗读全文' : '朗读中（从当前页开始）';
+      }
+      IR.$$('.para-read').forEach(el => el.classList.toggle('on', this.state !== 'idle' && this._scope === 'para' && +el.dataset.read === +this._paraBi));
+    },
+    _startBi() {
+      const R = IR.reader;
+      if (R.mode === 'page' && R.pageEls && R.pageEls[R.pageIndex]) {
+        const cur = R.pageEls[R.pageIndex];
+        const first = cur.querySelector('[data-bi]');
+        if (first) return +first.dataset.bi;
+      }
+      const top = R._topBi();
+      return top >= 0 ? top : 0;
+    },
+    _collect(fromBi, toBi) {
+      const R = IR.reader, queue = [];
+      const from = Math.max(0, fromBi | 0), to = Math.min(R.blocks.length - 1, toBi | 0);
+      for (let bi = from; bi <= to; bi++) {
+        const blk = R.blocks[bi];
+        if (!blk || blk.t === 'img' || !blk.text) continue;
+        R._splitSentences(blk.text).forEach((s, si) => {
+          const text = s.trim();
+          if (text && /[A-Za-z\u4e00-\u9fff]/.test(text)) queue.push({ text, bi, si });
+        });
+      }
+      return queue;
     },
     play() {
-      if (!('speechSynthesis' in window)) return IR.toast('当前浏览器不支持语音合成', 'err');
       const R = IR.reader;
-      const queue = [];
-      R.blocks.forEach((blk, bi) => {
-        if (blk.t === 'img' || !blk.text) return;
-        blk.text.split(/(?<=[.!?…]["'”’)]*)\s+/).map(s => s.trim())
-          .filter(s => /[A-Za-z\u4e00-\u9fff]/.test(s))
-          .forEach(s => queue.push({ text: s, bi }));
-      });
-      if (!queue.length) return;
-      this.state = 'playing';
-      const token = ++this._token;
-      const cfg = IR.settings.data.tts || {};
-      const next = i => {
-        if (token !== this._token || this.state !== 'playing') return;
-        if (i >= queue.length) { this.stop(); return; }
-        const { text, bi } = queue[i];
-        R._ensureRendered(bi);
-        R._highlightBlock(bi);
-        const u = new SpeechSynthesisUtterance(text);
-        const v = IR.tts.voices.find(x => x.voiceURI === (cfg.voiceURI || ''));
-        if (v) u.voice = v;
-        u.rate = cfg.rate || 0.9;
-        u.lang = (v && v.lang) || 'en-US';
-        u.onend = () => next(i + 1);
-        u.onerror = () => next(i + 1);
-        speechSynthesis.speak(u);
-      };
-      next(0);
+      if (!R.blocks || !R.blocks.length) return;
+      if (!IR.tts.canSpeak()) return IR.toast('当前环境不支持语音合成', 'err');
+      const queue = this._collect(this._startBi(), R.blocks.length - 1);
+      this._start(queue, 'all', null);
     },
-    pause() { this.state = 'paused'; try { speechSynthesis.pause(); } catch (e) { /* 忽略 */ } },
-    resume() { this.state = 'playing'; try { speechSynthesis.resume(); } catch (e) { /* 忽略 */ } },
+    /* 段落末尾的「读」：只读这一段；正在读同一段时再点一次停止 */
+    playParagraph(bi) {
+      if (this.state !== 'idle' && this._scope === 'para' && this._paraBi === bi) { this.stop(); return; }
+      if (!IR.tts.canSpeak()) return IR.toast('当前环境不支持语音合成', 'err');
+      const queue = this._collect(bi, bi);
+      if (!queue.length) return IR.toast('这一段没有可朗读的文本');
+      this._start(queue, 'para', bi);
+    },
+    _start(queue, scope, paraBi) {
+      if (!queue.length) return IR.toast('当前页之后没有可朗读的文本');
+      this.stop();
+      this.state = 'playing';
+      this._queue = queue;
+      this._scope = scope;
+      this._paraBi = paraBi;
+      const token = ++this._token;
+      this._syncBtn();
+      this._playAt(0, token);
+    },
+    _playAt(i, token) {
+      if (token !== this._token || this.state !== 'playing') return;
+      if (i >= this._queue.length) { this.stop(); return; }
+      const item = this._queue[i];
+      const R = IR.reader;
+      R._ensureSentenceVisible(item.bi, item.si);
+      R._highlightSentence(item.bi, item.si);
+      const cfg = IR.settings.data.tts || {};
+      IR.tts._speakInternal(item.text, { rate: cfg.rate || 0.9, voiceURI: cfg.voiceURI || '' }).then(() => {
+        if (token === this._token && this.state === 'playing') this._playAt(i + 1, token);
+      });
+    },
+    pause() { this.state = 'paused'; IR.tts.pause(); this._syncBtn(); },
+    resume() { this.state = 'playing'; IR.tts.resume(); this._syncBtn(); },
     stop() {
       this._token++; this.state = 'idle';
-      try { speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+      this._queue = []; this._scope = 'all'; this._paraBi = null;
+      IR.tts.cancel();
+      try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
       IR.reader._clearHighlight();
       this._syncBtn();
     }
   },
 
+  /* 翻页模式：确保目标段已排版到某页并自动翻到那一页；滚动模式：确保已渲染并滚到可见位置 */
+  _ensureSentenceVisible(bi, si) {
+    if (this.mode === 'page') {
+      let guard = 0;
+      while (this.pageEls && this.rendered <= bi && this.rendered < this.blocks.length && guard++ < 200) this._extendPagesChunk();
+      if (!this.pageEls) return;
+      const idx = this.pages.findIndex(page => page.some(el => +el.dataset.bi === bi));
+      if (idx >= 0 && idx !== this.pageIndex) { this.pageIndex = idx; this._showPage(); }
+    } else {
+      this._ensureRendered(bi);
+      const el = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"]`);
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.top < 64 || r.bottom > (window.innerHeight || 800) - 20) el.scrollIntoView({ block: 'center', behavior: 'auto' });
+      }
+    }
+  },
   _highlightBlock(bi) {
     this._clearHighlight();
     const el = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"]`);
     if (el) { el.classList.add('reading-active'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   },
-  _clearHighlight() { IR.$$('.reading-active').forEach(p => p.classList.remove('reading-active')); },
+  _highlightSentence(bi, si) {
+    if (this.mode === 'scroll') {
+      const el = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"] .sent[data-si="${si}"]`);
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.top < 70 || r.bottom > (window.innerHeight || 800) - 24) el.scrollIntoView({ block: 'center', behavior: 'auto' });
+      }
+    }
+    IR.$$('.reading-active').forEach(p => p.classList.remove('reading-active'));
+    IR.$$('.reading-sentence').forEach(p => p.classList.remove('reading-sentence'));
+    const block = this.articleEl && this.articleEl.querySelector(`[data-bi="${bi}"]`);
+    if (block) block.classList.add('reading-active');
+    const sent = block && block.querySelector(`.sent[data-si="${si}"]`);
+    if (sent) sent.classList.add('reading-sentence');
+  },
+  _clearHighlight() {
+    IR.$$('.reading-active').forEach(p => p.classList.remove('reading-active'));
+    IR.$$('.reading-sentence').forEach(p => p.classList.remove('reading-sentence'));
+  },
 
-  /* ---------- 划词翻译 ---------- */
+  /* ---------- 划词工具条：翻译 / 问 AI（长难句修剪法）/ 划线 ---------- */
+  _selectedSentences() {
+    const out = [];
+    try {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return out;
+      const range = sel.getRangeAt(0);
+      if (!this.articleEl || !this.articleEl.contains(range.commonAncestorContainer)) return out;
+      const blockEl = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('[data-bi]');
+      if (!blockEl) return out;
+      const bi = +blockEl.dataset.bi;
+      const sents = Array.from(blockEl.querySelectorAll('.sent'));
+      for (const sp of sents) {
+        try { if (range.intersectsNode(sp)) out.push({ bi, si: +sp.dataset.si, text: sp.textContent.replace(/\s+/g, ' ').trim() }); } catch (e) { /* 忽略 */ }
+      }
+      if (out.length) return out;
+      const text = sel.toString().replace(/\s+/g, ' ').trim();
+      if (text) {
+        const hit = sents.find(sp => sp.textContent.replace(/\s+/g, ' ').includes(text));
+        if (hit) out.push({ bi, si: +hit.dataset.si, text: hit.textContent.replace(/\s+/g, ' ').trim() });
+      }
+    } catch (e) { /* 忽略 */ }
+    return out;
+  },
+  async toggleSelectionHighlight() {
+    const picked = this._selectedSentences();
+    if (!picked.length) return IR.toast('请在正文中选中一个完整的句子', 'err');
+    const b = this.currentBook;
+    if (!b) return;
+    b.highlights = Array.isArray(b.highlights) ? b.highlights : [];
+    const allOn = picked.every(p => b.highlights.some(h => +h.bi === p.bi && +h.si === p.si));
+    if (allOn) {
+      for (const p of picked) {
+        b.highlights = b.highlights.filter(h => !(+h.bi === p.bi && +h.si === p.si));
+        const sp = this.articleEl.querySelector(`[data-bi="${p.bi}"] .sent[data-si="${p.si}"]`);
+        if (sp) sp.classList.remove('hl-marked');
+      }
+      IR.toast('已取消划线', 'ok');
+    } else {
+      for (const p of picked) {
+        if (b.highlights.some(h => +h.bi === p.bi && +h.si === p.si)) continue;
+        b.highlights.push({
+          id: 'h_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          bi: p.bi, si: p.si, text: p.text, chapter: this._chapterAt(p.bi) || '', createdAt: Date.now()
+        });
+        const sp = this.articleEl.querySelector(`[data-bi="${p.bi}"] .sent[data-si="${p.si}"]`);
+        if (sp) sp.classList.add('hl-marked');
+      }
+      IR.toast(`已划线 ${picked.length} 句，可在目录的「划线」里集中查看`, 'ok');
+    }
+    await IR.bookStore.put(b);
+    this._renderHighlights();
+    this._refreshTocPageNumbers();
+  },
   bindSelection() {
-    const btn = IR.$('#selTransBtn');
-    let selText = '';
+    const bar = IR.$('#selBar');
+    const transBtn = IR.$('#selTransBtn');
+    const aiBtn = IR.$('#selAiBtn');
+    const markBtn = IR.$('#selMarkBtn');
+    let selText = '', lastRect = null;
+    const hideBar = () => { if (bar) bar.hidden = true; if (transBtn) transBtn.hidden = true; };
+    const placeBar = rect => {
+      if (!bar) return;
+      const w = bar.offsetWidth || 210;
+      bar.style.left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2)) + 'px';
+      bar.style.top = Math.max(8, rect.top - 46) + 'px';
+    };
+    const openPopupShell = (titleHtml, initialHtml) => {
+      const popup = IR.$('#wordPopup');
+      popup.innerHTML = `
+        <button class="wp-close" data-op="close">✕</button>
+        <div class="wp-head"><span class="wp-word" style="font-size:.98rem">${titleHtml}</span></div>
+        <div class="wp-meaning" data-res>${initialHtml}</div>
+        <div class="wp-actions">
+          <button class="btn btn-sm btn-ghost" data-op="cam2">剑桥查首词 ↗</button>
+          <button class="btn btn-sm btn-ghost" data-op="close">关闭</button>
+        </div>`;
+      popup.dataset.mode = 'sel';
+      popup._openPoint = null;
+      this._clearPopupClose && this._clearPopupClose();
+      popup.hidden = false;
+      popup.style.left = Math.max(8, Math.min(innerWidth - 340, (lastRect ? lastRect.left : 120))) + 'px';
+      popup.style.top = Math.max(8, Math.min((window.innerHeight || 700) - 220, (lastRect ? lastRect.bottom : 120) + 8)) + 'px';
+      return popup;
+    };
     document.addEventListener('mouseup', e => {
-      if (e.target.closest('#selTransBtn') || e.target.closest('.word-popup')) return;
+      const tgt = e.target && typeof e.target.closest === 'function' ? e.target : null;
+      if (tgt && (tgt.closest('#selBar') || tgt.closest('.word-popup'))) return;
       setTimeout(() => {
         const sel = window.getSelection();
         const text = sel ? sel.toString().trim() : '';
         if (text.length > 1 && !IR.$('#readingView').hidden) {
           selText = text;
           try {
-            const rect = sel.getRangeAt(0).getBoundingClientRect();
-            btn.hidden = false;
-            btn.style.left = Math.max(8, Math.min(innerWidth - 90, rect.left + rect.width / 2 - 40)) + 'px';
-            btn.style.top = Math.max(8, rect.top - 44) + 'px';
-          } catch (err) { btn.hidden = true; }
-        } else btn.hidden = true;
+            lastRect = sel.getRangeAt(0).getBoundingClientRect();
+            if (bar) { bar.hidden = false; placeBar(lastRect); }
+            if (transBtn) transBtn.hidden = false;
+          } catch (err) { hideBar(); }
+        } else hideBar();
       }, 10);
     });
-    btn.addEventListener('click', async () => {
-      btn.hidden = true;
+    if (transBtn) transBtn.addEventListener('click', async () => {
+      hideBar();
       if (!selText) return;
-      const popup = IR.$('#wordPopup');
-      popup.innerHTML = `
-        <button class="wp-close" data-op="close">✕</button>
-        <div class="wp-head"><span class="wp-word" style="font-size:.98rem">“${IR.esc(selText.slice(0, 60))}${selText.length > 60 ? '…' : ''}”</span></div>
-        <div class="wp-meaning" data-res>翻译中…</div>
-        <div class="wp-actions">
-          <button class="btn btn-sm btn-ghost" data-op="cam2">剑桥查首词 ↗</button>
-          <button class="btn btn-sm btn-ghost" data-op="close">关闭</button>
-        </div>`;
+      const popup = openPopupShell(`“${IR.esc(selText.slice(0, 60))}${selText.length > 60 ? '…' : ''}”`, '翻译中…');
       popup.dataset.w = selText.split(/\s+/)[0] || '';
-      popup.hidden = false;
-      const r = btn.getBoundingClientRect();
-      popup.style.left = Math.max(8, Math.min(innerWidth - 320, r.left - 130)) + 'px';
-      popup.style.top = Math.max(8, r.bottom + 6) + 'px';
       const box = IR.$('[data-res]', popup);
       try {
         const res = await IR.translate.run(selText);
@@ -2822,6 +3125,27 @@ IR.reader = {
       } catch (err) {
         box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
       }
+    });
+    if (aiBtn) aiBtn.addEventListener('click', async () => {
+      hideBar();
+      const text = selText;
+      if (!text) return;
+      if (!IR.ai || typeof IR.ai.analyzeSentence !== 'function') return IR.toast('AI 模块未加载', 'err');
+      if (!IR.ai.active()) return IR.toast('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型', 'err');
+      const popup = openPopupShell(`问 AI · 长难句修剪`, '<span class="pt-note">正在分析句式…</span>');
+      popup.dataset.w = text.split(/\s+/)[0] || '';
+      const box = IR.$('[data-res]', popup);
+      box.classList.add('wp-ai-result');
+      try {
+        const r = await IR.ai.analyzeSentence(text);
+        box.innerHTML = `<div class="wp-ai-body">${IR.esc(r.text)}</div><span class="wp-dict-note" style="display:block;margin-top:.45rem">via ${IR.esc(r.engine)}</span>`;
+      } catch (err) {
+        box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
+      }
+    });
+    if (markBtn) markBtn.addEventListener('click', async () => {
+      hideBar();
+      await this.toggleSelectionHighlight();
     });
   },
 
@@ -2879,7 +3203,7 @@ IR.reader = {
         const op = e.target.closest('[data-op]');
         if (!op) return;
         const key = op.closest('[data-k]').dataset.k;
-        await IR.vocab.mark(key, undefined, op.dataset.op);
+        await IR.vocab.mark(key, undefined, op.dataset.op, undefined, this._vocabOpts({}, this.currentBook && this.currentBook.bi));
         R._restyleWord(key, op.dataset.op);
         op.closest('.wl-row').style.opacity = '.35';
         op.disabled = true;
@@ -2896,6 +3220,7 @@ IR.reader = {
     IR.$('#btnTocClose').addEventListener('click', () => this.closeToc());
     IR.$('#tocTabToc').addEventListener('click', () => this.setTocTab('toc'));
     IR.$('#tocTabMarks').addEventListener('click', () => this.setTocTab('marks'));
+    IR.$('#tocTabHighlights').addEventListener('click', () => this.setTocTab('highlights'));
     IR.$('#btnBookmark').addEventListener('click', () => this.toggleBookmark());
     /* 剑桥词典小窗：关闭 / 刷新 / 转系统浏览器 / Esc */
     const dictPanel = IR.$('#dictPanel');
@@ -3037,27 +3362,281 @@ IR.reader = {
   }
 };
 
-/* ---------- TTS（本地语音） ---------- */
+/* ---------- TTS：本地系统语音 + 外部 TTS API ---------- */
 IR.tts = {
-  voices: [],
+  voices: [],            /* 英语音色（或系统可用音色兜底） */
+  _allVoices: [],
+  _loadTries: 0,
+  _audio: null,
+  _pendingResolve: null,
+  _synthSeq: 0,
+
+  PROVIDERS: {
+    local: { name: '本地系统语音', voice: 'Microsoft David / Zira 等（Windows 自带）', model: '' },
+    mimo: { name: '小米 MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', model: 'mimo-v2.5-tts', voice: 'default_en', placeholder: '英文女声：default_en；也可填其它音色 ID' },
+    doubao: { name: '豆包 · 火山语音合成', baseUrl: 'https://openspeech.bytedance.com/api/v3/tts/unidirectional', model: 'seed-tts-2.0', voice: 'zh_female_vv_uranus_bigtts', placeholder: '音色 ID（如 zh_female_vv_uranus_bigtts）' },
+    aliyun: { name: '阿里云百炼 Qwen-TTS', baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation', model: 'qwen3-tts-flash', voice: 'Cherry', placeholder: 'Cherry / Ethan / Serena 等' },
+    openai: { name: 'OpenAI 兼容 / 自定义（含讯飞等中转）', baseUrl: 'https://api.openai.com/v1', model: 'tts-1', voice: 'alloy', placeholder: 'alloy / nova / shimmer 或服务商音色 ID' }
+  },
+
+  /* 加载系统音色：部分浏览器/WebView 的 getVoices() 第一次返回空、onvoiceschanged 也不触发，
+     因此加多次重试；若枚举不到带 en 标记的音色，就退回全部系统音色，再不行显示「系统默认英语语音」 */
   load() {
-    if (!('speechSynthesis' in window)) return;
-    const load = () => {
-      this.voices = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+    this._loadTries = 0;
+    const gather = () => {
+      let all = [];
+      try { if ('speechSynthesis' in window) all = speechSynthesis.getVoices() || []; } catch (e) { /* 忽略 */ }
+      try {
+        if (IR.shell && typeof IR.shell.ttsVoices === 'function') {
+          const nv = IR.shell.ttsVoices() || [];
+          if (nv.length) {
+            const seen = new Set(nv.map(v => v.voiceURI));
+            all = nv.concat(all.filter(v => !seen.has(v.voiceURI)));
+          }
+        }
+      } catch (e) { /* 忽略 */ }
+      if (all.length) this._allVoices = all;
+      const norm = v => {
+        const name = String(v.name || '未命名音色');
+        const lang = String(v.lang || '');
+        const natural = /natural|neural|online|enhanced|premium|aria|jenny|guy|samantha|ava|andrew|emma|brian/i.test(name);
+        return { voiceURI: String(v.voiceURI || ''), name, lang, natural };
+      };
+      const en = this._allVoices.filter(v => /^en([-_]|$)/i.test(String(v.lang || '')) || /english|英语/i.test(String(v.name || '')));
+      this.voices = (en.length ? en : this._allVoices).map(norm);
+      /* 自然音色排在前面，但保留全部 Windows 原有音色 */
+      this.voices.sort((a, b) => (b.natural ? 1 : 0) - (a.natural ? 1 : 0) || a.name.localeCompare(b.name));
       document.dispatchEvent(new CustomEvent('ir:voices'));
     };
-    load();
-    speechSynthesis.onvoiceschanged = load;
+    gather();
+    try {
+      if ('speechSynthesis' in window) {
+        speechSynthesis.onvoiceschanged = gather;
+        if (!this._onVoicesBound) {
+          this._onVoicesBound = true;
+          speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', gather);
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+    [120, 350, 800, 1600, 2600].forEach(ms => setTimeout(gather, ms));
   },
-  speak(text) {
-    if (!('speechSynthesis' in window)) return IR.toast('当前浏览器不支持语音合成', 'err');
-    const cfg = IR.settings.data.tts || {};
+  voiceLabel(v) {
+    return v.name + (v.lang ? '（' + v.lang + '）' : '') + (v.natural ? ' · 自然' : '');
+  },
+  hasNatural() { return this.voices.some(v => v.natural); },
+
+  /* 外部 TTS 配置（保存在 settings.tts.api） */
+  apiCfg() {
+    const t = (IR.settings.data && IR.settings.data.tts) || {};
+    const a = t.api || {};
+    return {
+      engine: t.engine === 'api' ? 'api' : 'local',
+      provider: a.provider || 'mimo',
+      apiKey: String(a.apiKey || '').trim(),
+      baseUrl: String(a.baseUrl || '').trim(),
+      model: String(a.model || '').trim(),
+      voice: String(a.voice || '').trim(),
+      resourceId: String(a.resourceId || '').trim()
+    };
+  },
+  apiReady(cfg) {
+    cfg = cfg || this.apiCfg();
+    if (cfg.engine !== 'api') return false;
+    if (cfg.provider === 'openai') return !!(cfg.apiKey && (cfg.baseUrl || 'https://api.openai.com/v1'));
+    return !!cfg.apiKey;
+  },
+  canSpeak() { return this.apiReady() || ('speechSynthesis' in window); },
+  _apiFetch(url, opts) {
+    if (IR.translate && typeof IR.translate.apiFetch === 'function') return IR.translate.apiFetch(url, opts);
+    return fetch(url, opts);
+  },
+  _errText(txt, r) {
+    let msg = String(txt || '').slice(0, 220);
+    try { const j = JSON.parse(txt); msg = (j.error && (j.error.message || j.error.code || j.error)) || j.message || j.error_msg || msg; } catch (e) { /* 非 JSON */ }
+    if (typeof msg === 'object') msg = JSON.stringify(msg);
+    return msg || ('HTTP ' + (r ? r.status : '?'));
+  },
+  _dataUrl(mime, b64) { return `data:${mime};base64,${b64}`; },
+
+  async _synthesize(text, cfg) {
+    const provider = cfg.provider || 'mimo';
+    const key = cfg.apiKey;
+    if (!key) throw new Error('未填写 API Key');
+    const cleanBase = (u) => String(u || '').trim().replace(/\/+$/, '');
+    const base = cleanBase(cfg.baseUrl || (this.PROVIDERS[provider] || {}).baseUrl || '');
+    const model = cfg.model || (this.PROVIDERS[provider] || {}).model || '';
+    const voice = cfg.voice || (this.PROVIDERS[provider] || {}).voice || '';
+    const jsonPost = async (url, headers, body) => {
+      const r = await this._apiFetch(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body) });
+      if (!r || r.ok === false) throw new Error(this._errText(await r.text().catch(() => ''), r));
+      return r;
+    };
+
+    if (provider === 'mimo') {
+      const url = (base || 'https://api.xiaomimimo.com/v1').replace(/\/chat\/completions$/i, '') + '/chat/completions';
+      const r = await jsonPost(url, { 'api-key': key, 'Authorization': 'Bearer ' + key }, {
+        model, messages: [
+          { role: 'user', content: '你是英语朗读器。请用自然、清晰的英语朗读用户给出的文本，直接输出语音，不要添加任何前后缀。' },
+          { role: 'assistant', content: text }
+        ],
+        audio: { format: 'mp3', voice }
+      });
+      const j = await r.json().catch(() => ({}));
+      const aud = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.audio;
+      const data = aud && (aud.data || aud.audio || aud.b64);
+      if (!data) throw new Error(this._errText(JSON.stringify(j), r));
+      return { url: this._dataUrl('audio/mpeg', data), revoke: false };
+    }
+
+    if (provider === 'doubao') {
+      const url = base || this.PROVIDERS.doubao.baseUrl;
+      const r = await this._apiFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Api-Key': key, 'X-Api-Resource-Id': cfg.resourceId || 'seed-tts-2.0' },
+        body: JSON.stringify({ user: { uid: 'inkladder' }, req_params: { text, speaker: voice, audio_params: { format: 'mp3', sample_rate: 24000 } } })
+      });
+      if (!r || r.ok === false) throw new Error(this._errText(await r.text().catch(() => ''), r));
+      const ct = (r.headers && r.headers.get && r.headers.get('content-type')) || '';
+      if (/audio\/|octet-stream/i.test(ct)) {
+        const buf = await r.arrayBuffer();
+        return { url: URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' })), revoke: true };
+      }
+      const txt = await r.text();
+      /* v3 单向流返回多段 JSON / SSE：data 字段是 base64 音频分片，拼起来即可 */
+      let b64 = '';
+      const re = /"data"\s*:\s*"([^"]+)"/g;
+      let m;
+      while ((m = re.exec(txt))) { if (m[1] && m[1] !== '[DONE]') b64 += m[1]; }
+      if (!b64) {
+        try {
+          const j = JSON.parse(txt);
+          if (j && j.data) b64 = j.data;
+          if (!b64 && j && j.audio) b64 = j.audio;
+        } catch (e) { /* 忽略 */ }
+      }
+      if (!b64) throw new Error(this._errText(txt, r));
+      return { url: this._dataUrl('audio/mpeg', b64), revoke: false };
+    }
+
+    if (provider === 'aliyun') {
+      const url = base || this.PROVIDERS.aliyun.baseUrl;
+      const r = await jsonPost(url, { 'Authorization': 'Bearer ' + key }, {
+        model, input: { text, language_type: 'English', voice }
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j && j.code) throw new Error(j.message || j.code);
+      const aud = j && j.output && j.output.audio;
+      if (aud && aud.data) return { url: this._dataUrl('audio/mpeg', aud.data), revoke: false };
+      if (aud && aud.url) {
+        const r2 = await this._apiFetch(aud.url, { method: 'GET' });
+        if (!r2 || r2.ok === false) throw new Error('下载合成音频失败（HTTP ' + (r2 ? r2.status : '?') + '）');
+        const buf = await r2.arrayBuffer();
+        return { url: URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' })), revoke: true };
+      }
+      throw new Error(this._errText(JSON.stringify(j), r));
+    }
+
+    /* OpenAI 兼容 / 自定义（可接讯飞星辰、OneAPI、NewAPI 等兼容 /audio/speech 的服务） */
+    const url = (base || 'https://api.openai.com/v1').replace(/\/audio\/speech$/i, '') + '/audio/speech';
+    const r = await this._apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({ model, input: text, voice, response_format: 'mp3' })
+    });
+    if (!r || r.ok === false) throw new Error(this._errText(await r.text().catch(() => ''), r));
+    const buf = await r.arrayBuffer();
+    return { url: URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' })), revoke: true };
+  },
+
+  _speakLocal(text, rate, voiceURI) {
+    if (!('speechSynthesis' in window)) return Promise.resolve(false);
     const u = new SpeechSynthesisUtterance(text);
-    const v = this.voices.find(x => x.voiceURI === cfg.voiceURI);
+    const v = this._allVoices.find(x => x.voiceURI === voiceURI) || this.voices.find(x => x.voiceURI === voiceURI);
     if (v) u.voice = v;
-    u.rate = cfg.rate || 0.9;
+    u.rate = rate || 0.9;
     u.lang = (v && v.lang) || 'en-US';
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
+    return new Promise(resolve => {
+      let done = false;
+      const fin = ok => {
+        if (done) return; done = true;
+        if (this._pendingResolve === fin) this._pendingResolve = null;
+        resolve(ok);
+      };
+      this._pendingResolve = fin;
+      u.onend = () => fin(true);
+      u.onerror = () => fin(false);
+      try { speechSynthesis.speak(u); } catch (e) { fin(false); }
+    });
+  },
+
+  _playMedia(url) {
+    return new Promise(resolve => {
+      let done = false;
+      const a = new Audio(url);
+      this._audio = a;
+      const fin = ok => {
+        if (done) return; done = true;
+        if (this._pendingResolve === fin) this._pendingResolve = null;
+        if (this._audio === a) this._audio = null;
+        resolve(ok);
+      };
+      this._pendingResolve = fin;
+      a.onended = () => fin(true);
+      a.onerror = () => fin(false);
+      const p = a.play();
+      if (p && p.catch) p.catch(() => fin(false));
+    });
+  },
+
+  async _speakInternal(text, opts) {
+    text = String(text == null ? '' : text).trim();
+    if (!text) return false;
+    opts = opts || {};
+    const cfg = this.apiCfg();
+    const rate = opts.rate != null ? opts.rate : ((IR.settings.data.tts && IR.settings.data.tts.rate) || 0.9);
+    const voiceURI = opts.voiceURI != null ? opts.voiceURI : ((IR.settings.data.tts && IR.settings.data.tts.voiceURI) || '');
+    if (cfg.engine === 'api' && cfg.apiKey) {
+      const seq = ++this._synthSeq;
+      try {
+        const media = await this._synthesize(text, cfg);
+        if (seq !== this._synthSeq) { if (media.revoke) URL.revokeObjectURL(media.url); return false; }
+        const ok = await this._playMedia(media.url);
+        if (media.revoke) URL.revokeObjectURL(media.url);
+        return ok;
+      } catch (e) {
+        if (seq !== this._synthSeq) return false;
+        IR.toast('外部发音失败：' + ((e && e.message) || e) + '；已改用系统语音', 'err');
+        /* 失败回退本地语音 */
+      }
+    }
+    return this._speakLocal(text, rate, voiceURI);
+  },
+
+  /* 点词 / 词库 / 试听：单次发音（会先停掉上一次） */
+  speak(text) {
+    const t = String(text == null ? '' : text).trim();
+    if (!t) return;
+    if (!this.canSpeak()) return IR.toast('当前环境不支持语音合成', 'err');
+    this.cancel();
+    this._speakInternal(t);
+  },
+  pause() {
+    if (this._audio) { try { this._audio.pause(); } catch (e) { /* 忽略 */ } return; }
+    try { if ('speechSynthesis' in window) speechSynthesis.pause(); } catch (e) { /* 忽略 */ }
+  },
+  resume() {
+    if (this._audio) { try { const p = this._audio.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 忽略 */ } return; }
+    try { if ('speechSynthesis' in window) speechSynthesis.resume(); } catch (e) { /* 忽略 */ }
+  },
+  cancel() {
+    this._synthSeq = (this._synthSeq || 0) + 1;
+    const fin = this._pendingResolve;
+    this._pendingResolve = null;
+    if (this._audio) {
+      try { this._audio.pause(); this._audio.src = ''; } catch (e) { /* 忽略 */ }
+      this._audio = null;
+    }
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) { /* 忽略 */ }
+    if (fin) fin(false);
   }
 };

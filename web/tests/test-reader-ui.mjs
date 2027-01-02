@@ -300,7 +300,7 @@ try {
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
     gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
-    gh.ver === gh.appVer && gh.ver === 'v0.8.0' && gh.btnDisabled === false, ghInfo);
+    gh.ver === gh.appVer && gh.ver === 'v0.8.1' && gh.btnDisabled === false, ghInfo);
   check('GitHub 区有提交 Bug / 提交建议按钮与 QQ 交流群号',
     gh.bugHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml' && gh.bugTarget === '_blank' &&
     gh.featureHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml' && gh.featureTarget === '_blank' &&
@@ -742,9 +742,9 @@ try {
     });
   })()`);
   let tix = {}; try { tix = JSON.parse(tocInfo); } catch (e) {}
-  check('目录从左侧滑出且推挤正文（不覆盖正文）', tix.open1 === true && tix.sideW >= 200 && tix.nonOverlay === true, tocInfo);
-  check('目录右侧显示页数，点击章节可跳到对应页并保持侧栏打开',
-    tix.hasPageNums === true && tix.activeAfter === '300' && tix.onLatePage === true && tix.jumpPageOk === true && tix.stillOpen === true, tocInfo);
+  check('目录从左侧滑出为悬浮抽屉（不挤压正文）', tix.open1 === true && tix.sideW >= 200 && tix.nonOverlay === false, tocInfo);
+  check('目录右侧显示页数，点击章节跳到对应页并自动收起侧栏',
+    tix.hasPageNums === true && tix.activeAfter === '300' && tix.onLatePage === true && tix.jumpPageOk === true && tix.stillOpen === false, tocInfo);
   check('目录高亮当前所在章节（跳转后高亮跟随更新）', tix.activeBefore === '0' && tix.activeAfter === '300', tocInfo);
 
   /* 14. 书签：添加/移除当前页、列表跳转、删除、写入书籍存档 */
@@ -786,11 +786,11 @@ try {
   })()`);
   let bmx = {}; try { bmx = JSON.parse(bmInfo); } catch (e) {}
   check('书签：点击书签按钮添加当前页书签并写入存档',
-    bmx.addState && bmx.addState.n === 1 && bmx.addState.savedN === 1 && bmx.addState.savedBi === bmx.anchorBi && bmx.addState.text.includes('已加书签') && bmx.addState.on === true && bmx.offText === '🔖 书签', bmInfo);
+    bmx.addState && bmx.addState.n === 1 && bmx.addState.savedN === 1 && bmx.addState.savedBi === bmx.anchorBi && bmx.addState.text.includes('已加书签') && bmx.addState.on === true && bmx.offText === '书签', bmInfo);
   check('书签列表：可从目录面板切到书签页并点击跳回书签位置',
     /^p\.\d+$/.test(bmx.itemPage || '') && bmx.marksHiddenBefore === true && bmx.backOnAnchor === true && bmx.activeBm === true, bmInfo);
   check('书签：可删除书签并从存档移除',
-    bmx.afterDelN === 0 && bmx.savedAfterDel === 0 && bmx.btnAfterDel === '🔖 书签' && bmx.emptyText === true, bmInfo);
+    bmx.afterDelN === 0 && bmx.savedAfterDel === 0 && bmx.btnAfterDel === '书签' && bmx.emptyText === true, bmInfo);
 
   /* 14.5 翻页模式重新打开书：恢复上次页且可见页 / 页码 / 前后翻页一致（图片加载重排后也不漂回第 1 页） */
   const reopenInfo = await evl(`(async () => {

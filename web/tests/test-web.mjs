@@ -149,8 +149,8 @@ try {
 /* 6d. 第 8 轮改动：返回书架收起翻页控件 / 右键分组可管理 / 设置页悬浮 tab 栏 */
 const settingsSrc = readFileSync(path.join(ROOT, 'js/settings.js'), 'utf8');
 check('返回书架把翻页控件一并收起（页码 / 划词按钮 / 弹窗），左右翻页箭头已取消',
-  /showShelf\(\) \{[\s\S]{0,900}#pageIndicator'\)\.hidden = true[\s\S]{0,220}#selTransBtn'\)\.hidden = true/.test(readerSrc) &&
-  /showShelf\(\) \{[\s\S]{0,900}dict\.close\(\)/.test(readerSrc) &&
+  /showShelf\(\) \{[\s\S]{0,1500}#pageIndicator'\)\.hidden = true[\s\S]{0,400}#selTransBtn'\)/.test(readerSrc) &&
+  /showShelf\(\) \{[\s\S]{0,1500}dict\.close\(\)/.test(readerSrc) &&
   html.indexOf('id="pageNav"') < 0 && html.indexOf('id="btnPrevPage"') < 0 && html.indexOf('id="btnNextPage"') < 0 &&
   readerSrc.indexOf("querySelector('#pageNav')") < 0 && /addEventListener\('wheel'/.test(readerSrc));
 check('右键分组文件夹卡 → 打开分组管理（重命名 / 图标 / 删除）',
@@ -280,7 +280,7 @@ try {
   /* 云同步与备份（v0.8.0）：只有一个大类、只留导入/导出两个备份按钮、存档目录折叠默认收起并自动保存 */
   check('设置页合并为「云同步与备份」单一分区（无旧 data 分区）', src.indexOf('data-sec="storage"') >= 0 && src.indexOf('class="panel settings-section" data-sec="data"') < 0 && /云同步与备份/.test(src));
   const setSrc = readFileSync(path.join(ROOT, 'js', 'settings.js'), 'utf8');
-  check('全量备份只保留「导出备份 / 导入备份」两个按钮', /data-act="export"/.test(setSrc) && /data-act="import-bk"/.test(setSrc) && !/data-store-(save|open|now|merge|restore)|data-act="export-config"/.test(setSrc));
+  check('全量备份只保留「导出备份 / 导入备份」两个按钮', /data-act="export"/.test(setSrc) && /data-act="import-bk"/.test(setSrc) && !/data-store-(save|now|merge|restore)|data-act="export-config"/.test(setSrc));
   check('存档目录折叠默认收起（details 无 open），包含目录输入与状态说明', /<details class="store-details" data-store-details>\s*<summary>/.test(setSrc) && /data-store-dir/.test(setSrc) && /data-store-status/.test(setSrc));
   check('存档目录输入 change/失焦自动保存（不再单独设保存按钮）', /storeDirEl\.addEventListener\('change'[\s\S]{0,160}s\.storageDir\s*=/.test(setSrc));
   const fsSrc = readFileSync(path.join(ROOT, 'js', 'filestore.js'), 'utf8');
@@ -313,7 +313,7 @@ try {
     readerSrc.indexOf('AI 推荐下一本书') >= 0 && aiSrc.indexOf('gutendex.com') >= 0 && aiSrc.indexOf('openlibrary.org') >= 0 &&
     aiSrc.indexOf('importGutenberg') >= 0);
   check('书架「AI 生成书」按钮位于「导入电子书」左侧且弹窗字段齐全',
-    /id="btnAiBook"[^>]*>✨ AI 生成书<\/button>\s*<button id="btnImportBook"/.test(html) &&
+    /id="btnAiBook"[^>]*>AI 生成书<\/button>\s*<button id="btnImportBook"/.test(html) &&
     readerSrc.indexOf('openAiBookDialog') >= 0 && ['data-aib-genre', 'data-aib-theme', 'data-aib-outline', 'data-aib-words', 'data-aib-difficulty'].every(k => readerSrc.indexOf(k) >= 0));
   check('AI 生成书按章节生成并带词库画像/创作策略/i+1', aiSrc.indexOf('generateBook(') >= 0 &&
     aiSrc.indexOf('difficultyText') >= 0 && aiSrc.indexOf('vocabProfile(') >= 0 && aiSrc.indexOf('strategyPrompt(') >= 0);

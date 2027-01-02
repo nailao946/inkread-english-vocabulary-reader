@@ -474,6 +474,40 @@ IR.ai = {
     return { text, engine: 'AI · ' + this.label(cfg), model: cfg.model, full: true };
   },
 
+  /* ---------- AI 长难句分析（划词工具条「问 AI」：修剪法） ---------- */
+  LONG_SENTENCE_PROMPT: '你是一位专业的英语长难句分析师。你的任务是使用“修剪法”帮助用户分析复杂的英语句子，去除修饰成分，找出核心主干。\n' +
+    '请严格遵守以下四种符号标记规则对用户提供的句子进行重写（修剪）：\n' +
+    '1. 介词短语：识别由 in, on, at, with, by, for, of, about 等介词开头的短语，用圆括号 (...) 包裹。\n' +
+    '2. 同位语：识别夹在逗号或破折号中间、用于解释名词身份的名词短语，用尖括号 <...> 包裹。\n' +
+    '3. 非谓语动词短语：识别由 doing, done, to do 开头的修饰性短语（非谓语动词），用方括号 [...] 包裹。注意：区分谓语动词和非谓语动词。\n' +
+    '4. 从句：识别由 that, which, who, where, when, if, although 等引导的从句，用花括号 {...} 包裹。\n' +
+    '流程：\n' +
+    '1. 修剪展示：输出标记好符号的完整句子。\n' +
+    '2. 核心主干：去除所有被符号包裹的成分，只保留剩下的主语、谓语（和宾语/表语），并提供核心主干的中文翻译。\n' +
+    '3. 难点解析：如果句子中有极易混淆的成分（如倒装、省略或复杂的嵌套），用一句话简要点拨。\n' +
+    '示例：用户输入：The wolf,driven by hunger,did not notice the trap that the hunter set.\n' +
+    '你的回答：\n' +
+    '【修剪后】：The wolf [driven (by hunger)] did not notice the trap {that the  hunter set}.\n' +
+    '【核心主干】：The wolf did not notice the trap. (狼没发现陷阱)\n' +
+    '我的句子是：',
+  async analyzeSentence(sentence, opts) {
+    opts = opts || {};
+    const s = String(sentence || '').trim();
+    if (!s) throw new Error('缺少要分析的句子');
+    const cfg = opts.config ? this.normalize(opts.config) : (opts.modelId ? this.get(opts.modelId) : this.active());
+    if (!cfg) throw new Error('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型');
+    const raw = await this.chat([
+      { role: 'system', content: this.LONG_SENTENCE_PROMPT },
+      { role: 'user', content: s }
+    ], { config: cfg, temperature: 0.2, maxTokens: 1200 });
+    const text = String(raw || '')
+      .replace(/^```(?:text|markdown)?\s*/i, '').replace(/\s*```$/i, '')
+      .replace(/\*\*/g, '')
+      .trim();
+    if (!text) throw new Error('AI 没有返回分析结果');
+    return { text, engine: 'AI · ' + this.label(cfg), model: cfg.model };
+  },
+
   /* ---------- 学习者词汇画像（AI 找书 / AI 生成书共用） ---------- */
   vocabProfile(maxChars) {
     const all = (IR.vocab && Array.isArray(IR.vocab.cache)) ? IR.vocab.cache : [];

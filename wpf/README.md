@@ -25,6 +25,6 @@ wpf/
 
 ## 状态
 
-- [x] WPF 壳工程 + 打包发布（本地发布包位于 `Release/pc版/InkLadder-PC-v0.8.1-win-x64.exe`，源码构建产物 `bin/Release/net8.0-windows/InkLadder.exe` 不入库）
+- [x] WPF 壳工程 + 打包发布（本地发布包位于 `Release/pc版/InkLadder-PC-v0.8.2-win-x64.exe`，源码构建产物 `bin/Release/net8.0-windows/InkLadder.exe` 不入库）
 - [x] 大模型 / AI 找书 / AI 生成书 / 自定义中转站转发（不限制域名，仅校验 http/https）
 - [x] 品牌改名「墨阶 InkLadder」+ 新图标与旧数据自动迁移

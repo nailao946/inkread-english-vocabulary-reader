@@ -180,7 +180,7 @@ READ/
 
 ## 🖥️ Running the desktop app (WPF)
 
-- **No Visual Studio needed**: double-click `Release/pc版/InkLadder-PC-v0.8.1-win-x64.exe` (local release package; binaries are not committed to git).
+- **No Visual Studio needed**: double-click `Release/pc版/InkLadder-PC-v0.8.2-win-x64.exe` (local release package; binaries are not committed to git).
 - **Self-contained**: all front-end assets (including the 51 MB dictionary shards) are embedded into
   `InkLadder.dll` at build time, so no `web/` folder or external server is required at runtime. An
   embedded HTTP server on `127.0.0.1` serves them to WebView2 (giving standard behaviour for service

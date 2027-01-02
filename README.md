@@ -165,7 +165,7 @@ READ/
 
 ## 🖥️ 如何运行（WPF 桌面版）
 
-- **免 VS**：直接双击 `Release/pc版/InkLadder-PC-v0.8.1-win-x64.exe`（本地发布包，仓库不提交二进制）。
+- **免 VS**：直接双击 `Release/pc版/InkLadder-PC-v0.8.2-win-x64.exe`（本地发布包，仓库不提交二进制）。
 - **自包含**：前端资源（含 51MB 词典分片）在编译时全部内嵌进 `InkLadder.dll`，
   运行时不需要 web 文件夹、不依赖外部服务器；内置本地服务把内嵌资源以 `http://127.0.0.1:端口`
   提供给 WebView2（因此 Service Worker / IndexedDB / PDF Worker / TTS 均为标准行为），

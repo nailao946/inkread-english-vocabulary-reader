@@ -136,16 +136,18 @@ IR.settingsPage = {
     const ttsProviders = (IR.tts && IR.tts.PROVIDERS) || { local: { name: '本地系统语音' } };
     const ttsProv = ttsApi.provider || 'mimo';
     const apiConfigured = cnt(['youdao', 'tencent', 'aliyun', 'alimt', 'volcano', 'volmt3', 'volmt', 'deepl', 'ms']);
+    const skillText = (IR.ai && typeof IR.ai.sentenceSkill === 'function') ? IR.ai.sentenceSkill() : '';
+    const skillCustom = !!(IR.ai && typeof IR.ai.sentenceSkillCustom === 'function' && IR.ai.sentenceSkillCustom());
 
     mountEl.innerHTML = `
       <div class="settings-layout">
       <nav class="settings-tabs" data-tabs title="点击跳转到对应设置">
         <button data-tab="theme">主题</button>
-        <button data-tab="colors">标注三色</button>
         <button data-tab="tts">发音</button>
-        <button data-tab="keys">快捷键</button>
+        <button data-tab="colors">标注三色</button>
         <button data-tab="translate">翻译接口</button>
-        <button data-tab="llm">大模型</button>
+        <button data-tab="llm">AI 大模型</button>
+        <button data-tab="keys">快捷键</button>
         <button data-tab="storage">云同步与备份</button>
         <button data-tab="github">关于</button>
       </nav>
@@ -153,13 +155,6 @@ IR.settingsPage = {
       <div class="panel settings-section" data-sec="theme">
         <h3>主题${tip('切换后所有界面（阅读器 / 词库 / 弹窗）立即生效。')}</h3>
         <div class="theme-cards" data-role="themes"></div>
-      </div>
-      <div class="panel settings-section" data-sec="colors">
-        <h3>单词标注三色${tip('自定义颜色优先于主题默认色，对所有主题生效。')}</h3>
-        <div class="settings-row"><label>生词（不会）</label><input type="color" class="input" data-color="unknown" value="${curCol('unknown')}"></div>
-        <div class="settings-row"><label>在学</label><input type="color" class="input" data-color="learning" value="${curCol('learning')}"></div>
-        <div class="settings-row"><label>已学</label><input type="color" class="input" data-color="known" value="${curCol('known')}"></div>
-        <div class="settings-row"><button class="btn btn-ghost" data-reset-colors>恢复主题默认色</button></div>
       </div>
       <div class="panel settings-section" data-sec="tts">
         <h3>发音${tip('本地语音调用系统语音包（保留 Windows 自带音色，如果已安装 Natural 自然音色会优先排序并标注「自然」，音色包体积大不内置）；外部 TTS API 按句合成，Key 只保存在本机。')}</h3>
@@ -195,20 +190,12 @@ IR.settingsPage = {
         </div>
       </div>
 
-      <div class="panel settings-section" data-sec="keys">
-        <h3>快捷键${tip('点击按键框后直接按下想用的新按键即可自动录入（例如把翻页改成 A / D）。翻页快捷键只在阅读界面生效；在输入框里打字不会误触发。')}</h3>
-        <div class="key-list">
-          ${IR.KEY_ACTIONS.map(a => `<div class="key-row">
-            <span class="key-name">${IR.esc(a.name)}</span>
-            <button type="button" class="key-btn" data-key-bind="${a.id}" title="点击后按下新按键">${IR.esc(IR.keys.label(IR.keys.config()[a.id]))}</button>
-            <span class="key-desc">${IR.esc(a.desc)}</span>
-          </div>`).join('')}
-          <div class="key-row key-fixed"><span class="key-name">关闭弹窗 / 目录 / 词典</span><kbd>Esc</kbd><span class="key-desc">固定</span></div>
-          <div class="key-row key-fixed"><span class="key-name">找书搜索框提交</span><kbd>Enter</kbd><span class="key-desc">固定</span></div>
-        </div>
-        <div class="settings-row">
-          <button class="btn btn-sm" data-keys-reset>恢复默认快捷键</button>
-        </div>
+      <div class="panel settings-section" data-sec="colors">
+        <h3>标注三色${tip('自定义颜色优先于主题默认色，对所有主题生效。')}</h3>
+        <div class="settings-row"><label>生词（不会）</label><input type="color" class="input" data-color="unknown" value="${curCol('unknown')}"></div>
+        <div class="settings-row"><label>在学</label><input type="color" class="input" data-color="learning" value="${curCol('learning')}"></div>
+        <div class="settings-row"><label>已学</label><input type="color" class="input" data-color="known" value="${curCol('known')}"></div>
+        <div class="settings-row"><button class="btn btn-ghost" data-reset-colors>恢复主题默认色</button></div>
       </div>
 
       <div class="panel settings-section" data-sec="translate">
@@ -396,7 +383,7 @@ IR.settingsPage = {
       </div>
 
       <div class="panel settings-section" data-sec="llm">
-        <h3>大模型${tip('阅读器段落「AI」翻译、找书 → AI 找书、AI 生成书、划词问 AI 共用这里选中的模型；API Key 只保存在本机。模型输入框右侧的 ⟳ 可自动获取模型列表。')}</h3>
+        <h3>AI 大模型${tip('阅读器段落「AI」翻译、找书 → AI 找书、AI 生成书、划词问 AI（长难句拆解）共用这里选中的模型；下方可编辑「长难句拆解 Skill」。API Key 只保存在本机。模型输入框右侧的 ⟳ 可自动获取模型列表。')}</h3>
         <div class="llm-toolbar">
           <div class="settings-row">
             <label>当前使用模型</label>
@@ -405,6 +392,38 @@ IR.settingsPage = {
           </div>
         </div>
         <div class="llm-list" data-ai-list>${aiListHtml()}</div>
+        <details class="sentence-skill" data-sentence-skill>
+          <summary>
+            <span class="sentence-skill-title">长难句拆解 Skill</span>
+            <span class="api-badge${skillCustom ? ' ok' : ''}" data-sentence-skill-badge>${skillCustom ? '自定义' : '默认'}</span>
+            <span class="sentence-skill-sum">划词「问 AI」时生效 · 点开编辑</span>
+          </summary>
+          <div class="sentence-skill-body">
+            <p class="sentence-skill-desc">拆好的句子会在本地按成分着色（主干 / 从句 / 介词短语 / 非谓语 / 同位语 / 其他修饰），并同时显示整句翻译、核心主干和难点解析。这里编辑的是分析方法，输出格式由软件固定，保存后立即生效。</p>
+            <textarea class="input sentence-skill-textarea" data-sentence-skill-input rows="10" spellcheck="false" aria-label="长难句拆解 Skill 提示词">${IR.esc(skillText)}</textarea>
+            <div class="sentence-skill-foot">
+              <button type="button" class="btn btn-primary btn-sm" data-sentence-skill-save>保存 Skill</button>
+              <button type="button" class="btn btn-sm" data-sentence-skill-reset>恢复默认</button>
+              <span class="api-status" data-sentence-skill-status>${skillCustom ? '当前：自定义 Skill' : '当前：内置默认 Skill'}</span>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="panel settings-section" data-sec="keys">
+        <h3>快捷键${tip('点击按键框后直接按下想用的新按键即可自动录入（例如把翻页改成 A / D）。翻页快捷键只在阅读界面生效；在输入框里打字不会误触发。')}</h3>
+        <div class="key-list">
+          ${IR.KEY_ACTIONS.map(a => `<div class="key-row">
+            <span class="key-name">${IR.esc(a.name)}</span>
+            <button type="button" class="key-btn" data-key-bind="${a.id}" title="点击后按下新按键">${IR.esc(IR.keys.label(IR.keys.config()[a.id]))}</button>
+            <span class="key-desc">${IR.esc(a.desc)}</span>
+          </div>`).join('')}
+          <div class="key-row key-fixed"><span class="key-name">关闭弹窗 / 目录 / 词典</span><kbd>Esc</kbd><span class="key-desc">固定</span></div>
+          <div class="key-row key-fixed"><span class="key-name">找书搜索框提交</span><kbd>Enter</kbd><span class="key-desc">固定</span></div>
+        </div>
+        <div class="settings-row">
+          <button class="btn btn-sm" data-keys-reset>恢复默认快捷键</button>
+        </div>
       </div>
 
       <div class="panel settings-section" data-sec="storage">
@@ -1180,6 +1199,42 @@ IR.settingsPage = {
         syncAiUI();
         IR.toast('已删除', 'ok');
       }
+    });
+
+    /* ---------- 长难句拆解 Skill（可编辑；保存后划词「问 AI」立即使用） ---------- */
+    const skillInput = IR.$('[data-sentence-skill-input]', mountEl);
+    const skillBadge = IR.$('[data-sentence-skill-badge]', mountEl);
+    const skillStatus = IR.$('[data-sentence-skill-status]', mountEl);
+    const syncSkillUI = custom => {
+      if (skillBadge) {
+        skillBadge.textContent = custom ? '自定义' : '默认';
+        skillBadge.className = 'api-badge' + (custom ? ' ok' : '');
+      }
+      if (skillStatus) {
+        skillStatus.textContent = custom ? '当前：自定义 Skill' : '当前：内置默认 Skill';
+        skillStatus.className = 'api-status' + (custom ? ' ok' : '');
+      }
+    };
+    const skillSaveBtn = IR.$('[data-sentence-skill-save]', mountEl);
+    if (skillSaveBtn) skillSaveBtn.addEventListener('click', () => {
+      if (!skillInput || !IR.ai || typeof IR.ai.saveSentenceSkill !== 'function') return;
+      try {
+        IR.ai.saveSentenceSkill(skillInput.value);
+        skillInput.value = IR.ai.sentenceSkill();
+        const custom = IR.ai.sentenceSkillCustom();
+        syncSkillUI(custom);
+        IR.toast(custom ? '已保存自定义长难句 Skill' : '内容与默认一致，已使用默认 Skill', 'ok');
+      } catch (err) {
+        IR.toast((err && err.message) || '保存失败', 'err');
+      }
+    });
+    const skillResetBtn = IR.$('[data-sentence-skill-reset]', mountEl);
+    if (skillResetBtn) skillResetBtn.addEventListener('click', () => {
+      if (!IR.ai || typeof IR.ai.resetSentenceSkill !== 'function') return;
+      IR.ai.resetSentenceSkill();
+      if (skillInput) skillInput.value = IR.ai.sentenceSkill();
+      syncSkillUI(false);
+      IR.toast('已恢复默认长难句 Skill', 'ok');
     });
 
     /* ---------- 云同步与备份（备份只保留导入 / 导出；存档目录折叠自动保存） ---------- */

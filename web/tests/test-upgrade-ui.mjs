@@ -180,11 +180,33 @@ try {
     const body = popup.querySelector('.wp-ai-body');
     const txt = body ? body.textContent : '';
     const ok = !popup.hidden && txt.includes('【修剪后】') && txt.includes('【核心主干】');
+    const wide = popup.classList.contains('wp-wide');
     IR.ai.active = () => false;
     const close = popup.querySelector('[data-op="close"]'); if (close) close.click();
-    return JSON.stringify({ ok, asked: window.__aiAsked.length, txt: txt.slice(0, 60) });
+    return JSON.stringify({ ok, wide, asked: window.__aiAsked.length, txt: txt.slice(0, 60) });
   })()`));
-  check('划词「问 AI」调用长难句修剪法并展示【修剪后】/【核心主干】', aiCheck.ok === true && aiCheck.asked > 0, JSON.stringify(aiCheck));
+  check('划词「问 AI」调用长难句拆解并展示【修剪后】/【核心主干】', aiCheck.ok === true && aiCheck.wide === true && aiCheck.asked > 0, JSON.stringify(aiCheck));
+
+  /* 4b. 长难句拆解的结构化结果：本地按成分着色 + 整句翻译/核心主干/难点解析 */
+  const saCheck = JSON.parse(await evl(`(() => {
+    const out = IR.reader._renderSentenceAnalysis({ structured: { segments: [
+      { text: 'The wolf', role: 'main' }, { text: ', ', role: 'modifier' }, { text: 'driven by hunger', role: 'nonfinite' }, { text: ', did not notice the trap', role: 'main' }, { text: 'that the hunter set', role: 'clause' }, { text: '.', role: 'modifier' }
+    ], translation: '狼因为饥饿没有注意到猎人设下的陷阱。', skeleton: 'The wolf did not notice the trap.', skeletonTranslation: '狼没有注意到陷阱。', tip: 'driven by hunger 是过去分词短语作原因状语。' }, text: '' });
+    const div = document.createElement('div'); div.innerHTML = out;
+    const roles = [...div.querySelectorAll('.sa-seg')].map(x => x.className.replace(/^sa-seg\\s+/, ''));
+    const vars = ['--sa-main', '--sa-clause', '--sa-prep', '--sa-nonfinite', '--sa-appos', '--sa-mod'].every(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+    return JSON.stringify({
+      roles, vars,
+      sentence: (div.querySelector('.sa-sentence') || {}).textContent || '',
+      chips: [...div.querySelectorAll('.sa-chip')].map(x => x.textContent.trim()),
+      trans: (div.querySelector('.sa-translation') || {}).textContent || '',
+      skeleton: (div.querySelector('.sa-skeleton-en') || {}).textContent || '',
+      skeletonZh: (div.querySelector('.sa-skeleton-zh') || {}).textContent || '',
+      tip: (div.querySelector('.sa-tip') || {}).textContent || ''
+    });
+  })()`));
+  check('拆解结果本地按成分着色（主干/修饰/非谓语/从句）并保留原句', saCheck.roles.join(',') === 'sa-main,sa-modifier,sa-nonfinite,sa-main,sa-clause,sa-modifier' && saCheck.sentence === 'The wolf, driven by hunger, did not notice the trap that the hunter set.' && saCheck.vars === true && saCheck.chips.join(',') === '主干,从句,非谓语,其他修饰', JSON.stringify(saCheck));
+  check('拆解结果同时展示整句翻译、核心主干（中英）和难点解析', saCheck.trans.includes('陷阱') && saCheck.skeleton === 'The wolf did not notice the trap.' && saCheck.skeletonZh.includes('狼') && saCheck.tip.includes('难点解析') && saCheck.tip.includes('过去分词'), JSON.stringify(saCheck));
 
   /* 5. 本段朗读 + 朗读全文从当前页第一句开始（stub TTS 合成） */
   const speechCheck = JSON.parse(await evl(`(async () => {
@@ -269,6 +291,16 @@ try {
   await waitFor("document.querySelector('[data-cloud-card]') && document.querySelector('[data-sec=\"github\"]')", 8000, 'settings');
   const setCheck = JSON.parse(await evl(`(async () => {
     const ghTab = document.querySelector('.settings-tabs [data-tab="github"]').textContent.trim();
+    const tabsOrder = [...document.querySelectorAll('.settings-tabs button')].map(b => b.textContent.trim());
+    const sectionsOrder = [...document.querySelectorAll('.settings-body .settings-section')].map(x => x.dataset.sec);
+    const skillDetails = document.querySelector('details[data-sentence-skill]');
+    const tipInput = document.querySelector('[data-sentence-skill-input]');
+    const skillInfo = {
+      exists: !!skillDetails, closed: !!skillDetails && skillDetails.open === false,
+      badge: document.querySelector('[data-sentence-skill-badge]') ? document.querySelector('[data-sentence-skill-badge]').textContent.trim() : '',
+      text: tipInput ? tipInput.value : '',
+      inLlm: !!(document.querySelector('[data-sec="llm"] [data-sentence-skill]') && document.querySelector('[data-sec="llm"] [data-sentence-skill-save]') && document.querySelector('[data-sec="llm"] [data-sentence-skill-reset]'))
+    };
     const tips = document.querySelectorAll('.help-tip').length;
     const tipTip = document.querySelector('.help-tip') ? document.querySelector('.help-tip').getAttribute('data-tip') : '';
     const mgr = document.querySelector('details[data-api-manager]');
@@ -284,13 +316,34 @@ try {
     eng.value = 'local'; eng.dispatchEvent(new Event('change', { bubbles: true }));
     const ghVer = !!document.querySelector('[data-gh-ver]') && !!document.querySelector('[data-gh-check]');
     const star = !!document.querySelector('.gh-star');
-    return JSON.stringify({ ghTab, tips, tipTip: tipTip.slice(0, 20), mgrClosed, backupBtns, storeOpen, cloudTitle, apiVisible, providers, ghVer, star });
+    return JSON.stringify({ ghTab, tabsOrder, sectionsOrder, skillInfo, tips, tipTip: tipTip.slice(0, 20), mgrClosed, backupBtns, storeOpen, cloudTitle, apiVisible, providers, ghVer, star });
   })()`));
+  check('设置排序：主题 → 发音 → 标注三色 → 翻译接口 → AI 大模型 → 快捷键 → 云同步与备份 → 关于',
+    setCheck.tabsOrder.join(',') === '主题,发音,标注三色,翻译接口,AI 大模型,快捷键,云同步与备份,关于' &&
+    setCheck.sectionsOrder.join(',') === 'theme,tts,colors,translate,llm,keys,storage,github', JSON.stringify({ tabs: setCheck.tabsOrder, secs: setCheck.sectionsOrder }));
+  check('AI 大模型内置可编辑的长难句拆解 Skill（默认折叠，默认含修剪法与整句翻译要求）',
+    setCheck.skillInfo.exists === true && setCheck.skillInfo.closed === true && setCheck.skillInfo.inLlm === true && setCheck.skillInfo.badge === '默认' && setCheck.skillInfo.text.includes('修剪法') && ['主干', '从句', '介词短语', '非谓语', '同位语', '其他修饰'].every(x => setCheck.skillInfo.text.includes(x)) && setCheck.skillInfo.text.includes('简体中文翻译') && setCheck.skillInfo.text.includes('必须提供'), JSON.stringify(setCheck.skillInfo).slice(0, 260));
   check('设置「关于」页含版本号、检测更新、支持作者小星星', setCheck.ghTab === '关于' && setCheck.ghVer === true && setCheck.star === true, JSON.stringify(setCheck));
   check('设置冗余说明改为标题旁 ? 悬浮提示', setCheck.tips >= 5 && setCheck.tipTip.length > 0, JSON.stringify(setCheck));
   check('翻译接口管理默认折叠精简', setCheck.mgrClosed === true, JSON.stringify(setCheck));
   check('TTS 支持切换外部 API 且含小米/豆包/阿里/OpenAI 兼容', setCheck.apiVisible === true && ['mimo', 'doubao', 'aliyun', 'openai'].every(k => setCheck.providers.includes(k)), JSON.stringify(setCheck));
   check('备份仅两按钮 + 存档目录可打开文件夹 + 云同步标题无 ☁', setCheck.backupBtns.join(',') === '导出备份,导入备份' && setCheck.storeOpen === true && !setCheck.cloudTitle.includes('☁'), JSON.stringify(setCheck));
+
+  const skillUiCheck = JSON.parse(await evl(`(async () => {
+    const details = document.querySelector('details[data-sentence-skill]');
+    details.open = true;
+    const input = document.querySelector('[data-sentence-skill-input]');
+    input.value = '自定义拆句法：先找谓语动词，再按从句、介词短语、非谓语逐层标注。';
+    document.querySelector('[data-sentence-skill-save]').click();
+    await new Promise(r => setTimeout(r, 50));
+    const saved = IR.ai.sentenceSkillCustom() === true && IR.ai.sentenceSkill().includes('先找谓语动词') && document.querySelector('[data-sentence-skill-badge]').textContent.trim() === '自定义' && document.querySelector('[data-sentence-skill-status]').textContent.includes('自定义') && String(IR.settings.data.ai.sentenceSkill || '').includes('先找谓语动词');
+    document.querySelector('[data-sentence-skill-reset]').click();
+    await new Promise(r => setTimeout(r, 50));
+    const reset = IR.ai.sentenceSkillCustom() === false && document.querySelector('[data-sentence-skill-badge]').textContent.trim() === '默认' && input.value.includes('修剪法') && !IR.settings.data.ai.sentenceSkill && document.querySelector('[data-sentence-skill-status]').textContent.includes('默认');
+    details.open = false;
+    return JSON.stringify({ saved, reset });
+  })()`));
+  check('保存自定义 Skill 立即生效并写入设置；恢复默认还原内置提示词', skillUiCheck.saved === true && skillUiCheck.reset === true, JSON.stringify(skillUiCheck));
 
   const dotCheck = JSON.parse(await evl(`(async () => {
     window.__inkMsgs = [];

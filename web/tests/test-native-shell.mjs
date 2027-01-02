@@ -157,7 +157,7 @@ const iUtil = html.indexOf('js/util.js');
 check('index.html：native-shell.js 在 desktop-bridge.js 之后、util.js 之前', iBridge >= 0 && iShell > iBridge && iUtil > iShell);
 
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-check('sw.js：预缓存含 native-shell.js 且版本已递增', sw.indexOf("./js/native-shell.js") >= 0 && /CACHE_VERSION = 'inkladder-v17'/.test(sw));
+check('sw.js：预缓存含 native-shell.js 且版本已递增', sw.indexOf("./js/native-shell.js") >= 0 && /CACHE_VERSION = 'inkladder-v18'/.test(sw));
 
 const vocab = fs.readFileSync(new URL('../js/vocab.js', import.meta.url), 'utf8');
 check('vocab.js：导出 JSON 走 IR.shell.saveText', /IR\.downloadJson[\s\S]{0,300}IR\.shell\.saveText/.test(vocab));

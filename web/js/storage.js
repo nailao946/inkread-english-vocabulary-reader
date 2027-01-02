@@ -81,7 +81,7 @@ IR.settings = {
     ms: { apiKey: '', region: '' },
     libre: { url: '', apiKey: '' },
     proxy: { on: false, url: '' }, engine: 'auto'
-  }, ai: { models: [], activeId: '' }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true, keys: { prevPage: 'ArrowLeft', nextPage: 'ArrowRight' } }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
+  }, ai: { models: [], activeId: '', sentenceSkill: '' }, reader: { fontSize: 18, lineHeight: 2.0, fontFamily: 'serif', autoTranslate: true, keys: { prevPage: 'ArrowLeft', nextPage: 'ArrowRight' } }, storageDir: '', shelf: { groups: [] }, finder: { custom: '', last: 'gutenberg' }, tocPinned: false },
   load() {
     try {
       const raw = localStorage.getItem('ir.settings');
@@ -93,8 +93,9 @@ IR.settings = {
           reader: { ...this.data.reader, ...(saved.reader || {}), keys: { ...(this.data.reader.keys || {}), ...((saved.reader && saved.reader.keys) || {}) } },
           ai: { ...this.data.ai, ...(saved.ai || {}) }
         };
-        if (!merged.ai || !Array.isArray(merged.ai.models)) merged.ai = { models: [], activeId: '' };
+        if (!merged.ai || !Array.isArray(merged.ai.models)) merged.ai = { models: [], activeId: '', sentenceSkill: '' };
         if (typeof merged.ai.activeId !== 'string') merged.ai.activeId = '';
+        if (typeof merged.ai.sentenceSkill !== 'string') merged.ai.sentenceSkill = '';
         /* api 逐家深合并：老配置缺的字段（如新增区域项）用默认值补齐 */
         const api = { ...this.data.api };
         const savedApi = saved.api || {};

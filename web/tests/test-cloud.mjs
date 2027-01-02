@@ -443,7 +443,7 @@ try {
   const settingsA = defaultSettings('A', {
     theme: 'sepia',
     api: { engine: 'youdao', youdao: { key: 'appid-A', apiKeys: 'keys-A', secret: 'sec-A' }, tencent: { secretId: 'sid-A', secretKey: 'skey-A' } },
-    ai: { activeId: 'm1', models: [{ id: 'm1', name: 'Mock AI', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-A', model: 'mock-1' }] },
+    ai: { activeId: 'm1', sentenceSkill: 'A 自定义拆句 Skill', models: [{ id: 'm1', name: 'Mock AI', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-A', model: 'mock-1' }] },
     reader: { keys: { prev: 'a', next: 'd', mark: 'm' }, readLog: { '2026-12-20': { sec: 600, books: ['bk1'] }, '2026-12-21': { sec: 300, books: [] } } },
     tts: { rate: 0.95, voice: 'en-US-AriaNeural' }
   });
@@ -487,7 +487,7 @@ try {
   const settingsB = defaultSettings('B', {
     theme: 'light',
     api: { engine: 'auto', youdao: { key: 'appid-B', apiKeys: '', secret: 'sec-B' } },
-    ai: { models: [] },
+    ai: { models: [], sentenceSkill: '' },
     reader: { keys: { prev: 'ArrowLeft', next: 'ArrowRight' }, readLog: { '2026-12-22': { sec: 120, books: ['bkB'] } } },
     tts: { rate: 0.8 }
   });
@@ -497,7 +497,7 @@ try {
   const bMark = dav.markLog();
   const rB1 = await B.sync();
   check('B 空本机首次同步成功且不反推覆盖云端', !!(rB1 && rB1.ok && rB1.summary.pushedTotal === 0 && rB1.summary.pulled.settings === 1 && rB1.summary.pulled.books === 2 && rB1.summary.pulled.meta === 2), JSON.stringify(rB1 && rB1.summary));
-  check('B 拉到设置：主题/发音/密钥/模型/AI', B.IR.settings.data.theme === 'sepia' && B.IR.settings.data.tts.rate === 0.95 && B.IR.settings.data.api.youdao.secret === 'sec-A' && B.IR.settings.data.ai.models[0] && B.IR.settings.data.ai.models[0].apiKey === 'sk-A', JSON.stringify({ theme: B.IR.settings.data.theme, y: B.IR.settings.data.api.youdao }));
+  check('B 拉到设置：主题/发音/密钥/模型/AI/长难句 Skill', B.IR.settings.data.theme === 'sepia' && B.IR.settings.data.tts.rate === 0.95 && B.IR.settings.data.api.youdao.secret === 'sec-A' && B.IR.settings.data.ai.models[0] && B.IR.settings.data.ai.models[0].apiKey === 'sk-A' && B.IR.settings.data.ai.sentenceSkill === 'A 自定义拆句 Skill', JSON.stringify({ theme: B.IR.settings.data.theme, y: B.IR.settings.data.api.youdao, skill: B.IR.settings.data.ai.sentenceSkill }));
   check('B 保留本机 storageDir', B.IR.settings.data.storageDir === 'C:\\local\\B', B.IR.settings.data.storageDir);
   check('B 合并按键配置（含远端新键）', B.IR.settings.data.reader.keys.prev === 'a' && B.IR.settings.data.reader.keys.next === 'd' && B.IR.settings.data.reader.keys.mark === 'm');
   check('B 阅读日志按天合并（远端两天 + 本机一天）', !!(B.IR.settings.data.reader.readLog['2026-12-20'] && B.IR.settings.data.reader.readLog['2026-12-21'] && B.IR.settings.data.reader.readLog['2026-12-22']));

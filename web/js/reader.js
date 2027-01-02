@@ -2594,6 +2594,7 @@ IR.reader = {
     delete popup.dataset.overwritten;
     delete popup.dataset.manualTrans;
     delete popup.dataset.transText;
+    popup.classList.remove('wp-wide');
     popup.hidden = false;
     const r = this._anchorRect(span);
     popup._anchor = r;
@@ -2674,6 +2675,7 @@ IR.reader = {
     popup.dataset.m = offMeaning || '';
     popup._bi = ph.closest && ph.closest('[data-bi]') ? +ph.closest('[data-bi]').dataset.bi : -1;
     delete popup.dataset.userMerged;
+    popup.classList.remove('wp-wide');
     popup.hidden = false;
     const r = ph.getBoundingClientRect();
     popup._anchor = r;
@@ -2824,7 +2826,7 @@ IR.reader = {
     }
   },
 
-  _closePopup(popup) { this._clearPopupClose(); popup.hidden = true; },
+  _closePopup(popup) { this._clearPopupClose(); popup.hidden = true; popup.classList.remove('wp-wide'); },
 
   /* 取锚点位置：节点若已脱离文档（翻页重排/整段重绘）宽高会是 0，
      此时回退到屏幕中上方，避免弹窗跑到左上角。 */
@@ -3066,6 +3068,37 @@ IR.reader = {
     this._renderHighlights();
     this._refreshTocPageNumbers();
   },
+  /* 长难句拆解结果：结构化时本地按成分着色 + 整句翻译/主干/难点；旧版纯文本或非 JSON 时原样展示 */
+  _renderSentenceAnalysis(r) {
+    const st = r && r.structured;
+    if (!st || !Array.isArray(st.segments) || !st.segments.length) return IR.esc((r && r.text) || '');
+    const roles = (IR.ai && IR.ai.SENTENCE_ROLES) || [
+      { id: 'main', label: '主干' }, { id: 'clause', label: '从句' }, { id: 'prep', label: '介词短语' },
+      { id: 'nonfinite', label: '非谓语' }, { id: 'appositive', label: '同位语' }, { id: 'modifier', label: '其他修饰' }
+    ];
+    const labels = (IR.ai && IR.ai.SENTENCE_ROLE_LABELS) || {};
+    const labelOf = id => labels[id] || (roles.find(x => x.id === id) || {}).label || '其他修饰';
+    const used = roles.map(x => x.id).filter(id => st.segments.some(s => s.role === id));
+    const legend = used.map(id => `<span class="sa-chip sa-chip-${id}"><i></i>${IR.esc(labelOf(id))}</span>`).join('');
+    let sentenceHtml = '', prev = '';
+    st.segments.forEach((seg, i) => {
+      let txt = String(seg.text == null ? '' : seg.text);
+      if (!txt) return;
+      if (i > 0 && prev && !/\s$/.test(prev) && !/^\s/.test(txt) && !/^[.,;:!?%)\]}'’]/.test(txt) && !/[(\[{"'“‘]$/.test(prev)) txt = ' ' + txt;
+      const role = labels[seg.role] || roles.some(x => x.id === seg.role) ? seg.role : 'modifier';
+      sentenceHtml += `<span class="sa-seg sa-${role}" title="${IR.esc(labelOf(role))}">${IR.esc(txt)}</span>`;
+      prev = txt;
+    });
+    const trans = st.translation
+      ? `<div class="sa-card"><div class="sa-kicker">整句翻译</div><div class="sa-translation">${IR.esc(st.translation)}</div></div>`
+      : `<div class="sa-card sa-card-missing"><div class="sa-kicker">整句翻译</div><div class="sa-missing">模型没有返回整句翻译，可重新点一次「问 AI」。</div></div>`;
+    const skel = [];
+    if (st.skeleton) skel.push(`<div class="sa-skeleton-en">${IR.esc(st.skeleton)}</div>`);
+    if (st.skeletonTranslation) skel.push(`<div class="sa-skeleton-zh">${IR.esc(st.skeletonTranslation)}</div>`);
+    const skeleton = skel.length ? `<div class="sa-card"><div class="sa-kicker">核心主干</div>${skel.join('')}</div>` : '';
+    const tip = st.tip ? `<div class="sa-tip"><b>难点解析</b>${IR.esc(st.tip)}</div>` : '';
+    return `<div class="sa-wrap"><div class="sa-legend">${legend}</div><div class="sa-sentence">${sentenceHtml}</div>${trans}${skeleton}${tip}</div>`;
+  },
   bindSelection() {
     const bar = IR.$('#selBar');
     const transBtn = IR.$('#selTransBtn');
@@ -3091,6 +3124,7 @@ IR.reader = {
         </div>`;
       popup.dataset.mode = 'sel';
       popup._openPoint = null;
+      popup.classList.remove('wp-wide');
       this._clearPopupClose && this._clearPopupClose();
       popup.hidden = false;
       popup.style.left = Math.max(8, Math.min(innerWidth - 340, (lastRect ? lastRect.left : 120))) + 'px';
@@ -3132,16 +3166,20 @@ IR.reader = {
       if (!text) return;
       if (!IR.ai || typeof IR.ai.analyzeSentence !== 'function') return IR.toast('AI 模块未加载', 'err');
       if (!IR.ai.active()) return IR.toast('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型', 'err');
-      const popup = openPopupShell(`问 AI · 长难句修剪`, '<span class="pt-note">正在分析句式…</span>');
+      const popup = openPopupShell(`问 AI · 长难句拆解`, '<span class="pt-note">正在拆解成分并翻译…</span>');
       popup.dataset.w = text.split(/\s+/)[0] || '';
+      popup.classList.add('wp-wide');
+      popup._anchor = lastRect || { left: 120, right: 120, top: 96, bottom: 112, width: 0 };
+      this._placePopup(popup, popup._anchor);
       const box = IR.$('[data-res]', popup);
       box.classList.add('wp-ai-result');
       try {
         const r = await IR.ai.analyzeSentence(text);
-        box.innerHTML = `<div class="wp-ai-body">${IR.esc(r.text)}</div><span class="wp-dict-note" style="display:block;margin-top:.45rem">via ${IR.esc(r.engine)}</span>`;
+        box.innerHTML = `<div class="wp-ai-body">${this._renderSentenceAnalysis(r)}</div><span class="wp-dict-note" style="display:block;margin-top:.45rem">via ${IR.esc(r.engine)}</span>`;
       } catch (err) {
         box.innerHTML = `<span style="color:var(--danger)">${IR.esc(err.message)}</span>`;
       }
+      this._placePopup(popup, popup._anchor);
     });
     if (markBtn) markBtn.addEventListener('click', async () => {
       hideBar();

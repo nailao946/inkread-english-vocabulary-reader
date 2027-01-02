@@ -33,6 +33,16 @@ IR.ai = {
     { id: 'balanced', name: '均衡', desc: '自然流畅，难度与趣味兼顾。', prompt: '自然流畅，难度与趣味兼顾，叙事推进清楚。' }
   ],
   CONTEXT_PRESETS: [8192, 16384, 32768, 65536, 128000, 200000, 1000000],
+  /* 长难句成分角色（本地着色渲染用，提示词要求模型只输出这些 role） */
+  SENTENCE_ROLES: [
+    { id: 'main', label: '主干' },
+    { id: 'clause', label: '从句' },
+    { id: 'prep', label: '介词短语' },
+    { id: 'nonfinite', label: '非谓语' },
+    { id: 'appositive', label: '同位语' },
+    { id: 'modifier', label: '其他修饰' }
+  ],
+  SENTENCE_ROLE_LABELS: { main: '主干', clause: '从句', prep: '介词短语', nonfinite: '非谓语', appositive: '同位语', modifier: '其他修饰' },
 
   DEFAULT_CONTEXT: 128000,
   DEFAULT_STRATEGY: 'engaging',
@@ -474,38 +484,150 @@ IR.ai = {
     return { text, engine: 'AI · ' + this.label(cfg), model: cfg.model, full: true };
   },
 
-  /* ---------- AI 长难句分析（划词工具条「问 AI」：修剪法） ---------- */
-  LONG_SENTENCE_PROMPT: '你是一位专业的英语长难句分析师。你的任务是使用“修剪法”帮助用户分析复杂的英语句子，去除修饰成分，找出核心主干。\n' +
-    '请严格遵守以下四种符号标记规则对用户提供的句子进行重写（修剪）：\n' +
-    '1. 介词短语：识别由 in, on, at, with, by, for, of, about 等介词开头的短语，用圆括号 (...) 包裹。\n' +
-    '2. 同位语：识别夹在逗号或破折号中间、用于解释名词身份的名词短语，用尖括号 <...> 包裹。\n' +
-    '3. 非谓语动词短语：识别由 doing, done, to do 开头的修饰性短语（非谓语动词），用方括号 [...] 包裹。注意：区分谓语动词和非谓语动词。\n' +
-    '4. 从句：识别由 that, which, who, where, when, if, although 等引导的从句，用花括号 {...} 包裹。\n' +
-    '流程：\n' +
-    '1. 修剪展示：输出标记好符号的完整句子。\n' +
-    '2. 核心主干：去除所有被符号包裹的成分，只保留剩下的主语、谓语（和宾语/表语），并提供核心主干的中文翻译。\n' +
-    '3. 难点解析：如果句子中有极易混淆的成分（如倒装、省略或复杂的嵌套），用一句话简要点拨。\n' +
-    '示例：用户输入：The wolf,driven by hunger,did not notice the trap that the hunter set.\n' +
-    '你的回答：\n' +
-    '【修剪后】：The wolf [driven (by hunger)] did not notice the trap {that the  hunter set}.\n' +
-    '【核心主干】：The wolf did not notice the trap. (狼没发现陷阱)\n' +
-    '我的句子是：',
+  /* ---------- AI 长难句拆解（划词工具条「问 AI」：可编辑 Skill + 本地分色 + 整句翻译） ---------- */
+  LONG_SENTENCE_PROMPT: '你是一位专业的英语长难句分析师。请用“修剪法”帮用户拆解英语长难句：既标出句子成分，也给出完整、自然的中文翻译。\n' +
+    '一、成分识别规则：\n' +
+    '1. 主干（main）：主语、谓语、宾语/表语，以及限定动词所在的核心结构。\n' +
+    '2. 从句（clause）：由 that, which, who, whom, whose, where, when, if, although, because, since, as 等引导的从句。\n' +
+    '3. 介词短语（prep）：由 in, on, at, with, by, for, of, about, from, to 等介词开头的短语。\n' +
+    '4. 非谓语动词短语（nonfinite）：由 doing / done / to do 开头的修饰性短语；注意区分谓语动词和非谓语动词。\n' +
+    '5. 同位语（appositive）：夹在逗号、破折号中间或紧跟在名词后、用于解释名词身份的名词短语。\n' +
+    '6. 其他修饰（modifier）：不属于以上类别的形容词、副词、标点或其他修饰成分。\n' +
+    '二、拆解与翻译要求：\n' +
+    '1. 按原句顺序把整句切成连续片段，每个片段标一个主要成分；片段拼接后必须覆盖原句所有单词与标点，不遗漏、不重复、不改写。\n' +
+    '2. 修饰成分内部还有嵌套时，按最外层主要成分标注；不要把整句都标成主干，也不要只给主干。\n' +
+    '3. 必须提供整句准确、通顺的简体中文翻译，不能只翻译主干。\n' +
+    '4. 另外给出核心主干英文和核心主干中文翻译。\n' +
+    '5. 如果句子有倒装、省略、复杂嵌套等难点，用一句中文简要点拨；没有就留空。\n' +
+    '6. 保持简洁，不写长篇语法讲解。',
+  SENTENCE_FORMAT_CONTRACT: '【输出格式（必须严格遵守）】\n只输出一个合法 JSON 对象，不要 Markdown 代码块、不要注释或额外说明。格式如下：\n' +
+    '{"segments":[{"text":"原句中的连续片段","role":"main|clause|prep|nonfinite|appositive|modifier"}],"translation":"整句中文翻译","skeleton":"核心主干英文","skeletonTranslation":"核心主干中文","tip":"难点解析（没有则空字符串）"}\n' +
+    '要求：segments 按原句顺序排列，全部 text 拼接后必须覆盖原句全部内容（含空格与标点）；role 只能取 main、clause、prep、nonfinite、appositive、modifier；translation 必填。',
+  sentenceSkill() {
+    const cfg = this._cfg();
+    const custom = typeof cfg.sentenceSkill === 'string' ? cfg.sentenceSkill.trim() : '';
+    return custom || this.LONG_SENTENCE_PROMPT;
+  },
+  sentenceSkillCustom() {
+    const cfg = this._cfg();
+    const custom = typeof cfg.sentenceSkill === 'string' ? cfg.sentenceSkill.trim() : '';
+    return !!custom && custom !== this.LONG_SENTENCE_PROMPT.trim();
+  },
+  saveSentenceSkill(text) {
+    const t = String(text == null ? '' : text).trim();
+    if (!t) throw new Error('Skill 内容不能为空');
+    const cfg = this._cfg();
+    if (t === this.LONG_SENTENCE_PROMPT.trim()) delete cfg.sentenceSkill;
+    else cfg.sentenceSkill = t;
+    IR.settings.save();
+    return this.sentenceSkill();
+  },
+  resetSentenceSkill() {
+    const cfg = this._cfg();
+    delete cfg.sentenceSkill;
+    IR.settings.save();
+    return this.sentenceSkill();
+  },
+  _roleId(raw) {
+    const s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/[\s_\-]+/g, '');
+    if (!s) return 'modifier';
+    const map = {
+      main: 'main', 主干: 'main', 核心: 'main', 核心主干: 'main', svo: 'main', 主谓宾: 'main', subject: 'main', predicate: 'main', object: 'main',
+      clause: 'clause', 从句: 'clause', 从属从句: 'clause', subordinate: 'clause', subordinateclause: 'clause',
+      prep: 'prep', preposition: 'prep', prepositional: 'prep', prepositionalphrase: 'prep', 介词: 'prep', 介词短语: 'prep',
+      nonfinite: 'nonfinite', 非谓语: 'nonfinite', 非谓语动词: 'nonfinite', 非谓语短语: 'nonfinite', 非谓语动词短语: 'nonfinite', participle: 'nonfinite', infinitive: 'nonfinite', gerund: 'nonfinite',
+      appositive: 'appositive', appos: 'appositive', 同位语: 'appositive',
+      modifier: 'modifier', modify: 'modifier', other: 'modifier', 其他: 'modifier', 其他修饰: 'modifier', 修饰: 'modifier', 修饰语: 'modifier'
+    };
+    if (map[s]) return map[s];
+    if (/(从句|clause|subordinate)/.test(s)) return 'clause';
+    if (/(介词|prep)/.test(s)) return 'prep';
+    if (/(非谓语|nonfinite|participle|infinitive|gerund)/.test(s)) return 'nonfinite';
+    if (/(同位语|appos)/.test(s)) return 'appositive';
+    if (/(主干|核心|main|backbone|skeleton|主谓宾|主语|谓语|宾语)/.test(s)) return 'main';
+    return 'modifier';
+  },
+  _parseJsonObject(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    if (!s) return null;
+    s = s.replace(/^```(?:json|javascript|js)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const tryParse = t => {
+      if (!t) return null;
+      try {
+        const o = JSON.parse(t);
+        return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+      } catch (e) { /* 尝试清理尾逗号 */ }
+      try {
+        const o = JSON.parse(t.replace(/,\s*([}\]])/g, '$1'));
+        return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+      } catch (e) { return null; }
+    };
+    let o = tryParse(s);
+    if (o) return o;
+    const start = s.indexOf('{');
+    if (start < 0) return null;
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < s.length; i++) {
+      const ch = s.charAt(i);
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          o = tryParse(s.slice(start, i + 1));
+          if (o) return o;
+        }
+      }
+    }
+    const end = s.lastIndexOf('}');
+    return end > start ? tryParse(s.slice(start, end + 1)) : null;
+  },
+  parseSentenceAnalysis(raw) {
+    const o = this._parseJsonObject(raw);
+    if (!o) return null;
+    const list = o.segments || o.parts || o.components || o.chunks || o.clauses;
+    if (!Array.isArray(list) || !list.length) return null;
+    const segments = [];
+    for (const item of list) {
+      if (item == null) continue;
+      const text = typeof item === 'string' ? item : (item.text != null ? item.text : (item.t != null ? item.t : (item.content != null ? item.content : item.value)));
+      if (typeof text !== 'string' || text === '') continue;
+      const roleRaw = typeof item === 'object' ? (item.role != null ? item.role : (item.type != null ? item.type : (item.r != null ? item.r : item.label))) : 'modifier';
+      segments.push({ text, role: this._roleId(roleRaw) });
+    }
+    if (!segments.length) return null;
+    const str = v => (v == null ? '' : String(v).trim());
+    return {
+      segments,
+      translation: str(o.translation || o.translationZh || o.translation_zh || o.translate || o.zh || o.chinese),
+      skeleton: str(o.skeleton || o.backbone || o.core || o.mainClause || o.main_clause),
+      skeletonTranslation: str(o.skeletonTranslation || o.skeleton_translation || o.skeletonZh || o.skeleton_zh || o.coreTranslation || o.mainTranslation),
+      tip: str(o.tip || o.note || o.hardPoint || o.difficulty || o.explanation)
+    };
+  },
   async analyzeSentence(sentence, opts) {
     opts = opts || {};
     const s = String(sentence || '').trim();
     if (!s) throw new Error('缺少要分析的句子');
     const cfg = opts.config ? this.normalize(opts.config) : (opts.modelId ? this.get(opts.modelId) : this.active());
     if (!cfg) throw new Error('还没有导入大模型：请先到「设置 → 大模型」导入并选择模型');
+    const skill = (opts.skill != null ? String(opts.skill) : this.sentenceSkill()).trim() || this.LONG_SENTENCE_PROMPT;
     const raw = await this.chat([
-      { role: 'system', content: this.LONG_SENTENCE_PROMPT },
+      { role: 'system', content: skill + '\n\n' + this.SENTENCE_FORMAT_CONTRACT },
       { role: 'user', content: s }
-    ], { config: cfg, temperature: 0.2, maxTokens: 1200 });
+    ], { config: cfg, temperature: 0.15, maxTokens: 1800 });
     const text = String(raw || '')
-      .replace(/^```(?:text|markdown)?\s*/i, '').replace(/\s*```$/i, '')
+      .replace(/^```(?:text|markdown|json)?\s*/i, '').replace(/\s*```$/i, '')
       .replace(/\*\*/g, '')
       .trim();
     if (!text) throw new Error('AI 没有返回分析结果');
-    return { text, engine: 'AI · ' + this.label(cfg), model: cfg.model };
+    return { text, structured: this.parseSentenceAnalysis(text), engine: 'AI · ' + this.label(cfg), model: cfg.model };
   },
 
   /* ---------- 学习者词汇画像（AI 找书 / AI 生成书共用） ---------- */

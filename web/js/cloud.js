@@ -1089,6 +1089,12 @@
       } else {
         delete out.strategyEdits;
       }
+      /* 长难句拆解 Skill：非空自定义内容优先保留；一端为空/旧版无字段时用另一端补齐 */
+      const prefSkill = prefAi.sentenceSkill;
+      const otherSkill = otherAi.sentenceSkill;
+      if (typeof prefSkill === 'string' && prefSkill.trim()) out.sentenceSkill = prefSkill;
+      else if (typeof otherSkill === 'string' && otherSkill.trim()) out.sentenceSkill = otherSkill;
+      else delete out.sentenceSkill;
       return out;
     },
     _shelfSig(shelf) {

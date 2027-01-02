@@ -170,6 +170,28 @@ try { await ai.translateWord('clean'); errMsg = ''; } catch (e) { errMsg = e.mes
 check('未导入模型时 AI 单词翻译给出明确指引', /设置 → 大模型/.test(errMsg), errMsg);
 ctx.IR.settings.data = { ai: { models: [m1], activeId: m1.id } };
 
+/* 6c. 长难句拆解：可编辑 Skill + JSON 结构化（本地分色 + 整句翻译） */
+ai.resetSentenceSkill();
+const defSkill = ai.sentenceSkill();
+check('默认长难句 Skill 保留修剪法并含 6 类成分与整句翻译要求', /修剪法/.test(defSkill) && ['主干', '从句', '介词短语', '非谓语', '同位语', '其他修饰'].every(x => defSkill.includes(x)) && /整句/.test(defSkill) && /必须提供/.test(defSkill));
+let emptySkillThrew = false;
+try { ai.saveSentenceSkill('   '); } catch (e) { emptySkillThrew = true; }
+check('空白 Skill 拒绝保存', emptySkillThrew === true);
+ai.saveSentenceSkill('自定义拆句法：先找主干，再标修饰。');
+check('自定义拆句 Skill 可保存并立即生效', ai.sentenceSkillCustom() === true && ai.sentenceSkill() === '自定义拆句法：先找主干，再标修饰。' && ctx.IR.settings.data.ai.sentenceSkill.includes('自定义拆句法'));
+calls = [];
+responder = () => jsonRes({ choices: [{ message: { content: '```json\n{"segments":[{"text":"The wolf","role":"main"},{"text":", ","role":"modifier"},{"text":"driven by hunger","role":"non-finite"},{"text":", did not notice the trap","role":"主干"},{"text":"that the hunter set","role":"从句"},{"text":".","role":"other"}],"translation":"狼因为饥饿没有注意到猎人设下的陷阱。","skeleton":"The wolf did not notice the trap.","skeletonTranslation":"狼没有注意到陷阱。","tip":"driven by hunger 是过去分词短语作原因状语。"}\n```' } }] });
+const sa = await ai.analyzeSentence('The wolf, driven by hunger, did not notice the trap that the hunter set.');
+const saBody = JSON.parse(calls[0].opts.body);
+check('analyzeSentence 使用自定义 Skill 并附带固定 JSON 输出约束', saBody.messages[0].content.includes('自定义拆句法') && saBody.messages[0].content.includes('只输出一个合法 JSON 对象') && saBody.messages[1].content.includes('The wolf'));
+check('analyzeSentence 解析分段/角色归一化/整句翻译/主干/难点', sa.structured && sa.structured.segments.length === 6 && sa.structured.segments[2].role === 'nonfinite' && sa.structured.segments[3].role === 'main' && sa.structured.segments[4].role === 'clause' && sa.structured.segments[5].role === 'modifier' && sa.structured.translation.includes('陷阱') && sa.structured.skeleton === 'The wolf did not notice the trap.' && sa.structured.skeletonTranslation.includes('狼') && sa.structured.tip.includes('过去分词'));
+calls = [];
+responder = () => jsonRes({ choices: [{ message: { content: '【修剪后】：The wolf [driven (by hunger)] did not notice the trap {that the hunter set}.\n【核心主干】：The wolf did not notice the trap. (狼没发现陷阱)' } }] });
+const saPlain = await ai.analyzeSentence('The wolf, driven by hunger, did not notice the trap that the hunter set.');
+check('analyzeSentence 模型返回非 JSON 时保留纯文本降级（structured=null）', saPlain.structured === null && /【修剪后】/.test(saPlain.text));
+ai.resetSentenceSkill();
+check('恢复默认 Skill 后回到内置内容并清除自定义', ai.sentenceSkillCustom() === false && ai.sentenceSkill() === ai.LONG_SENTENCE_PROMPT && !ctx.IR.settings.data.ai.sentenceSkill);
+
 /* 7. 词库画像 */
 const prof = ai.vocabProfile(2000);
 check('vocabProfile 统计已学/在学/生词本', prof.counts.total === 3 && prof.counts.known === 1 && prof.counts.learning === 1 && prof.counts.fresh === 1);

@@ -116,6 +116,46 @@ try {
   check('PC 阅读页顶部操作栏保持一行（不换行、不压出容器）',
     headInfo.h < 60 && headInfo.sw <= headInfo.cw + 1 && Math.max(...headInfo.centers) - Math.min(...headInfo.centers) <= 4 && headInfo.btns.every(b => Math.abs(b.t - headInfo.btns[0].t) <= 1 && Math.abs(b.b - headInfo.btns[0].b) <= 1),
     JSON.stringify(headInfo));
+  /* 翻页模式：阅读框必须完整在视口内（底边不裁切、不被页码压住），顶部图例不被吸附栏覆盖 */
+  const fitInfo = JSON.parse(await evl(`(() => {
+    const R = s => { const r = document.querySelector(s).getBoundingClientRect(); return { t: +r.top.toFixed(1), b: +r.bottom.toFixed(1) }; };
+    const head = R('.reading-head'), legend = R('.reading-legend'), art = R('#article'), ind = R('#pageIndicator');
+    return JSON.stringify({ head, legend, art, ind, ih: innerHeight, overflow: getComputedStyle(document.body).overflow });
+  })()`));
+  check('翻页模式阅读框完整显示：图例不被顶栏压住、底边留在视口内且页码不遮挡',
+    fitInfo.legend.t >= fitInfo.head.b - 0.5 && fitInfo.art.t >= fitInfo.legend.b - 0.5 &&
+    fitInfo.art.b <= fitInfo.ih && fitInfo.art.b <= fitInfo.ind.t && fitInfo.ind.b <= fitInfo.ih &&
+    fitInfo.overflow === 'hidden', JSON.stringify(fitInfo));
+  /* 从翻页阅读直接切到设置页：必须解除 body/html 的滚动锁，否则设置页高度再高也滚不动 */
+  await evl("document.querySelector('[data-page=\"settings\"]').click(); true");
+  await waitFor("document.querySelector('#page-settings').classList.contains('active') && !document.body.classList.contains('reader-paged')");
+  await sleep(100);
+  const settingsScroll = JSON.parse(await evl(`(() => {
+    window.scrollTo(0, 0);
+    const vh = innerHeight, h0 = window.scrollY;
+    window.scrollTo(0, 500);
+    const y = window.scrollY;
+    window.scrollTo(0, 0);
+    return JSON.stringify({ active: document.querySelector('#page-settings').classList.contains('active'), paged: document.body.classList.contains('reader-paged'),
+      bodyOverflow: getComputedStyle(document.body).overflow, htmlOverflow: getComputedStyle(document.documentElement).overflow,
+      docH: document.documentElement.scrollHeight, vh, h0, y, indHidden: document.querySelector('#pageIndicator').hidden });
+  })()`));
+  check('从翻页阅读直接切到设置页：解除整页滚动锁，设置页可以正常滚动',
+    settingsScroll.active === true && settingsScroll.paged === false && settingsScroll.bodyOverflow !== 'hidden' &&
+    settingsScroll.htmlOverflow !== 'hidden' && settingsScroll.docH > settingsScroll.vh && settingsScroll.y > 0 &&
+    settingsScroll.indHidden === true, JSON.stringify(settingsScroll));
+  await evl("document.querySelector('[data-page=\"reader\"]').click(); true");
+  await waitFor("document.querySelector('#page-reader').classList.contains('active') && document.body.classList.contains('reader-paged') && !document.querySelector('#pageIndicator').hidden");
+  await sleep(250);
+  const backFit = JSON.parse(await evl(`(() => {
+    const a = document.querySelector('#article').getBoundingClientRect();
+    const ind = document.querySelector('#pageIndicator'), ir = ind.getBoundingClientRect();
+    return JSON.stringify({ active: document.querySelector('#page-reader').classList.contains('active'), paged: document.body.classList.contains('reader-paged'),
+      indHidden: ind.hidden, artB: +a.bottom.toFixed(1), indT: +ir.top.toFixed(1), ih: innerHeight, mode: IR.reader.mode });
+  })()`));
+  check('从设置页切回阅读：翻页模式恢复锁滚，阅读框仍完整在视口内',
+    backFit.active === true && backFit.paged === true && backFit.indHidden === false &&
+    backFit.mode === 'page' && backFit.artB <= backFit.ih && backFit.artB <= backFit.indT, JSON.stringify(backFit));
   const wlRows = JSON.parse(await evl(`(async () => {
     document.querySelector('#btnWordList').click();
     await new Promise(r => setTimeout(r, 80));
@@ -300,7 +340,7 @@ try {
   let gh = {}; try { gh = JSON.parse(ghInfo); } catch (e) {}
   check('设置最底部有 GitHub 跳转区、Star 支持按钮与当前版本号',
     gh.isLast === true && gh.hasNav === true && gh.starHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader' && gh.starTarget === '_blank' &&
-    gh.ver === gh.appVer && gh.ver === 'v0.8.2' && gh.btnDisabled === false, ghInfo);
+    gh.ver === gh.appVer && gh.ver === 'v0.8.3' && gh.btnDisabled === false, ghInfo);
   check('GitHub 区有提交 Bug / 提交建议按钮与 QQ 交流群号',
     gh.bugHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=bug_report.yml' && gh.bugTarget === '_blank' &&
     gh.featureHref === 'https://github.com/nailao946/inkread-english-vocabulary-reader/issues/new?template=feature_request.yml' && gh.featureTarget === '_blank' &&

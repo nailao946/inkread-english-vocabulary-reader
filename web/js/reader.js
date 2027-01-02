@@ -179,10 +179,14 @@ IR.reader = {
     this.initShelf();
   },
 
+  /* 阅读视图是否真正可见：既要在「阅读」标签页，也要已经打开书（不在书架） */
+  _isReaderVisible() {
+    const pv = IR.$('#page-reader');
+    return !!(pv && pv.classList.contains('active') && !IR.$('#readingView').hidden);
+  },
   /* 阅读时长：只在「阅读页可见 + 阅读标签激活 + 页面在前台」时累计，避免挂机/切后台把时间算进去 */
   _isReadingActive() {
-    const pv = IR.$('#page-reader');
-    return !!(this.currentBook && pv && pv.classList.contains('active') && !IR.$('#readingView').hidden && !document.hidden);
+    return !!(this.currentBook && this._isReaderVisible() && !document.hidden);
   },
   _startReadTimer(book) {
     if (!book) return;
@@ -1954,8 +1958,9 @@ IR.reader = {
   /* ---------- 阅读模式（滚动 / 翻页） ---------- */
   _applyMode() {
     IR.$('#btnMode').textContent = this.mode === 'scroll' ? '翻页模式' : '滚动模式';
-    /* 阅读界面可能还停在书架上（readingView.hidden）：切回「阅读」标签时不能把页码浮到书架上 */
-    const reading = !IR.$('#readingView').hidden;
+    /* 阅读界面可能还停在书架上（readingView.hidden），或用户已切到词库 / 设置标签：
+       只有「阅读标签激活 + 正在书内」才挂翻页锁滚类，否则会把整页锁死导致设置页无法滚动 */
+    const reading = this._isReaderVisible();
     IR.$('#pageIndicator').hidden = !(reading && this.mode === 'page');
     const art = this.articleEl;
     art.classList.toggle('paged', this.mode === 'page');
@@ -1977,6 +1982,8 @@ IR.reader = {
     if (this.mode === 'scroll') {
       const anchor = this._topBi();
       this.mode = 'page';
+      /* 先挂上翻页布局类（让正文框切到视口内 flex 高度）再测量分页，避免用旧高度排完又变高/变矮 */
+      this._applyMode();
       this._toPageMode(anchor);
     } else { this.mode = 'scroll'; this._toScrollMode(); }
     this._applyMode();
@@ -2118,6 +2125,8 @@ IR.reader = {
   /* 窗口尺寸 / 字体 / 侧栏宽度变化 → 按新页高重排，并停在当前页第一段所在的新页上 */
   _repaginate() {
     if (this.mode !== 'page' || !this.pageEls || !this.pageEls.length) return;
+    /* 视图隐藏时（用户在词库 / 设置标签）正文量为 0，不能在后台重排成单页兜底；切回阅读标签会再调一次 */
+    if (!this._isReaderVisible()) return;
     const cur = this.pageEls[this.pageIndex];
     const first = cur && cur.querySelector('[data-bi]');
     const anchor = first ? +first.dataset.bi : -1;
@@ -3325,8 +3334,9 @@ IR.reader = {
         const pi = IR.$('#pageIndicator');
         if (pi) pi.classList.remove('editing');
         const rb = IR.$('#readingBody');
-        if (rb) { rb.classList.remove('toc-open'); rb.classList.add('toc-closed'); }
-        document.body.classList.remove('reader-toc-open');
+        if (rb) { rb.classList.remove('toc-open', 'page-mode'); rb.classList.add('toc-closed'); }
+        /* 关键：翻页模式切到词库 / 设置时解除整页滚动锁，否则 body/html 仍 overflow:hidden，设置页滚不动 */
+        document.body.classList.remove('reader-toc-open', 'reader-paged');
         IR.$('#tocFab').hidden = true;
         IR.$('#tocSide').hidden = true;
         IR.$('#pageIndicator').hidden = true;

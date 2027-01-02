@@ -1471,10 +1471,6 @@ body.reader-toc-open .toc-fab { opacity: 0; pointer-events: none; transform: tra
   .page-indicator { bottom: calc(3.45rem + env(safe-area-inset-bottom)); }
   .vocab-hud { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
   .vocab-hud-pop { max-height: 60vh; }
-  .article.paged {
-    height: calc(100vh - 175px - 4.2rem);
-    height: calc(100dvh - 175px - 4.2rem);
-  }
 }
 
 /* ---------- 书架右下角：词汇等级 / 近期阅读悬浮组件 ---------- */
@@ -1573,14 +1569,52 @@ body.reader-toc-open .toc-fab { opacity: 0; pointer-events: none; transform: tra
    18 项 UI 优化补充样式
    ============================================================ */
 
-/* ---------- 翻页模式：锁住整页纵向滚动（只能由翻页逻辑换页） ---------- */
-body.reader-paged { overflow: hidden !important; height: 100vh; overscroll-behavior: none; touch-action: manipulation; }
-html:has(body.reader-paged) { overflow: hidden; height: 100vh; }
+/* ---------- 翻页模式：锁住整页纵向滚动（只能由翻页逻辑换页） ----------
+   阅读页布局改为「视口内弹性列」：顶栏下方的主区域固定为剩余视口高度，
+   阅读控制栏 / 图例 / 正文依次纵向排布，正文 flex 填满剩余高度。
+   这样阅读框的底边始终留在视口内（不被裁切、不被页码压住），
+   不再用硬编码的 calc(100vh - 175px) 猜高度。 */
+body.reader-paged {
+  overflow: hidden !important; height: 100vh; height: 100dvh;
+  overscroll-behavior: none; touch-action: manipulation;
+}
+html:has(body.reader-paged) { overflow: hidden; height: 100vh; height: 100dvh; }
+body.reader-paged main {
+  height: calc(100vh - 50px);
+  height: calc(100dvh - 50px);
+  padding-top: .55rem;
+  padding-bottom: 3.1rem;      /* 给底部页码 (14px + 26px) 与进度条留出空间，阅读框完整露出 */
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
 body.reader-paged #page-reader,
 body.reader-paged #readingView { overflow: hidden; }
-body.reader-paged #readingBody.page-mode { overflow: hidden; }
-body.reader-paged .reading-body.page-mode .reading-scroll { overflow: hidden; }
-body.reader-paged main { padding-bottom: .4rem; }
+body.reader-paged #page-reader {
+  flex: 1 1 0; min-height: 0;
+  display: flex; flex-direction: column;
+}
+body.reader-paged #readingView {
+  flex: 1 1 0; min-height: 0;
+  display: flex; flex-direction: column;
+}
+body.reader-paged .reading-head {
+  position: static; top: auto; flex: 0 0 auto;   /* 翻页页内不吸顶，避免与图例重叠 */
+}
+body.reader-paged .reading-legend { flex: 0 0 auto; }
+body.reader-paged #readingBody.page-mode {
+  flex: 1 1 0; min-height: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+body.reader-paged .reading-body.page-mode .reading-scroll {
+  flex: 1 1 0; min-height: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+body.reader-paged .article.paged {
+  flex: 1 1 0; min-height: 0; height: auto;
+}
 
 /* ---------- 目录悬浮抽屉内部细节 ---------- */
 .toc-side .toc-head { padding-top: max(.55rem, env(safe-area-inset-top, 0px)); }
@@ -1749,6 +1783,7 @@ body.reader-paged main { padding-bottom: .4rem; }
   }
   .batch-bar .btn { flex: none; }
   .vocab-top { right: 12px; bottom: calc(3.35rem + env(safe-area-inset-bottom)); }
-  body.reader-paged main { padding-bottom: 2.9rem; }
+  /* 窄屏底部有固定导航：正文底部在页码上方再留出导航高度 */
+  body.reader-paged main { padding-bottom: calc(5.7rem + env(safe-area-inset-bottom)); }
 }
 
